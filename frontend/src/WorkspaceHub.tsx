@@ -14,7 +14,6 @@ export type DemoUser = {
   photo?: string;
   provider?: "google" | "password";
   password?: string;
-  register?: boolean;
 };
 type Member = DemoUser & { role: "Admin" | "Member"; active: boolean };
 type Team = { id: string; name: string; members: string[]; lead: string };
@@ -72,7 +71,6 @@ type Hub = {
   setTeamId: (id: string) => void;
   role: string;
   workspaceRole: string;
-  signedIn: boolean;
   authMode: string | null;
   setAuthMode: (mode: string | null) => void;
   invitedEmail: string;
@@ -368,7 +366,6 @@ export default function WorkspaceHub({
     setTeamId,
     role,
     workspaceRole,
-    signedIn,
     authMode,
     setAuthMode: (mode) => {
       const active = accounts[user.email]?.status === "active";

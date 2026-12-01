@@ -4,7 +4,7 @@ import en from "./locales/en.json";
 import fr from "./locales/fr.json";
 import ar from "./locales/ar.json";
 
-export type Language = "en" | "fr" | "ar";
+type Language = "en" | "fr" | "ar";
 const catalogs: Record<Language, Record<string, string>> = { en, fr, ar };
 const templatePatterns = Object.keys(en)
   .filter((key) => /\{\w+\}/.test(key))

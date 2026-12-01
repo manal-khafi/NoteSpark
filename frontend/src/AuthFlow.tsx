@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LanguageSelector, t as tr } from "./i18n";
+import { passwordRules } from "./accountSecurity";
 import type { DemoUser } from "./WorkspaceHub";
 
 function GoogleMark() {
@@ -28,12 +29,6 @@ function GoogleMark() {
 
 type Screen = "Login" | "Register" | "Forgot" | "Check" | "Reset" | "Success" | "Invalid";
 const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
-const passwordRules = [
-  { label: "At least 8 characters", test: (value: string) => value.length >= 8 },
-  { label: "One uppercase letter", test: (value: string) => /[A-Z]/.test(value) },
-  { label: "One lowercase letter", test: (value: string) => /[a-z]/.test(value) },
-  { label: "One number", test: (value: string) => /[0-9]/.test(value) },
-];
 
 function Tick({ complete }: { complete: boolean }) {
   return (
@@ -132,7 +127,7 @@ export default function AuthFlow({
   existingEmails = ["alex@notespark.demo", "maya@notespark.demo"],
 }: {
   initialMode: string;
-  onComplete: (registered: boolean, account: DemoUser) => Promise<string>;
+  onComplete: (account: DemoUser) => Promise<string>;
   onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
@@ -250,7 +245,7 @@ export default function AuthFlow({
         setGoogleState("error");
         return;
       }
-      const error = await onComplete(!account.existing, { ...account, provider: "google" });
+      const error = await onComplete({ ...account, provider: "google" });
       setLoginError(error);
       setGoogleState(error ? "error" : "idle");
     }, 1100);
@@ -298,12 +293,11 @@ export default function AuthFlow({
           return;
         const known = googleAccounts.find((a) => a.email === email.trim().toLowerCase());
         setLoading(true);
-        const error = await onComplete(screen === "Register", {
+        const error = await onComplete({
           name: name.trim() || known?.name || email.split("@")[0],
           email,
           password,
           provider: "password",
-          register: screen === "Register",
         });
         setLoginError(error);
         setLoading(false);

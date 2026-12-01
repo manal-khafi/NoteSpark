@@ -286,33 +286,6 @@
     0 0 0 31px #ffffff03,
     0 0 0 32px #ffffff07;
 }
-.role-switch {
-  padding: 0 10px 19px;
-}
-.role-switch > span {
-  font-size: 8px;
-  letter-spacing: 1px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  color: #91adbb;
-  margin-bottom: 9px;
-}
-.demo-pill {
-  background: #254d5f;
-  color: #b2d2e2;
-  font-size: 7px;
-  letter-spacing: 0.6px;
-  padding: 3px 5px;
-  border-radius: 3px;
-}
-.role-switch select {
-  width: 100%;
-  background: #0b3b51;
-  color: #e0ecf1;
-  border-color: #365466;
-  font-size: 11px;
-}
 .sidebar-profile {
   border-top: 1px solid #25495d;
   padding: 19px 8px;
@@ -1737,13 +1710,7 @@ main {
 .notification-row > svg {
   color: #a9b8c0;
 }
-.workspace-page {
-  display: grid;
-  grid-template-columns: 1fr 1.5fr;
-  gap: 22px;
-}
 .workspace-settings,
-.members-panel,
 .standard-tags {
   padding: 25px;
 }
@@ -1758,55 +1725,6 @@ main {
 }
 .workspace-settings .button {
   align-self: flex-start;
-}
-.invite-form {
-  display: flex;
-  gap: 9px;
-  margin: 22px 0 10px;
-}
-.invite-form input {
-  flex: 1;
-  min-width: 0;
-}
-.member-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 22px 0;
-  border-bottom: 1px solid #ecf0f3;
-}
-.member-row:last-child {
-  border: 0;
-}
-.member-row > div {
-  flex: 1;
-  min-width: 0;
-}
-.member-row strong {
-  font-size: 11px;
-  font-weight: 550;
-}
-.member-row small {
-  font-size: 9px;
-  color: #94a5af;
-}
-.member-row div > span {
-  display: block;
-  margin-top: 4px;
-  color: #9baab3;
-  font-size: 9px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.member-row select {
-  max-width: 102px;
-  font-size: 9px;
-}
-.member-row .text-button {
-  font-size: 9px;
-}
-.member-row.inactive {
-  opacity: 0.5;
 }
 .standard-tags {
   grid-column: 1 / -1;
@@ -3114,9 +3032,6 @@ main {
   .tag-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .workspace-page {
-    grid-template-columns: 1fr;
-  }
   .standard-tags {
     grid-column: auto;
   }
@@ -3996,30 +3911,8 @@ main {
     width: 12px;
   }
   .workspace-settings,
-  .members-panel,
   .standard-tags {
     padding: 21px;
-  }
-  .member-row {
-    flex-wrap: wrap;
-    gap: 10px;
-  }
-  .member-row > div {
-    flex-basis: calc(100% - 50px);
-  }
-  .member-row select {
-    margin-left: 44px;
-  }
-  .member-row .text-button {
-    margin-left: auto;
-  }
-  .invite-form input {
-    font-size: 10px;
-    padding: 9px;
-  }
-  .invite-form .button {
-    font-size: 9px;
-    padding: 9px;
   }
   .standard-tags .tag {
     font-size: 9px;

@@ -1,0 +1,317 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Language {
+  en
+  fr
+  ar
+}
+
+enum DeactivatedBy {
+  user
+  admin
+}
+
+enum WorkspaceType {
+  personal
+  team
+}
+
+enum WorkspaceRole {
+  admin
+  member
+}
+
+enum TeamRole {
+  lead
+  member
+}
+
+enum InvitationStatus {
+  pending
+  accepted
+  declined
+  cancelled
+}
+
+enum NoteType {
+  lecture
+  team_meeting
+  study_session
+  general
+}
+
+enum Visibility {
+  private
+  team
+}
+
+enum TaskStatus {
+  open
+  completed
+}
+
+model User {
+  id                Int            @id @default(autoincrement())
+  firstName         String         @map("first_name")
+  lastName          String         @map("last_name")
+  email             String         @unique
+  passwordHash      String?        @map("password_hash")
+  googleId          String?        @unique @map("google_id")
+  avatarUrl         String?        @map("avatar_url")
+  preferredLanguage Language       @default(en) @map("preferred_language")
+  isActive          Boolean        @default(true) @map("is_active")
+  deactivatedAt     DateTime?      @map("deactivated_at")
+  deactivatedBy     DeactivatedBy? @map("deactivated_by")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  resetTokens     PasswordResetToken[]
+  memberships     WorkspaceMember[]
+  teamMemberships TeamMember[]
+  sentInvitations Invitation[]
+  notes           Note[]
+  createdTasks    Task[]               @relation("TaskCreator")
+  assignedTasks   Task[]               @relation("TaskAssignee")
+  tags            Tag[]
+  notifications   Notification[]
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+model PasswordResetToken {
+  id        Int       @id @default(autoincrement())
+  userId    Int       @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model Workspace {
+  id          Int           @id @default(autoincrement())
+  name        String
+  description String?
+  type        WorkspaceType @default(team)
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  members     WorkspaceMember[]
+  teams       Team[]
+  invitations Invitation[]
+  notes       Note[]
+  tags        Tag[]
+  auditLogs   AuditLog[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          Int           @id @default(autoincrement())
+  workspaceId Int           @map("workspace_id")
+  userId      Int           @map("user_id")
+  role        WorkspaceRole @default(member) @map("workspace_role")
+  isOwner     Boolean       @default(false) @map("is_owner")
+  joinedAt    DateTime      @default(now()) @map("joined_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@map("workspace_members")
+}
+
+model Team {
+  id          Int      @id @default(autoincrement())
+  workspaceId Int      @map("workspace_id")
+  name        String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members     TeamMember[]
+  invitations Invitation[]
+  notes       Note[]
+
+  @@unique([workspaceId, name])
+  @@map("teams")
+}
+
+model TeamMember {
+  id       Int      @id @default(autoincrement())
+  teamId   Int      @map("team_id")
+  userId   Int      @map("user_id")
+  role     TeamRole @default(member) @map("team_role")
+  joinedAt DateTime @default(now()) @map("joined_at")
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+  @@map("team_members")
+}
+
+model Invitation {
+  id            Int              @id @default(autoincrement())
+  workspaceId   Int              @map("workspace_id")
+  invitedById   Int              @map("invited_by")
+  teamId        Int?             @map("team_id")
+  email         String
+  workspaceRole WorkspaceRole    @default(member) @map("workspace_role")
+  teamRole      TeamRole?        @map("team_role")
+  status        InvitationStatus @default(pending)
+  tokenHash     String           @unique @map("token_hash")
+  expiresAt     DateTime         @map("expires_at")
+  acceptedAt    DateTime?        @map("accepted_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation(fields: [invitedById], references: [id])
+  team      Team?     @relation(fields: [teamId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, email])
+  @@map("invitations")
+}
+
+model Note {
+  id          Int        @id @default(autoincrement())
+  userId      Int        @map("user_id")
+  workspaceId Int        @map("workspace_id")
+  teamId      Int?       @map("team_id")
+  title       String
+  noteType    NoteType   @default(general) @map("note_type")
+  rawContent  String     @map("raw_content")
+  visibility  Visibility @default(private)
+  isArchived  Boolean    @default(false) @map("is_archived")
+  isPinned    Boolean    @default(false) @map("is_pinned")
+  noteDate    DateTime   @default(now()) @map("note_date")
+  createdAt   DateTime   @default(now()) @map("created_at")
+  updatedAt   DateTime   @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id])
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  team          Team?          @relation(fields: [teamId], references: [id], onDelete: SetNull)
+  bullets       NoteBullet[]
+  takeaways     Takeaway[]
+  tasks         Task[]
+  tags          NoteTag[]
+  notifications Notification[]
+
+  @@index([workspaceId, userId])
+  @@index([teamId])
+  @@map("notes")
+}
+
+model NoteBullet {
+  id        Int      @id @default(autoincrement())
+  noteId    Int      @map("note_id")
+  content   String
+  position  Int
+  createdAt DateTime @default(now()) @map("created_at")
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@map("note_bullets")
+}
+
+model Takeaway {
+  id       Int    @id @default(autoincrement())
+  noteId   Int    @map("note_id")
+  content  String
+  position Int
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+
+  @@map("takeaways")
+}
+
+model Task {
+  id           Int        @id @default(autoincrement())
+  noteId       Int        @map("note_id")
+  createdById  Int        @map("created_by")
+  assignedToId Int?       @map("assigned_to")
+  title        String
+  description  String?
+  status       TaskStatus @default(open)
+  dueDate      DateTime?  @map("due_date")
+  completedAt  DateTime?  @map("completed_at")
+  createdAt    DateTime   @default(now()) @map("created_at")
+  updatedAt    DateTime   @updatedAt @map("updated_at")
+
+  note          Note           @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  createdBy     User           @relation("TaskCreator", fields: [createdById], references: [id])
+  assignedTo    User?          @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([assignedToId, status])
+  @@index([dueDate])
+  @@map("tasks")
+}
+
+model Tag {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  workspaceId Int      @map("workspace_id")
+  name        String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  notes     NoteTag[]
+
+  @@unique([workspaceId, userId, name])
+  @@map("tags")
+}
+
+model NoteTag {
+  noteId Int @map("note_id")
+  tagId  Int @map("tag_id")
+
+  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([noteId, tagId])
+  @@map("note_tags")
+}
+
+model Notification {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  noteId    Int?     @map("note_id")
+  taskId    Int?     @map("task_id")
+  title     String
+  message   String
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note Note? @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @map("user_id")
+  workspaceId Int      @map("workspace_id")
+  action      String
+  entityType  String   @map("entity_type")
+  entityId    Int?     @map("entity_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  user      User      @relation(fields: [userId], references: [id])
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@map("audit_logs")
+}

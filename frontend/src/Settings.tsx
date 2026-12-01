@@ -3,7 +3,7 @@ import { useWorkspace } from "./WorkspaceHub";
 import { LanguageSelector, t, useI18n } from "./i18n";
 import { ownerBlockers, passwordRules, strongPassword } from "./accountSecurity";
 
-export function PasswordInput({
+function PasswordInput({
   label,
   value,
   onChange,
@@ -66,7 +66,7 @@ export function PasswordInput({
     </div>
   );
 }
-export function PasswordRules({ value, id }: { value: string; id: string }) {
+function PasswordRules({ value, id }: { value: string; id: string }) {
   return (
     <div className="auth-password-rules" id={id}>
       <span>{t("Password must include:")}</span>

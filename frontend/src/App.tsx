@@ -37,9 +37,7 @@ type IconName =
   | "list"
   | "trash"
   | "archive"
-  | "globe"
   | "lock"
-  | "mail"
   | "bolt"
   | "settings";
 function Icon({
@@ -169,23 +167,10 @@ function Icon({
         <path d="M5 8v13h14V8M9 12h6" />
       </>
     ),
-    globe: (
-      <>
-        <circle cx="12" cy="12" r="9" />
-        <ellipse cx="12" cy="12" rx="4" ry="9" />
-        <path d="M3 12h18" />
-      </>
-    ),
     lock: (
       <>
         <rect x="5" y="10" width="14" height="11" rx="2" />
         <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3" />
-      </>
-    ),
-    mail: (
-      <>
-        <rect x="3" y="5" width="18" height="14" rx="2" />
-        <path d="m3 6 9 7 9-7" />
       </>
     ),
     bolt: <path d="m13 2-9 12h7l-1 8 10-13h-7z" />,
@@ -893,7 +878,7 @@ function WorkspaceApp() {
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
             existingEmails={hub.spaces.filter((s) => s.personal).map((s) => s.owner)}
-            onComplete={(registered, account) => {
+            onComplete={(account) => {
               return hub.authenticate(account);
             }}
             onExplore={() => setAuthMode(null)}

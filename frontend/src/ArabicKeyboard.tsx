@@ -15,7 +15,7 @@ const shiftRows = [
   ["ِ", "ٍ", "]", "[", "لأ", "أ", "ـ", "،", "/", ":", '"'],
   ["~", "ْ", "}", "{", "لآ", "آ", "’", ",", ".", "؟"],
 ];
-export function replaceSelection(value: string, start: number, end: number, key: string) {
+function replaceSelection(value: string, start: number, end: number, key: string) {
   if (key === "Backspace") {
     if (start === end && start > 0) start -= Array.from(value.slice(0, start)).pop()!.length;
     return { value: value.slice(0, start) + value.slice(end), caret: start };
