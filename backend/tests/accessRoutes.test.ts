@@ -323,7 +323,7 @@ describe("tasks", () => {
 });
 
 describe("personal workspace", () => {
-  it("has no team or invitation permissions, and no teams", async () => {
+  it("has no member, team or invitation permissions, and no teams", async () => {
     const res = await request(app).get(`/api/workspaces/${personal}/access`).set("Cookie", memberA.cookie);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
@@ -334,7 +334,7 @@ describe("personal workspace", () => {
       permissions: {
         manageTeams: false,
         invite: false,
-        manageMembers: true,
+        manageMembers: false,
         updateWorkspace: false,
         deleteWorkspace: false,
       },

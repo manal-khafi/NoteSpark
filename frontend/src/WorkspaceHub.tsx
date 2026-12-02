@@ -87,6 +87,8 @@ const personalSpace = (user: DemoUser): Space => ({
 // What the menus and screens may show in the current workspace. With a server session it
 // comes from GET /api/workspaces/:workspaceId/access; in the demo, from the demo roles.
 export type WorkspacePermissions = {
+  // The Workspace page (members and teams): every member of a team workspace.
+  people: boolean;
   workspaceSettings: boolean;
   auditLog: boolean;
   deleteWorkspace: boolean;
@@ -123,6 +125,14 @@ type Hub = {
   serverSession: boolean;
   isOwner: boolean;
   permissions: WorkspacePermissions;
+  // The logged-in user's id with a server session, else null (demo).
+  userId: number | null;
+  // The caller's access to the current server workspace, once loaded.
+  access: WorkspaceAccess | null;
+  // Reloads the workspace list and the current access (after a role or ownership change).
+  refreshWorkspace: () => Promise<void>;
+  // The user left or lost the current workspace: back to Personal with a notice.
+  dropWorkspace: (notice: string) => void;
   // A message to show once after a switch remounts the app (for example "Workspace deleted").
   notice: string;
   clearNotice: () => void;
@@ -354,12 +364,14 @@ export default function WorkspaceHub({
   // Until the access has loaded, nothing admin-only is shown.
   const permissions: WorkspacePermissions = serverSession
     ? {
+        people: !space.personal && !!serverAccess,
         workspaceSettings: !!serverAccess?.permissions.updateWorkspace,
         auditLog: !space.personal && !!serverAccess?.permissions.viewAuditLog,
         deleteWorkspace: !!serverAccess?.permissions.deleteWorkspace,
         invite: !!serverAccess?.permissions.invite,
       }
     : {
+        people: demoAdmin,
         workspaceSettings: demoAdmin,
         auditLog: demoAdmin,
         deleteWorkspace: !space.personal && isOwner,
@@ -418,6 +430,8 @@ export default function WorkspaceHub({
   };
   // The access of the current server workspace decides the menus. A workspace that is gone
   // (deleted, or the user was removed) sends the user back to their Personal space.
+  // Its teams (the user's own) also fill the team selector, so a lead sees "Team Lead".
+  const [accessVersion, setAccessVersion] = useState(0);
   useEffect(() => {
     if (!serverSession || space.serverId === undefined) {
       setAccess(null);
@@ -428,7 +442,30 @@ export default function WorkspaceHub({
     workspaceService
       .getWorkspaceAccess(workspaceId)
       .then((next) => {
-        if (!cancelled) setAccess(next);
+        if (cancelled) return;
+        // Just switched here: select the user's first team, as the demo does.
+        if (access?.workspaceId !== next.workspaceId) {
+          setTeamId(next.teams[0] ? `team-${next.teams[0].id}` : "");
+        }
+        setAccess(next);
+        setSpaces((all) =>
+          all.map((s) =>
+            s.serverId === next.workspaceId
+              ? {
+                  ...s,
+                  serverRole: next.role,
+                  isOwner: next.isOwner,
+                  owner: next.isOwner ? user.email : "",
+                  teams: next.teams.map((t) => ({
+                    id: `team-${t.id}`,
+                    name: t.name,
+                    members: [user.email],
+                    lead: t.role === "lead" ? user.email : "",
+                  })),
+                }
+              : s,
+          ),
+        );
       })
       .catch(async (error: unknown) => {
         if (cancelled || (error as { status?: number } | null)?.status !== 404) return;
@@ -443,7 +480,22 @@ export default function WorkspaceHub({
     return () => {
       cancelled = true;
     };
-  }, [serverSession, space.serverId]);
+  }, [serverSession, space.serverId, accessVersion]);
+  const refreshWorkspace = async () => {
+    try {
+      applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+    } catch {
+      /* The switcher keeps its current list. */
+    }
+    setAccessVersion((v) => v + 1);
+  };
+  const dropWorkspace = (message: string) => {
+    const droppedId = space.serverId;
+    setSpaces((all) => all.filter((s) => s.serverId === undefined || s.serverId !== droppedId));
+    goToPersonal();
+    setNotice(message);
+    setAccess(null);
+  };
   const openInvite = (id = "demo-welcome") => {
     setInviteId(id);
     setPendingId(id);
@@ -621,6 +673,10 @@ export default function WorkspaceHub({
     serverSession,
     isOwner,
     permissions,
+    userId: serverUserId,
+    access: serverAccess,
+    refreshWorkspace,
+    dropWorkspace,
     notice,
     clearNotice: () => setNotice(""),
     // Creates a team workspace and switches to it.
@@ -1635,9 +1691,12 @@ function DeleteWorkspaceDialog({ onClose }: { onClose: (deleted: boolean) => voi
 export function WorkspaceAdmin({
   onNotify,
   onTags,
+  people,
 }: {
   onNotify: (text: string) => void;
   onTags: () => void;
+  // The real members and teams screen (server sessions); the demo keeps its own sections.
+  people?: ReactNode;
 }) {
   const hub = useWorkspace();
   const { space, user, updateSpace, invitations, setInvitations } = hub;
@@ -1652,8 +1711,9 @@ export function WorkspaceAdmin({
   const [teamError, setTeamError] = useState("");
   const [removeEmail, setRemoveEmail] = useState("");
   const [fail, setFail] = useState(false);
-  // Admins of a team workspace only (from the workspace access).
-  if (!hub.permissions.workspaceSettings) return null;
+  // Every member of a team workspace with a server session; demo admins in the demo.
+  if (!hub.permissions.people) return null;
+  const real = hub.serverSession && !!people;
   const updateMember = (email: string, patch: Partial<Member>, remove = false) => {
     if (email === space.owner) {
       onNotify("The Owner cannot be removed, deactivated, or demoted.");
@@ -1678,7 +1738,11 @@ export function WorkspaceAdmin({
   const pending = invitations.filter((i) => i.workspaceId === space.id);
   return (
     <div className="hub-admin">
-      <WorkspaceSettingsPanel onNotify={onNotify} />
+      {hub.permissions.workspaceSettings && <WorkspaceSettingsPanel onNotify={onNotify} />}
+      {real ? (
+        people
+      ) : (
+      <>
       <section className="panel hub-members">
         <div className="section-title">
           <h2>
@@ -1782,6 +1846,11 @@ export function WorkspaceAdmin({
           <p className="hub-empty">{tr("No teams yet. Create one to start sharing notes.")}</p>
         )}
       </section>
+      </>
+      )}
+      {/* Invitations stay a demo until M4b; admins only. */}
+      {(!real || hub.permissions.invite) && (
+      <>
       <section className="panel hub-invite-form">
         <h2>{tr("Invite people")}</h2>
         <p className="subtle">
@@ -2009,6 +2078,9 @@ export function WorkspaceAdmin({
           </label>
         )}
       </section>
+      </>
+      )}
+      {hub.permissions.workspaceSettings && (
       <section className="panel standard-tags">
         <h2>{tr("Standard workspace tags")}</h2>
         <p className="subtle">{tr("A shared vocabulary for your team’s thinking.")}</p>
@@ -2023,6 +2095,7 @@ export function WorkspaceAdmin({
           {tr("Manage standard tags →")}
         </button>
       </section>
+      )}
       {removeEmail && (
         <div className="modal-backdrop">
           <div

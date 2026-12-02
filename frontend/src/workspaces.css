@@ -750,3 +750,72 @@
     align-items: stretch;
   }
 }
+/* Members and teams from the API (M4a). */
+.hub-member .type-label {
+  flex-shrink: 0;
+}
+.hub-member > .text-button {
+  flex-shrink: 0;
+}
+.hub-member[aria-busy="true"] {
+  opacity: 0.6;
+}
+.hub-load-error {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.hub-load-error .hub-error {
+  margin: 0;
+}
+.hub-empty .auth-spinner {
+  display: inline-block;
+  vertical-align: middle;
+  margin-inline-end: 6px;
+}
+.hub-team-card .hub-inline-actions {
+  margin-top: 17px;
+}
+.hub-team-card .hub-inline-actions button {
+  margin-top: 0;
+}
+.hub-team-card.selected {
+  border-color: #219ebc;
+  box-shadow: 0 0 0 1px #219ebc;
+}
+.hub-team-panel .section-title {
+  margin-bottom: 8px;
+}
+.hub-team-add {
+  display: flex;
+  align-items: flex-end;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #edf1f4;
+}
+.hub-team-add label {
+  display: grid;
+  gap: 6px;
+  font-size: 11px;
+  min-width: 180px;
+}
+.hub-danger-zone > .subtle {
+  margin-top: 10px;
+}
+@media (max-width: 900px) {
+  .hub-team-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+@media (max-width: 650px) {
+  .hub-team-grid {
+    grid-template-columns: 1fr;
+  }
+  .hub-member {
+    flex-wrap: wrap;
+  }
+}

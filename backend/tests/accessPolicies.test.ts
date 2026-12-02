@@ -1,21 +1,28 @@
 import { describe, expect, it } from "vitest";
 import {
+  canAddTeamMember,
   canAssignTask,
   canChangeMemberRole,
+  canChangeTeamMemberRole,
   canCompleteTask,
   canCreateTask,
   canDeleteNote,
   canDeleteWorkspace,
   canEditNote,
   canInvite,
+  canLeaveWorkspace,
   canManageMembers,
+  canManageTeamMembers,
   canManageTeams,
   canManageWorkspaceSettings,
   canReadNote,
   canRemoveMember,
+  canRemoveTeamMember,
   canShareNoteWithTeam,
+  canTransferOwnership,
   canUpdateWorkspace,
   canViewAuditLog,
+  canViewMembers,
 } from "../src/policies/accessPolicies";
 import type { NoteResource, TaskAssignee, TaskResource, WorkspaceAccess } from "../src/types/accessTypes";
 
@@ -109,8 +116,9 @@ describe("workspace administration", () => {
     }
   });
 
-  it("gives no team or invitation permissions in a personal workspace", () => {
+  it("gives no member, team or invitation permissions in a personal workspace", () => {
     const personalOwner = access({ type: "personal", role: "admin", isOwner: true });
+    expect(canManageMembers(personalOwner)).toBe(false);
     expect(canManageTeams(personalOwner)).toBe(false);
     expect(canInvite(personalOwner)).toBe(false);
     expect(canManageWorkspaceSettings(personalOwner)).toBe(true);
@@ -146,6 +154,83 @@ describe("canUpdateWorkspace and canDeleteWorkspace", () => {
     for (const caller of [admin, leadA, memberA, plainMember, personalOwner]) {
       expect(canDeleteWorkspace(caller)).toBe(false);
     }
+  });
+});
+
+describe("members", () => {
+  const personalOwner = access({ type: "personal", role: "admin", isOwner: true });
+  const ownerMember = { userId: owner.userId, workspaceId: WS, role: "admin" as const, isOwner: true };
+  const adminMember = { userId: admin.userId, workspaceId: WS, role: "admin" as const, isOwner: false };
+  const someone = { userId: plainMember.userId, workspaceId: WS, role: "member" as const, isOwner: false };
+
+  it("canViewMembers: any member of a team workspace, not in a personal one", () => {
+    for (const caller of [owner, admin, leadA, plainMember]) expect(canViewMembers(caller)).toBe(true);
+    expect(canViewMembers(personalOwner)).toBe(false);
+  });
+
+  it("role changes and removal: admins, never the owner, never themselves, never elsewhere", () => {
+    for (const policy of [canChangeMemberRole, canRemoveMember]) {
+      expect(policy(owner, someone)).toBe(true);
+      expect(policy(admin, someone)).toBe(true);
+      expect(policy(owner, adminMember)).toBe(true);
+      expect(policy(admin, ownerMember)).toBe(false);
+      expect(policy(admin, adminMember)).toBe(false); // themselves
+      expect(policy(leadA, someone)).toBe(false);
+      expect(policy(plainMember, someone)).toBe(false);
+      expect(policy(admin, { ...someone, workspaceId: OTHER_WS })).toBe(false);
+    }
+  });
+
+  it("canLeaveWorkspace: every member of a team workspace except the owner", () => {
+    for (const caller of [admin, leadA, plainMember]) expect(canLeaveWorkspace(caller)).toBe(true);
+    expect(canLeaveWorkspace(owner)).toBe(false);
+    expect(canLeaveWorkspace(personalOwner)).toBe(false);
+  });
+
+  it("canTransferOwnership: the owner of a team workspace only", () => {
+    expect(canTransferOwnership(owner)).toBe(true);
+    for (const caller of [admin, leadA, plainMember, personalOwner]) expect(canTransferOwnership(caller)).toBe(false);
+  });
+});
+
+describe("team members", () => {
+  const leadOfA = (userId: number) => ({ teamId: TEAM_A, workspaceId: WS, userId, role: "lead" as const });
+  const memberOfA = (userId: number) => ({ teamId: TEAM_A, workspaceId: WS, userId, role: "member" as const });
+  const otherLeadA = access({ userId: 7, teams: [{ teamId: TEAM_A, role: "lead" }] });
+
+  it("canManageTeamMembers: admins, and the lead of that team only", () => {
+    expect(canManageTeamMembers(admin, TEAM_A)).toBe(true);
+    expect(canManageTeamMembers(leadA, TEAM_A)).toBe(true);
+    expect(canManageTeamMembers(leadA, TEAM_B)).toBe(false);
+    expect(canManageTeamMembers(memberA, TEAM_A)).toBe(false);
+    expect(canManageTeamMembers(access({ type: "personal", role: "admin", isOwner: true }), TEAM_A)).toBe(false);
+  });
+
+  it("canAddTeamMember: only admins add a lead; a lead adds plain members", () => {
+    expect(canAddTeamMember(admin, TEAM_A, "lead")).toBe(true);
+    expect(canAddTeamMember(admin, TEAM_A, "member")).toBe(true);
+    expect(canAddTeamMember(leadA, TEAM_A, "member")).toBe(true);
+    expect(canAddTeamMember(leadA, TEAM_A, "lead")).toBe(false);
+    expect(canAddTeamMember(leadA, TEAM_B, "member")).toBe(false);
+    expect(canAddTeamMember(memberA, TEAM_A, "member")).toBe(false);
+  });
+
+  it("canChangeTeamMemberRole: workspace admins only", () => {
+    expect(canChangeTeamMemberRole(admin)).toBe(true);
+    expect(canChangeTeamMemberRole(leadA)).toBe(false);
+    expect(canChangeTeamMemberRole(memberA)).toBe(false);
+  });
+
+  it("canRemoveTeamMember: admins anyone, a lead plain members, anyone themselves", () => {
+    expect(canRemoveTeamMember(admin, leadOfA(leadA.userId))).toBe(true);
+    expect(canRemoveTeamMember(leadA, memberOfA(memberA.userId))).toBe(true);
+    expect(canRemoveTeamMember(leadA, leadOfA(otherLeadA.userId))).toBe(false);
+    expect(canRemoveTeamMember(otherLeadA, leadOfA(leadA.userId))).toBe(false);
+    expect(canRemoveTeamMember(memberA, memberOfA(memberA.userId))).toBe(true);
+    expect(canRemoveTeamMember(leadA, leadOfA(leadA.userId))).toBe(true);
+    expect(canRemoveTeamMember(memberA, memberOfA(99))).toBe(false);
+    expect(canRemoveTeamMember(memberB, memberOfA(memberA.userId))).toBe(false);
+    expect(canRemoveTeamMember(admin, { ...memberOfA(memberA.userId), workspaceId: OTHER_WS })).toBe(false);
   });
 });
 

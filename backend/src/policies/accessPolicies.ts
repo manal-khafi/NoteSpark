@@ -3,6 +3,7 @@ import type {
   NoteResource,
   TaskAssignee,
   TaskResource,
+  TeamMemberResource,
   TeamResource,
   WorkspaceAccess,
 } from "../types/accessTypes";
@@ -60,8 +61,10 @@ export function canShareNoteWithTeam(
 // ---------------------------------------------------------------------------
 // Workspace administration
 
+// Admins of a team workspace. A personal workspace has no other members to manage, so this is
+// false there even for its owner (the member routes refuse personal workspaces too).
 export function canManageMembers(access: WorkspaceAccess): boolean {
-  return isAdmin(access);
+  return isTeamWorkspace(access) && isAdmin(access);
 }
 
 export function canManageTeams(access: WorkspaceAccess): boolean {
@@ -92,14 +95,64 @@ export function canDeleteWorkspace(access: WorkspaceAccess): boolean {
   return access.isOwner && isAdmin(access) && isTeamWorkspace(access);
 }
 
-// Admins only, and never on the workspace owner (who always stays an admin).
-export function canChangeMemberRole(access: WorkspaceAccess, member: MemberResource): boolean {
-  return inWorkspace(access, member) && isAdmin(access) && !member.isOwner;
+// ---------------------------------------------------------------------------
+// Members (team workspaces only: a personal workspace has just its owner)
+
+// Any member of a team workspace (admins also see emails, decided by the service).
+export function canViewMembers(access: WorkspaceAccess): boolean {
+  return isTeamWorkspace(access);
 }
 
-// Admins only, and the owner can never be removed.
+const isSelf = (access: WorkspaceAccess, member: { userId: number }) => member.userId === access.userId;
+
+// Admins only, never on the workspace owner (who always stays an admin), never on themselves.
+export function canChangeMemberRole(access: WorkspaceAccess, member: MemberResource): boolean {
+  return (
+    inWorkspace(access, member) && isTeamWorkspace(access) && isAdmin(access) && !member.isOwner && !isSelf(access, member)
+  );
+}
+
+// Admins only; the owner can never be removed, and nobody removes themselves (they leave).
 export function canRemoveMember(access: WorkspaceAccess, member: MemberResource): boolean {
-  return inWorkspace(access, member) && isAdmin(access) && !member.isOwner;
+  return (
+    inWorkspace(access, member) && isTeamWorkspace(access) && isAdmin(access) && !member.isOwner && !isSelf(access, member)
+  );
+}
+
+// Any member of a team workspace except its owner, who must transfer ownership first.
+export function canLeaveWorkspace(access: WorkspaceAccess): boolean {
+  return isTeamWorkspace(access) && !access.isOwner;
+}
+
+// The owner of a team workspace only.
+export function canTransferOwnership(access: WorkspaceAccess): boolean {
+  return isTeamWorkspace(access) && access.isOwner && isAdmin(access);
+}
+
+// ---------------------------------------------------------------------------
+// Team members
+
+// Opening the add / remove controls of a team: workspace admins and the team's lead(s).
+export function canManageTeamMembers(access: WorkspaceAccess, teamId: number): boolean {
+  return isTeamWorkspace(access) && (isAdmin(access) || teamRoleOf(access, teamId) === "lead");
+}
+
+// Admins add anyone with any role; a lead adds plain members only.
+export function canAddTeamMember(access: WorkspaceAccess, teamId: number, role: TeamMemberResource["role"]): boolean {
+  return canManageTeamMembers(access, teamId) && (isAdmin(access) || role === "member");
+}
+
+// Making someone lead or member: workspace admins only.
+export function canChangeTeamMemberRole(access: WorkspaceAccess): boolean {
+  return canManageTeams(access);
+}
+
+// Admins remove anyone; a lead removes plain members of their own team (not another lead);
+// anyone can remove themselves.
+export function canRemoveTeamMember(access: WorkspaceAccess, member: TeamMemberResource): boolean {
+  if (!inWorkspace(access, member) || !isTeamWorkspace(access)) return false;
+  if (isAdmin(access) || isSelf(access, member)) return true;
+  return teamRoleOf(access, member.teamId) === "lead" && member.role === "member";
 }
 
 // ---------------------------------------------------------------------------

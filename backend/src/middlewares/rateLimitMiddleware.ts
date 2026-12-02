@@ -62,5 +62,18 @@ export const createWorkspaceLimiter = rateLimit({
   },
 });
 
+// Transferring ownership (it checks the owner's password): 5 per 15 minutes per user.
+export const transferOwnershipLimiter = rateLimit({
+  windowMs: WINDOW_MS,
+  limit: 5,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => envConfig.isTest,
+  keyGenerator: (req) => `user:${req.user?.id ?? 0}`,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "Too many attempts. Please wait a few minutes and try again." });
+  },
+});
+
 export const forgotPasswordIpLimiter = resendLimiter();
 export const forgotPasswordEmailLimiter = resendLimiter(byEmailHash);
