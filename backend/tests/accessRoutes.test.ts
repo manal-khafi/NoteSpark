@@ -331,7 +331,13 @@ describe("personal workspace", () => {
       role: "admin",
       isOwner: true,
       teams: [],
-      permissions: { manageTeams: false, invite: false, manageMembers: true },
+      permissions: {
+        manageTeams: false,
+        invite: false,
+        manageMembers: true,
+        updateWorkspace: false,
+        deleteWorkspace: false,
+      },
     });
     expect((await get(`/w/${personal}/teams/${teamA}/member`, memberA)).status).toBe(404);
   });
@@ -372,6 +378,8 @@ describe("GET /api/workspaces/:workspaceId/access", () => {
         invite: false,
         manageWorkspaceSettings: false,
         viewAuditLog: false,
+        updateWorkspace: false,
+        deleteWorkspace: false,
       },
     });
 
@@ -380,7 +388,14 @@ describe("GET /api/workspaces/:workspaceId/access", () => {
       role: "admin",
       isOwner: true,
       teams: [],
-      permissions: { manageMembers: true, manageTeams: true, invite: true, viewAuditLog: true },
+      permissions: {
+        manageMembers: true,
+        manageTeams: true,
+        invite: true,
+        viewAuditLog: true,
+        updateWorkspace: true,
+        deleteWorkspace: true,
+      },
     });
   });
 

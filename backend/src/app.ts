@@ -6,6 +6,7 @@ import { envConfig } from "./config/envConfig";
 import { errorHandler, notFoundHandler } from "./middlewares/errorMiddleware";
 import { accessRoutes } from "./routes/accessRoutes";
 import { authRoutes } from "./routes/authRoutes";
+import { workspaceRoutes } from "./routes/workspaceRoutes";
 
 export const app = express();
 
@@ -19,7 +20,7 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
-app.use("/api/workspaces", accessRoutes);
+app.use("/api/workspaces", workspaceRoutes, accessRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

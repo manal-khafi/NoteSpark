@@ -2,7 +2,8 @@
 
 Who can do what in a workspace. The rules live in `src/policies/accessPolicies.ts` (pure
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
-`src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts` and `tests/accessRoutes.test.ts`.
+`src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts` and
+`tests/workspaceRoutes.test.ts`. Workspace routes: `src/routes/workspaceRoutes.ts`.
 
 ## Roles
 
@@ -13,6 +14,8 @@ functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the hel
 | Team **lead** / **member** | `TeamMember.role` |
 
 A **personal** workspace has exactly one member, its owner (an admin). It has no teams and no invitations.
+Every user has exactly one, created with their account; no route creates another. It can never
+be renamed, edited or deleted.
 
 ## Workspace
 
@@ -25,8 +28,29 @@ A **personal** workspace has exactly one member, its owner (an admin). It has no
 | Invite people | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Workspace settings | ❌ | ❌ | ✅ | ✅ | ✅ owner |
 | View the audit log | ❌ | ❌ | ✅ | ✅ | ✅ owner |
+| Create a workspace (`POST /api/workspaces`) | any logged-in user: always a **team** workspace, the caller becomes owner and admin | | | | ❌ never personal |
+| List workspaces (`GET /api/workspaces`) | the caller's own memberships only | | | | ✅ listed first |
+| View a workspace (`GET /:workspaceId`) | ✅ | ✅ | ✅ | ✅ | ✅ owner |
+| Edit name and description (`PATCH /:workspaceId`, `canUpdateWorkspace`) | ❌ | ❌ | ✅ | ✅ | ❌ 403 `Your Personal space can’t be renamed or edited.` |
+| Delete the workspace and everything in it (`DELETE /:workspaceId`, `canDeleteWorkspace`) | ❌ | ❌ | ❌ | ✅ with the exact name | ❌ 403 `Your Personal space can’t be deleted.` |
 
 The owner can never be demoted or removed.
+
+### Creating, editing and deleting workspaces
+
+- **Create:** name 2 to 60 characters (trimmed), description up to 300 (optional). The workspace
+  and the owner's membership are created in one transaction. A user can own at most **10** team
+  workspaces (409 `WORKSPACE_LIMIT`); being an admin of someone else's workspace does not count.
+  Creation is rate-limited to 10 per hour per user. Any `type` or user id in the body is ignored.
+- **Edit:** admins of a team workspace. The permission is checked before the body, so a member
+  always gets 403.
+- **Delete:** the owner only, and `confirmName` must match the name exactly (400
+  `CONFIRM_NAME_MISMATCH`). One transaction deletes the workspace; the database cascades remove
+  its members, teams and team members, invitations, notes (with their bullets, takeaways, tags,
+  tasks and notifications), tags and audit log. Other workspaces and the users themselves are
+  not touched.
+- `GET /api/workspaces/:workspaceId/access` also returns `updateWorkspace` and `deleteWorkspace`
+  in `permissions`, so the frontend can show or hide the settings and the delete button.
 
 ## Teams (routes with `:teamId`)
 
@@ -80,6 +104,9 @@ but cannot assign them to others.
 | Unknown team, or a team of another workspace | 404 `Team not found.` |
 | Unknown note, a note of another workspace, or a note the caller cannot read | 404 `Note not found.` |
 | A member without the needed role, or a readable note the caller cannot change | 403 `You don’t have permission to do this.` |
+| Editing or deleting a personal workspace | 403 with its own message (see Workspace above) |
+| Owning 10 team workspaces already | 409 `WORKSPACE_LIMIT` |
+| Deleting with a `confirmName` that is not exactly the workspace name | 400 `CONFIRM_NAME_MISMATCH` |
 | Assigning a task to someone outside the workspace (by a caller allowed to assign) | 400 `Choose a member of this workspace.` |
 | Assigning a task to a workspace member who cannot read the note (by a caller allowed to assign) | 400 `Choose someone who can access this note.` |
 
@@ -91,7 +118,7 @@ whoever they pick, so nobody can use it to find out who is in the workspace.
 - The user always comes from the session (`requireAuth`), never from ids sent by the client.
 - A `workspaceId` from the client is only used to look up the caller's own membership.
 - Every lookup of a team or note is limited to the workspace in the route.
-- Access checks log nothing: no tokens, emails or note contents.
+- Access checks log nothing: no tokens, emails, note contents, or workspace names and descriptions.
 
 ## Using it in a new route
 

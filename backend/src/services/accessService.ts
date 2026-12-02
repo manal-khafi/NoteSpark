@@ -4,12 +4,14 @@ import {
   canBeTaskAssignee,
   canCreateTask,
   canDeleteNote,
+  canDeleteWorkspace,
   canEditNote,
   canInvite,
   canManageMembers,
   canManageTeams,
   canManageWorkspaceSettings,
   canReadNote,
+  canUpdateWorkspace,
   canViewAuditLog,
 } from "../policies/accessPolicies";
 import type { AccessSummary, NoteResource, WorkspaceAccess } from "../types/accessTypes";
@@ -72,6 +74,8 @@ export async function getAccessSummary(access: WorkspaceAccess): Promise<AccessS
       invite: canInvite(access),
       manageWorkspaceSettings: canManageWorkspaceSettings(access),
       viewAuditLog: canViewAuditLog(access),
+      updateWorkspace: canUpdateWorkspace(access),
+      deleteWorkspace: canDeleteWorkspace(access),
     },
   };
 }

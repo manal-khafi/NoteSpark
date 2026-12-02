@@ -648,3 +648,105 @@
     grid-template-columns: 1fr;
   }
 }
+/* Workspace switcher: Personal icon and current mark. */
+.hub-workspace-list > button {
+  text-align: start;
+}
+.hub-switch-trigger.sidebar-workspace {
+  text-align: start;
+}
+.hub-workspace-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: #e8f4f9;
+  color: #023047;
+  flex-shrink: 0;
+}
+.hub-workspace-list > button > span.hub-workspace-icon {
+  flex: 0 0 22px;
+}
+.hub-workspace-list > button > span.hub-workspace-icon + span {
+  flex: 1;
+  min-width: 0;
+}
+.hub-workspace-check {
+  color: #1687a4;
+  font-weight: 600;
+}
+.hub-switch-trigger:focus-visible,
+.hub-workspace-list > button:focus-visible {
+  outline: 2px solid #ffb703;
+  outline-offset: 2px;
+}
+/* Field errors and the description counter in the workspace dialogs and settings. */
+.hub-stack .auth-field-error,
+.workspace-settings .auth-field-error {
+  display: block;
+  color: #a64225;
+  font-size: 11px;
+  font-weight: 450;
+  line-height: 1.6;
+  margin-top: 7px;
+}
+.hub-stack [aria-invalid="true"],
+.workspace-settings [aria-invalid="true"] {
+  border-color: #b75231;
+}
+.hub-char-count {
+  display: block;
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 400;
+  color: #7d96a5;
+}
+.hub-admin .workspace-settings > form > .hub-error {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.hub-form-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hub-admin .workspace-settings > form {
+  align-items: start;
+}
+.hub-admin .workspace-settings .hub-form-actions {
+  align-self: center;
+}
+/* Danger zone: separated from the settings, owner only. */
+.hub-admin .hub-danger-zone {
+  border: 1px solid #f2c9bd;
+  background: #fffaf8;
+}
+.hub-danger-zone h2 {
+  color: #9b3a22;
+}
+.hub-danger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 14px;
+}
+.hub-danger-row strong {
+  display: block;
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.hub-danger-row p {
+  margin: 0;
+}
+.hub-danger-row .button {
+  flex-shrink: 0;
+}
+@media (max-width: 650px) {
+  .hub-danger-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

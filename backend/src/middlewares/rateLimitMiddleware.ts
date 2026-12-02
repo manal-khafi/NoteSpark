@@ -48,5 +48,19 @@ const byEmailHash = (req: Request) =>
   createHash("sha256").update(String(req.body?.email ?? "")).digest("hex");
 export const resendEmailLimiter = resendLimiter(byEmailHash);
 
+// Creating workspaces: 10 per hour per user. Runs after requireAuth, so it is keyed by the
+// session user, never by anything the client sends.
+export const createWorkspaceLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => envConfig.isTest,
+  keyGenerator: (req) => `user:${req.user?.id ?? 0}`,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "You’re creating workspaces too quickly. Please try again later." });
+  },
+});
+
 export const forgotPasswordIpLimiter = resendLimiter();
 export const forgotPasswordEmailLimiter = resendLimiter(byEmailHash);
