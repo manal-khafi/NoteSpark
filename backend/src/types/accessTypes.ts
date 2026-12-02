@@ -41,6 +41,14 @@ export type TeamResource = {
   workspaceId: number;
 };
 
+// A user's membership of a team, for the team member policies.
+export type TeamMemberResource = {
+  teamId: number;
+  workspaceId: number;
+  userId: number;
+  role: TeamRole;
+};
+
 export type MemberResource = {
   userId: number;
   workspaceId: number;

@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
 import {
   canAssignTaskToOthers,
@@ -32,16 +33,18 @@ export function parseId(value: unknown): number | null {
 
 // The caller's membership of a workspace, with their teams in it; null when the workspace
 // does not exist or the caller is not a member (the two cases are not told apart).
+// Pass a transaction client to read it inside a transaction.
 export async function loadWorkspaceAccess(
   userId: number,
   workspaceId: number,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<WorkspaceAccess | null> {
-  const membership = await prisma.workspaceMember.findUnique({
+  const membership = await db.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId, userId } },
     select: { role: true, isOwner: true, workspace: { select: { type: true } } },
   });
   if (!membership) return null;
-  const teams = await prisma.teamMember.findMany({
+  const teams = await db.teamMember.findMany({
     where: { userId, team: { workspaceId } },
     select: { teamId: true, role: true },
     orderBy: { teamId: "asc" },
@@ -172,9 +175,26 @@ export async function assertCanCreateTask(
   return assertCanAssignTask(access, noteId, assigneeId);
 }
 
+// Locks the workspace row for the rest of the transaction, so changes to its members and teams
+// happen one at a time, and reloads the caller's access (it may have changed since the request
+// started). A caller who is no longer a member gets the usual 404.
+export async function lockWorkspaceAccess(
+  tx: Prisma.TransactionClient,
+  access: WorkspaceAccess,
+): Promise<WorkspaceAccess> {
+  await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${access.workspaceId} FOR UPDATE`;
+  const fresh = await loadWorkspaceAccess(access.userId, access.workspaceId, tx);
+  if (!fresh) throw new HttpError(404, WORKSPACE_NOT_FOUND);
+  return fresh;
+}
+
 // A team of the caller's workspace, or a 404 (also for a team id from another workspace).
-export async function findTeamInWorkspace(access: WorkspaceAccess, teamId: number) {
-  return prisma.team.findFirst({
+export async function findTeamInWorkspace(
+  access: WorkspaceAccess,
+  teamId: number,
+  db: Prisma.TransactionClient = prisma,
+) {
+  return db.team.findFirst({
     where: { id: teamId, workspaceId: access.workspaceId },
     select: { id: true, workspaceId: true },
   });

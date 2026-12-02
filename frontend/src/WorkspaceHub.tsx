@@ -13,6 +13,7 @@ import * as workspaceService from "./services/workspaceService";
 import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
 import { resetPasswordToken } from "./resetPasswordLink";
+import { forgetInvitationToken, initialInvitationToken } from "./invitationLink";
 
 export type DemoUser = {
   name: string;
@@ -87,6 +88,8 @@ const personalSpace = (user: DemoUser): Space => ({
 // What the menus and screens may show in the current workspace. With a server session it
 // comes from GET /api/workspaces/:workspaceId/access; in the demo, from the demo roles.
 export type WorkspacePermissions = {
+  // The Workspace page (members and teams): every member of a team workspace.
+  people: boolean;
   workspaceSettings: boolean;
   auditLog: boolean;
   deleteWorkspace: boolean;
@@ -123,6 +126,25 @@ type Hub = {
   serverSession: boolean;
   isOwner: boolean;
   permissions: WorkspacePermissions;
+  // The logged-in user's id with a server session, else null (demo).
+  userId: number | null;
+  // The caller's access to the current server workspace, once loaded.
+  access: WorkspaceAccess | null;
+  // Reloads the workspace list and the current access (after a role or ownership change).
+  refreshWorkspace: () => Promise<void>;
+  // The user left or lost the current workspace: back to Personal with a notice.
+  dropWorkspace: (notice: string) => void;
+  // An invitation opened from an email link (token kept for this tab until it is used).
+  serverInvite: { token: string | null; open: boolean };
+  // Whether someone is logged in through the API (not the demo).
+  loggedIn: boolean;
+  // Hides the invitation and shows a login or register screen; it comes back after login.
+  inviteToAuth: (mode: "Login" | "Register", email: string) => void;
+  // Hides the invitation and forgets its token.
+  closeInvite: () => void;
+  // After accepting: reloads the workspaces and switches to the new one with a message.
+  joinWorkspace: (workspace: Workspace, message: string) => Promise<void>;
+  signInWithGoogleCredential: (credential: string) => Promise<string>;
   // A message to show once after a switch remounts the app (for example "Workspace deleted").
   notice: string;
   clearNotice: () => void;
@@ -197,6 +219,17 @@ export default function WorkspaceHub({
   const [serverUserId, setServerUserId] = useState<number | null>(null);
   const [access, setAccess] = useState<WorkspaceAccess | null>(null);
   const [notice, setNotice] = useState("");
+  // Hidden while a verification or reset link is handled; shown again after login.
+  const [inviteToken, setInviteToken] = useState<string | null>(initialInvitationToken);
+  const [inviteOpen, setInviteOpen] = useState(
+    initialInvitationToken !== null && verifyEmailToken === null && resetPasswordToken === null,
+  );
+  const [inviteEmail, setInviteEmail] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const initialAccount = (name: string, google = false): Account => ({
     firstName: name.split(" ")[0],
     lastName: name.split(" ").slice(1).join(" "),
@@ -354,12 +387,14 @@ export default function WorkspaceHub({
   // Until the access has loaded, nothing admin-only is shown.
   const permissions: WorkspacePermissions = serverSession
     ? {
+        people: !space.personal && !!serverAccess,
         workspaceSettings: !!serverAccess?.permissions.updateWorkspace,
         auditLog: !space.personal && !!serverAccess?.permissions.viewAuditLog,
         deleteWorkspace: !!serverAccess?.permissions.deleteWorkspace,
         invite: !!serverAccess?.permissions.invite,
       }
     : {
+        people: demoAdmin,
         workspaceSettings: demoAdmin,
         auditLog: demoAdmin,
         deleteWorkspace: !space.personal && isOwner,
@@ -418,6 +453,8 @@ export default function WorkspaceHub({
   };
   // The access of the current server workspace decides the menus. A workspace that is gone
   // (deleted, or the user was removed) sends the user back to their Personal space.
+  // Its teams (the user's own) also fill the team selector, so a lead sees "Team Lead".
+  const [accessVersion, setAccessVersion] = useState(0);
   useEffect(() => {
     if (!serverSession || space.serverId === undefined) {
       setAccess(null);
@@ -428,7 +465,30 @@ export default function WorkspaceHub({
     workspaceService
       .getWorkspaceAccess(workspaceId)
       .then((next) => {
-        if (!cancelled) setAccess(next);
+        if (cancelled) return;
+        // Just switched here: select the user's first team, as the demo does.
+        if (access?.workspaceId !== next.workspaceId) {
+          setTeamId(next.teams[0] ? `team-${next.teams[0].id}` : "");
+        }
+        setAccess(next);
+        setSpaces((all) =>
+          all.map((s) =>
+            s.serverId === next.workspaceId
+              ? {
+                  ...s,
+                  serverRole: next.role,
+                  isOwner: next.isOwner,
+                  owner: next.isOwner ? user.email : "",
+                  teams: next.teams.map((t) => ({
+                    id: `team-${t.id}`,
+                    name: t.name,
+                    members: [user.email],
+                    lead: t.role === "lead" ? user.email : "",
+                  })),
+                }
+              : s,
+          ),
+        );
       })
       .catch(async (error: unknown) => {
         if (cancelled || (error as { status?: number } | null)?.status !== 404) return;
@@ -443,7 +503,22 @@ export default function WorkspaceHub({
     return () => {
       cancelled = true;
     };
-  }, [serverSession, space.serverId]);
+  }, [serverSession, space.serverId, accessVersion]);
+  const refreshWorkspace = async () => {
+    try {
+      applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+    } catch {
+      /* The switcher keeps its current list. */
+    }
+    setAccessVersion((v) => v + 1);
+  };
+  const dropWorkspace = (message: string) => {
+    const droppedId = space.serverId;
+    setSpaces((all) => all.filter((s) => s.serverId === undefined || s.serverId !== droppedId));
+    goToPersonal();
+    setNotice(message);
+    setAccess(null);
+  };
   const openInvite = (id = "demo-welcome") => {
     setInviteId(id);
     setPendingId(id);
@@ -505,6 +580,8 @@ export default function WorkspaceHub({
     const initial =
       workspaces.find((w) => w.id === remembered) ?? workspaces.find((w) => w.type === "personal");
     completeLogin({ name, email: serverUser.email, photo }, initial && serverSpaceId(initial.id));
+    // Back to the invitation this tab was opened from, if any.
+    if (inviteToken !== null) setInviteOpen(true);
   };
   useEffect(() => {
     // Opened from a verification link: show that screen instead of resuming a session.
@@ -610,7 +687,39 @@ export default function WorkspaceHub({
       setAuth("Login");
       setSignedIn(false);
     },
-    invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
+    invitedEmail: inviteEmail || invitations.find((i) => i.id === pendingId)?.email || "",
+    serverInvite: { token: inviteToken, open: inviteOpen && inviteToken !== null },
+    loggedIn: serverSession && signedIn,
+    inviteToAuth: (mode, email) => {
+      setInviteEmail(email);
+      setInviteOpen(false);
+      setAuth(mode);
+      setSignedIn(false);
+    },
+    closeInvite: () => {
+      forgetInvitationToken();
+      setInviteToken(null);
+      setInviteOpen(false);
+      setInviteEmail("");
+    },
+    joinWorkspace: async (workspace, message) => {
+      forgetInvitationToken();
+      setInviteToken(null);
+      setInviteOpen(false);
+      setInviteEmail("");
+      try {
+        applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+      } catch {
+        setSpaces((all) =>
+          all.some((s) => s.serverId === workspace.id) ? all : [...all, toSpace(workspace, user)],
+        );
+      }
+      setSpaceId(serverSpaceId(workspace.id));
+      setTeamId("");
+      if (serverUserId !== null) workspaceService.rememberWorkspace(serverUserId, workspace.id);
+      setNotice(message);
+    },
+    signInWithGoogleCredential: signInWithGoogle,
     authenticate,
     verifyToken: verifyEmailToken,
     resetToken: resetPasswordToken,
@@ -621,8 +730,15 @@ export default function WorkspaceHub({
     serverSession,
     isOwner,
     permissions,
+    userId: serverUserId,
+    access: serverAccess,
+    refreshWorkspace,
+    dropWorkspace,
     notice,
-    clearNotice: () => setNotice(""),
+    // The message stays for as long as a toast is shown (see the effect above), so a second
+    // remount right after a switch (for example when the user's team is selected once the
+    // access has loaded) shows it again instead of losing it.
+    clearNotice: () => {},
     // Creates a team workspace and switches to it.
     createWorkspace: async (name, description) => {
       if (!serverSession) {
@@ -1324,7 +1440,7 @@ function CreateWorkspaceDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function TeamScope() {
-  const { space, user, teamId, setTeamId, role, openInvite } = useWorkspace();
+  const { space, user, teamId, setTeamId, role, openInvite, serverSession } = useWorkspace();
   return (
     <div className="hub-team-scope">
       {space.personal ? (
@@ -1360,7 +1476,7 @@ export function TeamScope() {
           </span>
         </>
       )}
-      {!space.personal && (
+      {!space.personal && !serverSession && (
         <button className="text-button" onClick={() => openInvite()}>
           {tr("Demo: open invitation")}
         </button>
@@ -1635,9 +1751,15 @@ function DeleteWorkspaceDialog({ onClose }: { onClose: (deleted: boolean) => voi
 export function WorkspaceAdmin({
   onNotify,
   onTags,
+  people,
+  invitationsPanel,
 }: {
   onNotify: (text: string) => void;
   onTags: () => void;
+  // The real members and teams screen (server sessions); the demo keeps its own sections.
+  people?: ReactNode;
+  // The real invitations section (server sessions, admins).
+  invitationsPanel?: ReactNode;
 }) {
   const hub = useWorkspace();
   const { space, user, updateSpace, invitations, setInvitations } = hub;
@@ -1652,8 +1774,9 @@ export function WorkspaceAdmin({
   const [teamError, setTeamError] = useState("");
   const [removeEmail, setRemoveEmail] = useState("");
   const [fail, setFail] = useState(false);
-  // Admins of a team workspace only (from the workspace access).
-  if (!hub.permissions.workspaceSettings) return null;
+  // Every member of a team workspace with a server session; demo admins in the demo.
+  if (!hub.permissions.people) return null;
+  const real = hub.serverSession && !!people;
   const updateMember = (email: string, patch: Partial<Member>, remove = false) => {
     if (email === space.owner) {
       onNotify("The Owner cannot be removed, deactivated, or demoted.");
@@ -1678,7 +1801,11 @@ export function WorkspaceAdmin({
   const pending = invitations.filter((i) => i.workspaceId === space.id);
   return (
     <div className="hub-admin">
-      <WorkspaceSettingsPanel onNotify={onNotify} />
+      {hub.permissions.workspaceSettings && <WorkspaceSettingsPanel onNotify={onNotify} />}
+      {real ? (
+        people
+      ) : (
+      <>
       <section className="panel hub-members">
         <div className="section-title">
           <h2>
@@ -1782,6 +1909,12 @@ export function WorkspaceAdmin({
           <p className="hub-empty">{tr("No teams yet. Create one to start sharing notes.")}</p>
         )}
       </section>
+      </>
+      )}
+      {real && hub.permissions.invite && invitationsPanel}
+      {/* The demo keeps its simulated invitations. */}
+      {!real && (
+      <>
       <section className="panel hub-invite-form">
         <h2>{tr("Invite people")}</h2>
         <p className="subtle">
@@ -2009,6 +2142,9 @@ export function WorkspaceAdmin({
           </label>
         )}
       </section>
+      </>
+      )}
+      {hub.permissions.workspaceSettings && (
       <section className="panel standard-tags">
         <h2>{tr("Standard workspace tags")}</h2>
         <p className="subtle">{tr("A shared vocabulary for your team’s thinking.")}</p>
@@ -2023,6 +2159,7 @@ export function WorkspaceAdmin({
           {tr("Manage standard tags →")}
         </button>
       </section>
+      )}
       {removeEmail && (
         <div className="modal-backdrop">
           <div

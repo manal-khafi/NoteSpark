@@ -20,7 +20,9 @@ const color = {
 export type EmailBlock =
   | { type: "paragraph"; text: string }
   | { type: "steps"; items: { marker: string; title: string; text: string }[] }
-  | { type: "tip"; title: string; text: string };
+  | { type: "tip"; title: string; text: string }
+  // Label and value pairs, such as the workspace and role of an invitation.
+  | { type: "details"; items: { label: string; value: string }[] };
 
 export type EmailContent = {
   language: Language;
@@ -74,6 +76,22 @@ function renderHtml(content: EmailContent): string {
     .map((block) => {
       if (block.type === "paragraph") {
         return `<p style="margin:0 0 20px;${body}text-align:${start};">${e(block.text)}</p>`;
+      }
+      if (block.type === "details") {
+        const rows = block.items
+          .map(
+            (item) => `<tr>
+<td valign="top" style="padding:6px 0;padding-${start === "left" ? "right" : "left"}:16px;${text}font-size:14px;line-height:1.5;color:${color.muted};text-align:${start};white-space:nowrap;">${e(item.label)}</td>
+<td valign="top" dir="auto" style="padding:6px 0;${text}font-size:15px;line-height:1.5;font-weight:bold;text-align:${start};">${e(item.value)}</td>
+</tr>`,
+          )
+          .join("\n");
+        return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="${dir}" bgcolor="${color.page}" style="margin:4px 0 28px;background-color:${color.page};border-radius:8px;border-collapse:separate;">
+<tr><td style="padding:14px 20px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" dir="${dir}">
+${rows}
+</table>
+</td></tr></table>`;
       }
       if (block.type === "tip") {
         return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" dir="${dir}" style="margin:4px 0 28px;border-collapse:separate;">
@@ -166,6 +184,10 @@ function renderText(content: EmailContent): string {
   for (const block of content.blocks) {
     if (block.type === "paragraph") lines.push(block.text, "");
     if (block.type === "tip") lines.push(`${block.title} — ${block.text}`, "");
+    if (block.type === "details") {
+      for (const item of block.items) lines.push(`${item.label} ${item.value}`);
+      lines.push("");
+    }
     if (block.type === "steps") {
       for (const item of block.items) lines.push(`${item.marker}. ${item.title} — ${item.text}`);
       lines.push("");

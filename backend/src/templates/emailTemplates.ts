@@ -338,6 +338,109 @@ export function passwordChangedEmail(language: Language, firstName: string, appU
   });
 }
 
+// ---------------------------------------------------------------------------
+// Invitation to a workspace
+
+export type InvitationEmailDetails = {
+  inviterName: string;
+  workspaceName: string;
+  workspaceRole: "admin" | "member";
+  team: { name: string; role: "lead" | "member" } | null;
+};
+
+const invitationCopy: Record<
+  Language,
+  {
+    subject: (workspace: string) => string;
+    preheader: (inviter: string, workspace: string) => string;
+    heading: (workspace: string) => string;
+    greeting: string;
+    intro: (inviter: string, workspace: string) => string;
+    labels: { workspace: string; invitedBy: string; role: string; team: string };
+    roles: { admin: string; member: string };
+    teamRoles: { lead: string; member: string };
+    button: string;
+    expiry: string;
+    ignore: string;
+  }
+> = {
+  en: {
+    subject: (w) => `You're invited to join ${w} on NoteSpark`,
+    preheader: (i, w) => `${i} invited you to think together in ${w}.`,
+    heading: (w) => `Join ${w} on NoteSpark`,
+    greeting: "Hi there,",
+    intro: (i, w) =>
+      `${i} invited you to join the ${w} workspace on NoteSpark, where your team turns notes into clear next steps.`,
+    labels: { workspace: "Workspace:", invitedBy: "Invited by:", role: "Your role:", team: "Team:" },
+    roles: { admin: "Admin", member: "Member" },
+    teamRoles: { lead: "Team Lead", member: "Member" },
+    button: "Accept invitation",
+    expiry: "This invitation expires in 7 days.",
+    ignore: "If you weren't expecting this, you can ignore this email.",
+  },
+  fr: {
+    subject: (w) => `Vous êtes invité à rejoindre ${w} sur NoteSpark`,
+    preheader: (i, w) => `${i} vous invite à réfléchir ensemble dans ${w}.`,
+    heading: (w) => `Rejoignez ${w} sur NoteSpark`,
+    greeting: "Bonjour,",
+    intro: (i, w) =>
+      `${i} vous invite à rejoindre l’espace de travail ${w} sur NoteSpark, où votre équipe transforme ses notes en prochaines étapes claires.`,
+    labels: {
+      workspace: `Espace de travail${NBSP}:`,
+      invitedBy: `Invité par${NBSP}:`,
+      role: `Votre rôle${NBSP}:`,
+      team: `Équipe${NBSP}:`,
+    },
+    roles: { admin: "Administrateur", member: "Membre" },
+    teamRoles: { lead: "Responsable d’équipe", member: "Membre" },
+    button: "Accepter l’invitation",
+    expiry: "Cette invitation expire dans 7 jours.",
+    ignore: "Si vous ne vous attendiez pas à cette invitation, vous pouvez ignorer cet e-mail.",
+  },
+  ar: {
+    subject: (w) => `أنت مدعو للانضمام إلى ${w} على NoteSpark`,
+    preheader: (i, w) => `دعاك ${i} للتفكير معًا في ${w}.`,
+    heading: (w) => `انضم إلى ${w} على NoteSpark`,
+    greeting: "مرحبًا،",
+    intro: (i, w) =>
+      `دعاك ${i} للانضمام إلى مساحة العمل ${w} على NoteSpark، حيث يحوّل فريقك الملاحظات إلى خطوات تالية واضحة.`,
+    labels: { workspace: "مساحة العمل:", invitedBy: "الدعوة من:", role: "دورك:", team: "الفريق:" },
+    roles: { admin: "مسؤول", member: "عضو" },
+    teamRoles: { lead: "قائد الفريق", member: "عضو" },
+    button: "قبول الدعوة",
+    expiry: "تنتهي صلاحية هذه الدعوة خلال 7 أيام.",
+    ignore: "إذا لم تكن تتوقع هذه الدعوة، يمكنك تجاهل هذه الرسالة.",
+  },
+};
+
+// Every value (inviter, workspace and team names) is escaped by the layout.
+export function invitationEmail(language: Language, details: InvitationEmailDetails, link: string): RenderedEmail {
+  const lang = language in invitationCopy ? language : "en";
+  const copy = invitationCopy[lang];
+  const { inviterName, workspaceName, workspaceRole, team } = details;
+  const items = [
+    { label: copy.labels.workspace, value: workspaceName },
+    { label: copy.labels.invitedBy, value: inviterName },
+    { label: copy.labels.role, value: copy.roles[workspaceRole] },
+  ];
+  if (team) items.push({ label: copy.labels.team, value: `${team.name} · ${copy.teamRoles[team.role]}` });
+  return renderEmail({
+    language: lang,
+    subject: copy.subject(workspaceName),
+    preheader: copy.preheader(inviterName, workspaceName),
+    heading: copy.heading(workspaceName),
+    greeting: copy.greeting,
+    blocks: [
+      { type: "paragraph", text: copy.intro(inviterName, workspaceName) },
+      { type: "details", items },
+    ],
+    button: { label: copy.button, url: link },
+    linkFallback: linkFallback[lang],
+    notes: [copy.expiry],
+    footer: [copy.ignore, tagline[lang]],
+  });
+}
+
 // Every template, for the preview script and tests.
 export const emailTemplates = {
   verification: verificationEmail,

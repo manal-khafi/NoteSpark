@@ -4,6 +4,9 @@ import AuthFlow from "./AuthFlow";
 import Settings from "./Settings";
 import { LanguageSelector, getLocale, localDate, localNumber, t as tr, useI18n } from "./i18n";
 import { canViewNote } from "./workspaceAccess";
+import WorkspacePeople from "./WorkspacePeople";
+import WorkspaceInvitations from "./WorkspaceInvitations";
+import { ServerInvitation } from "./InvitationPage";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -537,6 +540,7 @@ export default function App() {
   return (
     <WorkspaceHub seedNotes={initialNotes} seedTasks={initialTasks} seedNotices={initialNotices}>
       <WorkspaceApp />
+      <ServerInvitation />
     </WorkspaceHub>
   );
 }
@@ -610,11 +614,11 @@ function WorkspaceApp() {
   const { permissions } = hub;
   useEffect(() => {
     if (
-      (page === "Workspace" && !permissions.workspaceSettings) ||
+      (page === "Workspace" && !permissions.people) ||
       (page === "Audit Log" && !permissions.auditLog)
     )
       setPage("Dashboard");
-  }, [permissions.workspaceSettings, permissions.auditLog, page]);
+  }, [permissions.people, permissions.auditLog, page]);
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 4000);
@@ -885,6 +889,7 @@ function WorkspaceApp() {
         </div>
         <div className="auth-content">
           <AuthFlow
+            key={`${authMode}-${hub.invitedEmail}`}
             initialMode={authMode}
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
@@ -933,12 +938,12 @@ function WorkspaceApp() {
             </button>
           ))}
         </nav>
-        {(permissions.workspaceSettings || permissions.auditLog) && (
+        {(permissions.people || permissions.auditLog) && (
           <>
             <div className="nav-label management">{tr("MANAGEMENT")}</div>
             <nav>
               {[
-                { name: "Workspace", icon: "users", show: permissions.workspaceSettings },
+                { name: "Workspace", icon: "users", show: permissions.people },
                 { name: "Audit Log", icon: "history", show: permissions.auditLog },
               ]
                 .filter((item) => item.show)
@@ -1768,8 +1773,21 @@ function WorkspaceApp() {
                   ))}
                 </div>
               )}
-              {page === "Workspace" && permissions.workspaceSettings && (
-                <WorkspaceAdmin onNotify={notify} onTags={() => navigate("Tags")} />
+              {page === "Workspace" && permissions.people && (
+                <WorkspaceAdmin
+                  onNotify={notify}
+                  onTags={() => navigate("Tags")}
+                  people={
+                    hub.serverSession && hub.space.serverId !== undefined ? (
+                      <WorkspacePeople key={hub.space.serverId} onNotify={notify} />
+                    ) : undefined
+                  }
+                  invitationsPanel={
+                    hub.serverSession && hub.space.serverId !== undefined ? (
+                      <WorkspaceInvitations key={hub.space.serverId} onNotify={notify} />
+                    ) : undefined
+                  }
+                />
               )}
               {page === "Audit Log" && permissions.auditLog && (
                 <>

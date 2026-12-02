@@ -2,8 +2,10 @@
 
 Who can do what in a workspace. The rules live in `src/policies/accessPolicies.ts` (pure
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
-`src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts` and
-`tests/workspaceRoutes.test.ts`. Workspace routes: `src/routes/workspaceRoutes.ts`.
+`src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
+`tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
+`tests/invitationRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts` and `src/routes/invitationRoutes.ts`.
 
 ## Roles
 
@@ -13,7 +15,7 @@ functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the hel
 | Workspace **owner** | `WorkspaceMember.isOwner` (always an admin) |
 | Team **lead** / **member** | `TeamMember.role` |
 
-A **personal** workspace has exactly one member, its owner (an admin). It has no teams and no invitations.
+A **personal** workspace has exactly one member, its owner (an admin). It has no member management, no teams and no invitations.
 Every user has exactly one, created with their account; no route creates another. It can never
 be renamed, edited or deleted.
 
@@ -22,7 +24,7 @@ be renamed, edited or deleted.
 | Action | Member | Team lead | Admin | Owner | Personal workspace |
 | --- | --- | --- | --- | --- | --- |
 | Open the workspace (`/access`) | ✅ | ✅ | ✅ | ✅ | ✅ owner |
-| Manage members | ❌ | ❌ | ✅ | ✅ | ✅ owner |
+| Manage members (`canManageMembers`, `manageMembers` in `/access`) | ❌ | ❌ | ✅ | ✅ | ❌ no other members |
 | Change a member's role / remove a member | ❌ | ❌ | ✅ never the owner | ✅ never the owner | — |
 | Manage teams | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Invite people | ❌ | ❌ | ✅ | ✅ | ❌ |
@@ -35,6 +37,77 @@ be renamed, edited or deleted.
 | Delete the workspace and everything in it (`DELETE /:workspaceId`, `canDeleteWorkspace`) | ❌ | ❌ | ❌ | ✅ with the exact name | ❌ 403 `Your Personal space can’t be deleted.` |
 
 The owner can never be demoted or removed.
+
+## Members (`/api/workspaces/:workspaceId/...`, team workspaces only)
+
+| Action | Policy | Member | Team lead | Admin | Owner | Personal workspace |
+| --- | --- | --- | --- | --- | --- | --- |
+| List members (`GET /members`) | `canViewMembers` | ✅ no emails | ✅ no emails | ✅ with emails | ✅ with emails | ❌ 403 |
+| Change a member's role (`PATCH /members/:userId`, admin or member) | `canChangeMemberRole` | ❌ | ❌ | ✅ not the owner, not themselves | ✅ not themselves | ❌ 403 |
+| Remove a member (`DELETE /members/:userId`) | `canRemoveMember` | ❌ | ❌ | ✅ not the owner, not themselves | ✅ not themselves | ❌ 403 |
+| Leave (`POST /leave`) | `canLeaveWorkspace` | ✅ | ✅ | ✅ | ❌ 409 `OWNER_MUST_TRANSFER` | ❌ 403 |
+| Transfer ownership (`POST /transfer-ownership`) | `canTransferOwnership` | ❌ | ❌ | ❌ | ✅ to another member | ❌ 403 |
+
+- **Members list:** id, first and last name, avatar, workspace role, `isOwner`, `joinedAt`, and the
+  member's teams in this workspace with their team role. The **email is only returned to
+  workspace admins**. Ordered owner first, then admins, then members, by name.
+- **Role change:** in one transaction. The owner's role can never change; nobody changes their
+  own role (403). A user who is not a member of this workspace gets 404 `Member not found.`
+- **Removing a member, and leaving**, run the same cleanup in **one transaction**:
+  1. the `WorkspaceMember` row is deleted;
+  2. their `TeamMember` rows for teams of this workspace are deleted;
+  3. tasks on notes of this workspace assigned to them become unassigned (`assignedTo` null);
+  4. **their notes stay**: private notes stay readable by nobody (not even admins, as always),
+     team notes stay with their team. Nothing in their other workspaces changes.
+  An admin removes themselves with Leave, not Remove (403 on Remove).
+- **Transfer ownership:** in one transaction the target becomes admin and owner, and the previous
+  owner stays admin but is no longer owner. The target must be a member of this workspace (404
+  otherwise) and must not already own 10 team workspaces (409 `WORKSPACE_LIMIT`). The owner
+  confirms with their password (400 `PASSWORD_INCORRECT`); a Google-only account, which has no
+  password, confirms in the dialog only. Rate-limited to 5 per 15 minutes per user.
+  `GET /api/auth/me` returns `user.hasPassword` so the app knows whether to ask for it.
+- Every change locks the workspace row and reloads the caller's role inside the transaction, so
+  two changes to the same workspace (for example a transfer and a role change) happen one at a
+  time and use the caller's current role.
+
+## Invitations
+
+Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are under
+`/api/invitations`.
+
+| Action | Policy | Member / team lead | Admin / owner | Personal workspace |
+| --- | --- | --- | --- | --- |
+| Invite by email (`POST /invitations`) | `canInvite`, `canInviteWithRole` | ❌ 403 | ✅ as admin or member, with an optional team and team role | ❌ 403 |
+| List invitations (`GET /invitations`) | `canInvite` | ❌ 403 | ✅ | ❌ 403 |
+| Resend (`POST /invitations/:invitationId/resend`) | `canInvite` | ❌ 403 | ✅ pending or expired only | ❌ 403 |
+| Cancel (`DELETE /invitations/:invitationId`) | `canInvite` | ❌ 403 | ✅ pending or expired only | ❌ 403 |
+| Preview (`GET /api/invitations/preview?token=`) | — | anyone with a valid token, no login | | |
+| Accept (`POST /api/invitations/accept`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
+| Decline (`POST /api/invitations/decline`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
+
+- **Creating:** 1 to 10 addresses per request, trimmed, lowercased and deduplicated. A Team
+  Lead needs a team; the team must belong to this workspace (404 `Team not found.`). Each
+  address gets its own result: `sent`, `alreadyMember`, `alreadyInvited` (a pending invitation
+  that has not expired) or `failed` (the email could not be sent; the invitation exists and can
+  be resent). An expired invitation to the same address is replaced. Rate-limited to 30
+  addresses per hour per user.
+- **Token:** 32 random bytes in base64url; only its SHA-256 hash is stored. Valid for 7 days.
+  The link `FRONTEND_URL/invitation?token=…` is returned **only to the admin** who created or
+  resent the invitation (for "Copy invitation link"); the list never returns tokens, hashes or
+  links.
+- **Resend** gives a new token and expiry, so the old link stops working at once (3 per hour per
+  invitation). **Cancel** sets the status to cancelled, and the link stops working.
+- **Email language:** the invitee's saved language if they have an account, otherwise the
+  language of the inviter's screen, otherwise English.
+- **Accepting** requires a session, so the email is verified. The account's email must be the
+  invited one (403 `WRONG_ACCOUNT`, which does not reveal the invited address). One
+  transaction creates the workspace membership with the invited role and, if the team still
+  exists, the team membership, and marks the invitation accepted. Someone who is already a
+  member only gets the invitation marked accepted. If the team was deleted, they join the
+  workspace only (`teamRemoved: true`). If the workspace was deleted, its invitations are gone
+  and the link is invalid. Joining has no limit (the 10-workspace limit is about owning).
+- **Declining** has the same checks and sets the status to declined.
+- An invitation id of another workspace is 404 `Invitation not found.`
 
 ### Creating, editing and deleting workspaces
 
@@ -52,7 +125,29 @@ The owner can never be demoted or removed.
 - `GET /api/workspaces/:workspaceId/access` also returns `updateWorkspace` and `deleteWorkspace`
   in `permissions`, so the frontend can show or hide the settings and the delete button.
 
-## Teams (routes with `:teamId`)
+## Teams (`/api/workspaces/:workspaceId/teams...`, team workspaces only)
+
+| Action | Policy | Member | Team lead | Admin / owner |
+| --- | --- | --- | --- | --- |
+| List teams (`GET /teams`: name, member count, the caller's team role) | — | ✅ | ✅ | ✅ |
+| Create, rename (`POST /teams`, `PATCH /teams/:teamId`) | `canManageTeams` | ❌ | ❌ | ✅ |
+| Delete a team (`DELETE /teams/:teamId`) | `canManageTeams` | ❌ | ❌ | ✅ |
+| List a team's members (`GET /teams/:teamId/members`) | — | ✅ no emails | ✅ no emails | ✅ with emails |
+| Add a team member (`POST /teams/:teamId/members`) | `canManageTeamMembers`, `canAddTeamMember` | ❌ | ✅ own team, role **member** only | ✅ any role |
+| Set lead / member (`PATCH /teams/:teamId/members/:userId`) | `canChangeTeamMemberRole` | ❌ | ❌ | ✅ |
+| Remove a team member (`DELETE /teams/:teamId/members/:userId`) | `canRemoveTeamMember` | ✅ themselves | ✅ plain members of own team, and themselves; never another lead | ✅ anyone |
+
+- Team names are 2 to 60 characters (trimmed) and unique inside a workspace, ignoring case
+  (409 `TEAM_NAME_TAKEN`). The same name can exist in another workspace.
+- Only people who are already members of the workspace can be added to a team (400
+  `Choose a member of this workspace.`); someone already in the team gets 409 `ALREADY_IN_TEAM`.
+- **Deleting a team**, in one transaction: every note shared with that team goes back to
+  `private` (and loses its team), then the team and its memberships are deleted. Notes of other
+  teams are not touched, and the people stay in the workspace. The response says how many notes
+  were made private.
+- A Personal workspace has no teams: its list is empty and every change is 403.
+
+### Team middleware
 
 | Middleware | Allowed |
 | --- | --- |
@@ -70,7 +165,7 @@ The owner can never be demoted or removed.
 | Edit / delete | the author | the author, workspace admins |
 | Share with a team | the author, with a team of the same workspace they belong to (never in a personal workspace) | same |
 
-A team note whose team was deleted stays readable by its author and the workspace admins.
+When a team is deleted its notes become private (see Teams above), so only their author can read them.
 
 ## Tasks (they belong to a note)
 
@@ -89,12 +184,6 @@ note. The assignee and the note's author can always complete their task.
 The author of a team note who is not the team lead or an admin can create tasks and take them,
 but cannot assign them to others.
 
-## Rules for later features
-
-- **Deleting a team (M4, teams feature):** in the same transaction, switch the notes shared with
-  that team back to `private`. Not implemented yet; until then the database sets their `teamId`
-  to null and they stay readable by their author and the workspace admins.
-
 ## Errors
 
 | Situation | Response |
@@ -102,6 +191,22 @@ but cannot assign them to others.
 | No session | 401 `Please log in to continue.` |
 | Unknown workspace, or not a member | 404 `Workspace not found.` (the two are not told apart) |
 | Unknown team, or a team of another workspace | 404 `Team not found.` |
+| A user who is not a member of this workspace (role change, removal, transfer) | 404 `Member not found.` |
+| Someone who is not in the team (team role change, removal) | 404 `This person isn’t in this team.` |
+| Members or teams of a Personal space | 403 with its own message |
+| Changing or removing the owner | 403 `The owner can’t be demoted or removed. Transfer ownership first.` |
+| Changing your own role / removing yourself | 403 (use Leave) |
+| The owner leaving | 409 `OWNER_MUST_TRANSFER` |
+| Wrong password when transferring ownership | 400 `PASSWORD_INCORRECT` |
+| A team name already used in the workspace | 409 `TEAM_NAME_TAKEN` |
+| Adding someone already in the team | 409 `ALREADY_IN_TEAM` |
+| A team lead adding someone as lead | 403 `Only workspace admins can add a Team Lead.` |
+| Invitations in a Personal space | 403 `Your Personal space can’t have invitations.` |
+| Resending or cancelling an invitation that is no longer pending | 409 `INVITATION_NOT_PENDING` |
+| Invitation token unknown, malformed, replaced by a resend, or its workspace deleted | 400 `TOKEN_INVALID` |
+| Invitation expired / cancelled | 410 `TOKEN_EXPIRED` / `INVITATION_CANCELLED` |
+| Invitation already accepted / declined | 409 `INVITATION_ACCEPTED` / `INVITATION_DECLINED` |
+| Accepting or declining with another account | 403 `WRONG_ACCOUNT` |
 | Unknown note, a note of another workspace, or a note the caller cannot read | 404 `Note not found.` |
 | A member without the needed role, or a readable note the caller cannot change | 403 `You don’t have permission to do this.` |
 | Editing or deleting a personal workspace | 403 with its own message (see Workspace above) |
@@ -118,7 +223,8 @@ whoever they pick, so nobody can use it to find out who is in the workspace.
 - The user always comes from the session (`requireAuth`), never from ids sent by the client.
 - A `workspaceId` from the client is only used to look up the caller's own membership.
 - Every lookup of a team or note is limited to the workspace in the route.
-- Access checks log nothing: no tokens, emails, note contents, or workspace names and descriptions.
+- Access checks log nothing: no tokens, emails, names, note contents, or workspace names and descriptions.
+  Invitations log no links, tokens or addresses either (a failed email logs one generic line).
 
 ## Using it in a new route
 

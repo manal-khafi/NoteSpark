@@ -1,7 +1,7 @@
 import type { Language } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import { renderEmail } from "../src/templates/emailLayout";
-import { emailTemplates } from "../src/templates/emailTemplates";
+import { emailTemplates, invitationEmail } from "../src/templates/emailTemplates";
 
 // Renders templates only: nothing touches the database or sends mail.
 const languages: Language[] = ["en", "fr", "ar"];
@@ -138,5 +138,78 @@ describe("template content", () => {
         footer: [],
       }),
     ).toThrow();
+  });
+});
+
+describe.each(languages)("invitation email (%s)", (language) => {
+  const url = "http://localhost:5173/invitation?token=abc_DEF-123&x=1";
+  const details = {
+    inviterName: hostileName,
+    workspaceName: `<b>Lab</b> & "Co"`,
+    workspaceRole: "member" as const,
+    team: { name: "<i>Design</i>", role: "lead" as const },
+  };
+  const email = invitationEmail(language, details, url);
+
+  it("has a subject, an HTML version and a plain-text version", () => {
+    expect(email.subject.trim()).not.toBe("");
+    expect(email.html).toMatch(/^<!doctype html>/);
+    expect(email.text.trim()).not.toBe("");
+  });
+
+  it("escapes the inviter, workspace and team names", () => {
+    expect(email.html).not.toContain("<script>");
+    expect(email.html).not.toContain("<b>Lab</b>");
+    expect(email.html).not.toContain("<i>Design</i>");
+    expect(email.html).toContain("&lt;script&gt;");
+    expect(email.html).toContain("&lt;b&gt;Lab&lt;/b&gt; &amp; &quot;Co&quot;");
+    expect(email.html).toContain("&lt;i&gt;Design&lt;/i&gt;");
+  });
+
+  it("links the button and the plain link to the invitation", () => {
+    const escaped = url.replace("&", "&amp;");
+    expect(email.html.split(`href="${escaped}"`).length - 1).toBe(2);
+    expect(email.text).toContain(url);
+  });
+
+  it("uses the shared layout: navy header, yellow stripe, orange button with navy text", () => {
+    expect(email.html).toContain("background-color:#023047");
+    expect(email.html).toContain("height:4px;background-color:#FFB703");
+    expect(email.html).toMatch(/background-color:#FB8500;[^"]*color:#023047/);
+  });
+
+  it(`is ${language === "ar" ? "right-to-left" : "left-to-right"}`, () => {
+    expect(email.html).toContain(`<html lang="${language}" dir="${language === "ar" ? "rtl" : "ltr"}"`);
+  });
+});
+
+describe("invitation email content", () => {
+  const url = "https://app.notespark.test/invitation?token=x";
+  const base = { inviterName: "Maya Chen", workspaceName: "Product Lab", workspaceRole: "admin" as const };
+
+  it("names the workspace, inviter, role and team, with the 7-day expiry and the ignore line", () => {
+    const email = invitationEmail("en", { ...base, team: { name: "Design", role: "lead" } }, url);
+    expect(email.subject).toBe("You're invited to join Product Lab on NoteSpark");
+    for (const text of [
+      "Accept invitation",
+      "Maya Chen",
+      "Product Lab",
+      "Admin",
+      "Design · Team Lead",
+      "This invitation expires in 7 days.",
+      "If you weren't expecting this, you can ignore this email.",
+    ]) {
+      expect(email.text).toContain(text);
+    }
+  });
+
+  it("leaves the team line out when no team was chosen", () => {
+    expect(invitationEmail("en", { ...base, team: null }, url).text).not.toContain("Team:");
+  });
+
+  it("is translated", () => {
+    expect(invitationEmail("fr", { ...base, team: null }, url).text).toContain("Accepter l’invitation");
+    expect(invitationEmail("fr", { ...base, team: null }, url).text).toContain("Administrateur");
+    expect(invitationEmail("ar", { ...base, team: null }, url).text).toContain("قبول الدعوة");
   });
 });

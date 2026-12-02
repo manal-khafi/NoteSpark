@@ -7,6 +7,8 @@ export type AuthUser = {
   preferredLanguage: Language;
   // ISO date, or null until the user verifies their email address.
   emailVerifiedAt: string | null;
+  // From GET /auth/me only: false for Google-only accounts, which have no password.
+  hasPassword?: boolean;
 };
 
 export type Language = "en" | "fr" | "ar";

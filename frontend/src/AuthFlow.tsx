@@ -221,6 +221,7 @@ export default function AuthFlow({
       : "";
   const mismatch = confirm.length > 0 && password !== confirm ? "Passwords do not match" : "";
   const passwordValid = passwordRules.every((rule) => rule.test(password));
+  const lockedEmail = screen === "Register" && !!invitedEmail;
   const credentialsValid = passwordValid && confirm === password;
 
   useEffect(() => {
@@ -589,7 +590,12 @@ export default function AuthFlow({
             required
             type="email"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            // An invitation is for one address: registering through it keeps that address.
+            readOnly={lockedEmail}
+            aria-readonly={lockedEmail || undefined}
+            onChange={(e) => {
+              if (!lockedEmail) setEmail(e.target.value);
+            }}
             onBlur={() => setEmailTouched(true)}
             placeholder={tr("alex@example.com")}
             autoComplete="email"

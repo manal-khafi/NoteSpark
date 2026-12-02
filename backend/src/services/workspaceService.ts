@@ -14,7 +14,7 @@ export const PERSONAL_NOT_EDITABLE = "Your Personal space can’t be renamed or 
 export const PERSONAL_NOT_DELETABLE = "Your Personal space can’t be deleted.";
 export const CONFIRM_NAME_MISMATCH = "Type the workspace name exactly to confirm.";
 
-const workspaceSelect = {
+export const workspaceSelect = {
   id: true,
   name: true,
   description: true,
@@ -32,7 +32,7 @@ type SelectedWorkspace = {
   _count: { members: number };
 };
 
-function toWorkspace({ _count, ...workspace }: SelectedWorkspace) {
+export function toWorkspace({ _count, ...workspace }: SelectedWorkspace) {
   return { ...workspace, memberCount: _count.members };
 }
 
