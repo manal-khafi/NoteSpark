@@ -5,6 +5,7 @@ import {
   canCompleteTask,
   canCreateTask,
   canDeleteNote,
+  canDeleteWorkspace,
   canEditNote,
   canInvite,
   canManageMembers,
@@ -13,6 +14,7 @@ import {
   canReadNote,
   canRemoveMember,
   canShareNoteWithTeam,
+  canUpdateWorkspace,
   canViewAuditLog,
 } from "../src/policies/accessPolicies";
 import type { NoteResource, TaskAssignee, TaskResource, WorkspaceAccess } from "../src/types/accessTypes";
@@ -125,6 +127,25 @@ describe("workspace administration", () => {
     }
     expect(canRemoveMember(leadA, someone)).toBe(false);
     expect(canRemoveMember(admin, { ...someone, workspaceId: OTHER_WS })).toBe(false);
+  });
+});
+
+describe("canUpdateWorkspace and canDeleteWorkspace", () => {
+  const personalOwner = access({ type: "personal", role: "admin", isOwner: true });
+
+  it("canUpdateWorkspace: admins of a team workspace, never in a personal one", () => {
+    expect(canUpdateWorkspace(owner)).toBe(true);
+    expect(canUpdateWorkspace(admin)).toBe(true);
+    for (const caller of [leadA, memberA, plainMember, personalOwner]) {
+      expect(canUpdateWorkspace(caller)).toBe(false);
+    }
+  });
+
+  it("canDeleteWorkspace: the owner of a team workspace only", () => {
+    expect(canDeleteWorkspace(owner)).toBe(true);
+    for (const caller of [admin, leadA, memberA, plainMember, personalOwner]) {
+      expect(canDeleteWorkspace(caller)).toBe(false);
+    }
   });
 });
 

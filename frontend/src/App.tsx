@@ -11,6 +11,7 @@ import WorkspaceHub, {
   TeamScope,
   WorkspaceAdmin,
   InvitationNotifications,
+  workspaceLabel,
 } from "./WorkspaceHub";
 
 type IconName =
@@ -542,7 +543,7 @@ export default function App() {
 
 function WorkspaceApp() {
   const hub = useWorkspace();
-  const { user, space, team, role, workspaceRole, authMode, setAuthMode } = hub;
+  const { user, space, team, role, authMode, setAuthMode } = hub;
   const personal = space.personal;
   const [allNotes, setNotes] = useScopedState("notes");
   const [allTasks, setTasks] = useScopedState("tasks");
@@ -606,14 +607,24 @@ function WorkspaceApp() {
   const [editingTag, setEditingTag] = useState<string | null>(null);
   const [auditSearch, setAuditSearch] = useState("");
   const [auditType, setAuditType] = useState("All actions");
+  const { permissions } = hub;
   useEffect(() => {
-    if (["Workspace", "Audit Log"].includes(page) && (personal || workspaceRole !== "Admin"))
+    if (
+      (page === "Workspace" && !permissions.workspaceSettings) ||
+      (page === "Audit Log" && !permissions.auditLog)
+    )
       setPage("Dashboard");
-  }, [personal, workspaceRole, page]);
+  }, [permissions.workspaceSettings, permissions.auditLog, page]);
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 4000);
   };
+  // A message from before a workspace switch (which remounts this screen), shown once.
+  useEffect(() => {
+    if (!hub.notice) return;
+    notify(hub.notice);
+    hub.clearNotice();
+  }, []);
   const log = (action: string, type: string, item: string) => {
     const relatedNote =
       notes.find((n) => n.title === item) ||
@@ -922,14 +933,16 @@ function WorkspaceApp() {
             </button>
           ))}
         </nav>
-        {!personal && workspaceRole === "Admin" && (
+        {(permissions.workspaceSettings || permissions.auditLog) && (
           <>
             <div className="nav-label management">{tr("MANAGEMENT")}</div>
             <nav>
               {[
-                { name: "Workspace", icon: "users" },
-                { name: "Audit Log", icon: "history" },
-              ].map((item) => (
+                { name: "Workspace", icon: "users", show: permissions.workspaceSettings },
+                { name: "Audit Log", icon: "history", show: permissions.auditLog },
+              ]
+                .filter((item) => item.show)
+                .map((item) => (
                 <button
                   key={item.name}
                   className={`nav-item ${page === item.name ? "active" : ""}`}
@@ -1010,8 +1023,8 @@ function WorkspaceApp() {
             <LanguageSelector compact />
             <span className="workspace-switch">
               <Icon name={personal ? "lock" : "users"} size={16} />
-              <span>
-                {personal ? tr("Personal") : space.name}
+              <span dir="auto">
+                {workspaceLabel(space)}
                 {team ? ` / ${team.name}` : ""}
               </span>
             </span>
@@ -1036,8 +1049,8 @@ function WorkspaceApp() {
                 <div className="dropdown user-dropdown">
                   <strong dir="auto">{user.name}</strong>
                   <span>
-                    {tr("Demo account · ")}
-                    {tr(role)}
+                    {!hub.serverSession && tr("Demo account · ")}
+                    {hub.isOwner && !personal ? tr("Owner · Admin") : tr(role)}
                   </span>
                   <button
                     onClick={() => {
@@ -1755,10 +1768,10 @@ function WorkspaceApp() {
                   ))}
                 </div>
               )}
-              {page === "Workspace" && !personal && workspaceRole === "Admin" && (
+              {page === "Workspace" && permissions.workspaceSettings && (
                 <WorkspaceAdmin onNotify={notify} onTags={() => navigate("Tags")} />
               )}
-              {page === "Audit Log" && !personal && workspaceRole === "Admin" && (
+              {page === "Audit Log" && permissions.auditLog && (
                 <>
                   <div className="page-toolbar">
                     <div className="search-field">

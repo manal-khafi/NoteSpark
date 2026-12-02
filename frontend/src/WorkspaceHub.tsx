@@ -1,6 +1,6 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { Dispatch, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from "react";
 import type { Note, Task, Notice } from "./App";
 import "./workspaces.css";
 import { resolveRole, invitationStatus, validateInvitations } from "./workspaceAccess";
@@ -9,6 +9,8 @@ import type { Account } from "./accountSecurity";
 import { LanguageSelector, t as tr, getLocale, useI18n } from "./i18n";
 import * as authService from "./services/authService";
 import type { AuthUser } from "./types/authTypes";
+import * as workspaceService from "./services/workspaceService";
+import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
 import { resetPasswordToken } from "./resetPasswordLink";
 
@@ -50,6 +52,11 @@ type Space = {
   description: string;
   personal: boolean;
   owner: string;
+  // Set for workspaces that come from the API (logged in through the server): their id there,
+  // and the user's role in them. Demo workspaces have none.
+  serverId?: number;
+  serverRole?: "admin" | "member";
+  isOwner?: boolean;
   members: Member[];
   teams: Team[];
   notes: Note[];
@@ -77,10 +84,48 @@ const personalSpace = (user: DemoUser): Space => ({
   notices: [],
   audit: [],
 });
+// What the menus and screens may show in the current workspace. With a server session it
+// comes from GET /api/workspaces/:workspaceId/access; in the demo, from the demo roles.
+export type WorkspacePermissions = {
+  workspaceSettings: boolean;
+  auditLog: boolean;
+  deleteWorkspace: boolean;
+  invite: boolean;
+};
+const serverSpaceId = (id: number) => `ws-${id}`;
+// A workspace from the API as a Space. Notes, tasks, tags and the demo members, teams and
+// invitations stay local (other features); an existing Space with the same id keeps them.
+function toSpace(workspace: Workspace, user: DemoUser, existing?: Space): Space {
+  const base = existing ?? personalSpace(user);
+  const personal = workspace.type === "personal";
+  const role = workspace.role === "admin" ? "Admin" : "Member";
+  const others = (existing?.members ?? []).filter((m) => m.email !== user.email);
+  return {
+    ...base,
+    id: serverSpaceId(workspace.id),
+    serverId: workspace.id,
+    serverRole: workspace.role,
+    isOwner: workspace.isOwner,
+    name: workspace.name,
+    description: workspace.description ?? "",
+    personal,
+    owner: workspace.isOwner ? user.email : "",
+    members: personal ? [] : [{ ...user, role, active: true }, ...others],
+    teams: personal ? [] : (existing?.teams ?? []),
+  };
+}
 type Hub = {
   user: DemoUser;
   space: Space;
   spaces: Space[];
+  // The workspaces shown in the switcher, Personal first.
+  workspaceOptions: Space[];
+  serverSession: boolean;
+  isOwner: boolean;
+  permissions: WorkspacePermissions;
+  // A message to show once after a switch remounts the app (for example "Workspace deleted").
+  notice: string;
+  clearNotice: () => void;
   team: Team | undefined;
   teamId: string;
   setTeamId: (id: string) => void;
@@ -96,7 +141,10 @@ type Hub = {
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
   updateSpace: (fn: (space: Space) => Space) => void;
-  createSpace: (name: string, description: string) => void;
+  // Each returns "" on success, or a translation key for the error.
+  createWorkspace: (name: string, description: string) => Promise<string>;
+  updateWorkspace: (name: string, description: string) => Promise<string>;
+  deleteWorkspace: (confirmName: string) => Promise<string>;
   invitations: Invitation[];
   setInvitations: Dispatch<SetStateAction<Invitation[]>>;
   openInvite: (id?: string) => void;
@@ -145,6 +193,10 @@ export default function WorkspaceHub({
   // True when the user is logged in through the API (session cookie), not a demo account.
   const [serverSession, setServerSession] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
+  // With a server session: the user's id, and their access to the current workspace.
+  const [serverUserId, setServerUserId] = useState<number | null>(null);
+  const [access, setAccess] = useState<WorkspaceAccess | null>(null);
+  const [notice, setNotice] = useState("");
   const initialAccount = (name: string, google = false): Account => ({
     firstName: name.split(" ")[0],
     lastName: name.split(" ").slice(1).join(" "),
@@ -286,9 +338,40 @@ export default function WorkspaceHub({
     spaces.find((s) => s.id === spaceId) ||
     spaces.find((s) => s.personal && s.owner === user.email)!;
   const team = space.teams.find((t) => t.id === teamId && t.members.includes(user.email));
-  const workspaceRole = space.personal
-    ? "Admin"
-    : space.members.find((m) => m.email === user.email && m.active)?.role || "Member";
+  // Only the access of the workspace on screen counts (a switch fetches the next one).
+  const serverAccess = serverSession && access?.workspaceId === space.serverId ? access : null;
+  const workspaceRole = serverSession
+    ? (serverAccess?.role ?? space.serverRole) === "admin"
+      ? "Admin"
+      : "Member"
+    : space.personal
+      ? "Admin"
+      : space.members.find((m) => m.email === user.email && m.active)?.role || "Member";
+  const isOwner = serverSession
+    ? (serverAccess?.isOwner ?? space.isOwner ?? false)
+    : space.owner === user.email;
+  const demoAdmin = !space.personal && workspaceRole === "Admin";
+  // Until the access has loaded, nothing admin-only is shown.
+  const permissions: WorkspacePermissions = serverSession
+    ? {
+        workspaceSettings: !!serverAccess?.permissions.updateWorkspace,
+        auditLog: !space.personal && !!serverAccess?.permissions.viewAuditLog,
+        deleteWorkspace: !!serverAccess?.permissions.deleteWorkspace,
+        invite: !!serverAccess?.permissions.invite,
+      }
+    : {
+        workspaceSettings: demoAdmin,
+        auditLog: demoAdmin,
+        deleteWorkspace: !space.personal && isOwner,
+        invite: demoAdmin,
+      };
+  const workspaceOptions = serverSession
+    ? spaces.filter((s) => s.serverId !== undefined)
+    : spaces.filter((s) =>
+        s.personal
+          ? s.owner === user.email
+          : s.members.some((m) => m.email === user.email && m.active),
+      );
   const role = resolveRole(workspaceRole, team?.lead, user.email);
   useEffect(() => {
     if (!space.personal && !space.members.some((m) => m.email === user.email && m.active)) {
@@ -312,7 +395,55 @@ export default function WorkspaceHub({
     if (!next) return;
     setSpaceId(id);
     setTeamId(next.teams.find((t) => t.members.includes(user.email))?.id || "");
+    if (serverUserId !== null && next.serverId !== undefined) {
+      workspaceService.rememberWorkspace(serverUserId, next.serverId);
+    }
   };
+  // Replaces the server workspaces in the list, keeping the local data of the ones that stay.
+  const applyServerWorkspaces = (list: Workspace[], owner: DemoUser) =>
+    setSpaces((all) => [
+      ...all.filter((s) => s.serverId === undefined),
+      ...list.map((w) => toSpace(w, owner, all.find((s) => s.id === serverSpaceId(w.id)))),
+    ]);
+  const personalServerId = () =>
+    spaces.find((s) => s.serverId !== undefined && s.personal)?.id ?? `personal-${user.email}`;
+  const goToPersonal = () => {
+    const id = personalServerId();
+    setSpaceId(id);
+    setTeamId("");
+    const personal = spaces.find((s) => s.id === id);
+    if (serverUserId !== null && personal?.serverId !== undefined) {
+      workspaceService.rememberWorkspace(serverUserId, personal.serverId);
+    }
+  };
+  // The access of the current server workspace decides the menus. A workspace that is gone
+  // (deleted, or the user was removed) sends the user back to their Personal space.
+  useEffect(() => {
+    if (!serverSession || space.serverId === undefined) {
+      setAccess(null);
+      return;
+    }
+    let cancelled = false;
+    const workspaceId = space.serverId;
+    workspaceService
+      .getWorkspaceAccess(workspaceId)
+      .then((next) => {
+        if (!cancelled) setAccess(next);
+      })
+      .catch(async (error: unknown) => {
+        if (cancelled || (error as { status?: number } | null)?.status !== 404) return;
+        try {
+          applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+        } catch {
+          /* The list is refreshed at the next login. */
+        }
+        setNotice("This workspace is no longer available.");
+        goToPersonal();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [serverSession, space.serverId]);
   const openInvite = (id = "demo-welcome") => {
     setInviteId(id);
     setPendingId(id);
@@ -329,7 +460,7 @@ export default function WorkspaceHub({
     window.addEventListener("hashchange", readLink);
     return () => window.removeEventListener("hashchange", readLink);
   }, []);
-  const completeLogin = (candidate: DemoUser) => {
+  const completeLogin = (candidate: DemoUser, initialSpaceId?: string) => {
     const email = candidate.email.trim().toLowerCase();
     const profile = accounts[email];
     const normalized: DemoUser = {
@@ -345,13 +476,14 @@ export default function WorkspaceHub({
     setUser(normalized);
     setSignedIn(true);
     setAuth(null);
-    setSpaceId(`personal-${normalized.email}`);
+    setSpaceId(initialSpaceId ?? `personal-${normalized.email}`);
     setTeamId("");
     if (pendingId) setInviteId(pendingId);
   };
   const startServerSession = async (serverUser: AuthUser, password?: string) => {
     const name = `${serverUser.firstName} ${serverUser.lastName}`.trim();
     const photo = serverUser.avatarUrl || "";
+    const workspaces = await workspaceService.listWorkspaces();
     const digest = password ? await passwordDigest(password) : "";
     setAccounts((all) => ({
       ...all,
@@ -366,7 +498,13 @@ export default function WorkspaceHub({
       },
     }));
     setServerSession(true);
-    completeLogin({ name, email: serverUser.email, photo });
+    setServerUserId(serverUser.id);
+    applyServerWorkspaces(workspaces, { name, email: serverUser.email, photo });
+    // The workspace last chosen in this browser, if the user still has it; otherwise Personal.
+    const remembered = workspaceService.recallWorkspace(serverUser.id);
+    const initial =
+      workspaces.find((w) => w.id === remembered) ?? workspaces.find((w) => w.type === "personal");
+    completeLogin({ name, email: serverUser.email, photo }, initial && serverSpaceId(initial.id));
   };
   useEffect(() => {
     // Opened from a verification link: show that screen instead of resuming a session.
@@ -461,6 +599,10 @@ export default function WorkspaceHub({
           // The cookie still expires on its own; sign out of this screen anyway.
         }
         setServerSession(false);
+        setServerUserId(null);
+        setAccess(null);
+        workspaceService.forgetWorkspace();
+        setSpaces((all) => all.filter((s) => s.serverId === undefined));
         setUser(ALEX);
         setSpaceId(`personal-${ALEX.email}`);
         setTeamId("");
@@ -475,22 +617,90 @@ export default function WorkspaceHub({
     signInWithGoogle,
     switchSpace,
     updateSpace,
-    createSpace: (name, description) => {
-      const id = uid();
-      setSpaces((all) => [
-        ...all,
-        {
-          ...personalSpace(user),
-          id,
-          name,
-          description,
-          personal: false,
-          members: [{ ...user, role: "Admin", active: true }],
-          teams: [],
-        },
-      ]);
-      setSpaceId(id);
-      setTeamId("");
+    workspaceOptions,
+    serverSession,
+    isOwner,
+    permissions,
+    notice,
+    clearNotice: () => setNotice(""),
+    // Creates a team workspace and switches to it.
+    createWorkspace: async (name, description) => {
+      if (!serverSession) {
+        const id = uid();
+        setSpaces((all) => [
+          ...all,
+          {
+            ...personalSpace(user),
+            id,
+            name,
+            description,
+            personal: false,
+            members: [{ ...user, role: "Admin", active: true }],
+            teams: [],
+          },
+        ]);
+        setSpaceId(id);
+        setTeamId("");
+        setNotice("Workspace created");
+        return "";
+      }
+      try {
+        const created = await workspaceService.createWorkspace({ name, description });
+        try {
+          // Reloaded so the switcher keeps the server's order.
+          applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+        } catch {
+          setSpaces((all) => [...all, toSpace(created, user)]);
+        }
+        setSpaceId(serverSpaceId(created.id));
+        setTeamId("");
+        if (serverUserId !== null) workspaceService.rememberWorkspace(serverUserId, created.id);
+        setNotice("Workspace created");
+        return "";
+      } catch (error) {
+        return workspaceService.workspaceErrorMessage(error);
+      }
+    },
+    updateWorkspace: async (name, description) => {
+      if (!serverSession || space.serverId === undefined) {
+        updateSpace((s) => ({ ...s, name, description }));
+        return "";
+      }
+      try {
+        const updated = await workspaceService.updateWorkspace(space.serverId, { name, description });
+        setSpaces((all) =>
+          all.map((s) =>
+            s.serverId === updated.id
+              ? { ...s, name: updated.name, description: updated.description ?? "" }
+              : s,
+          ),
+        );
+        return "";
+      } catch (error) {
+        return workspaceService.workspaceErrorMessage(error);
+      }
+    },
+    // Deletes the current workspace and switches to the Personal space.
+    deleteWorkspace: async (confirmName) => {
+      if (space.personal) return "Your Personal space can’t be deleted.";
+      if (!serverSession || space.serverId === undefined) {
+        if (confirmName !== space.name) return "Type the workspace name exactly to confirm.";
+        const removed = space.id;
+        setSpaces((all) => all.filter((s) => s.id !== removed));
+        goToPersonal();
+        setNotice("Workspace deleted");
+        return "";
+      }
+      const removedId = space.serverId;
+      try {
+        await workspaceService.deleteWorkspace(removedId, confirmName);
+      } catch (error) {
+        return workspaceService.workspaceErrorMessage(error);
+      }
+      setSpaces((all) => all.filter((s) => s.serverId !== removedId));
+      goToPersonal();
+      setNotice("Workspace deleted");
+      return "";
     },
     invitations,
     setInvitations,
@@ -838,60 +1048,144 @@ export default function WorkspaceHub({
   );
 }
 
+function LockIcon({ size = 14 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="5" y="10" width="14" height="11" rx="2" />
+      <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}
+
+// The Personal space is always shown as "Personal space", whatever its stored name.
+export function workspaceLabel(space: { personal: boolean; name: string }) {
+  return space.personal ? tr("Personal space") : space.name;
+}
+
+function roleLabel(space: Space, role: string, isOwner: boolean) {
+  if (space.personal) return tr("Only you · Private");
+  return isOwner ? tr("Owner · Admin") : tr(role);
+}
+
 export function WorkspaceSwitcher() {
   const hub = useWorkspace();
   const [open, setOpen] = useState(false);
   const [create, setCreate] = useState(false);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [busy, setBusy] = useState(false);
-  const options = hub.spaces.filter((s) =>
-    s.personal
-      ? s.owner === hub.user.email
-      : s.members.some((m) => m.email === hub.user.email && m.active),
-  );
+  const listId = useId();
+  const wrapper = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const options = hub.workspaceOptions;
+  const optionRole = (s: Space) => {
+    if (s.id === hub.space.id) return roleLabel(s, hub.workspaceRole, hub.isOwner);
+    const role =
+      s.serverRole !== undefined
+        ? s.serverRole === "admin"
+          ? "Admin"
+          : "Member"
+        : s.members.find((m) => m.email === hub.user.email)?.role || "Member";
+    return roleLabel(s, role, s.serverId !== undefined ? !!s.isOwner : s.owner === hub.user.email);
+  };
+  const close = (focusTrigger = true) => {
+    setOpen(false);
+    if (focusTrigger) trigger.current?.focus();
+  };
+  // Closes on a click outside; on open, focuses the current workspace.
+  useEffect(() => {
+    if (!open) return;
+    list.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus();
+    const onPointer = (event: MouseEvent) => {
+      if (!wrapper.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    return () => document.removeEventListener("mousedown", onPointer);
+  }, [open]);
+  // Escape closes; the arrow keys, Home and End move between the items.
+  const onListKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(list.current?.querySelectorAll<HTMLButtonElement>("button") ?? []);
+    const index = items.indexOf(document.activeElement as HTMLButtonElement);
+    const move = (next: number) => {
+      event.preventDefault();
+      items[(next + items.length) % items.length]?.focus();
+    };
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    } else if (event.key === "ArrowDown") move(index + 1);
+    else if (event.key === "ArrowUp") move(index - 1);
+    else if (event.key === "Home") move(0);
+    else if (event.key === "End") move(items.length - 1);
+  };
   return (
-    <div className="hub-switcher">
+    <div className="hub-switcher" ref={wrapper}>
       <button
+        ref={trigger}
         className="sidebar-workspace hub-switch-trigger"
         aria-expanded={open}
+        aria-controls={listId}
+        aria-label={tr("Current workspace: {p0}, {p1}. Switch workspace", {
+          p0: workspaceLabel(hub.space),
+          p1: roleLabel(hub.space, hub.workspaceRole, hub.isOwner),
+        })}
         onClick={() => setOpen(!open)}
       >
-        <span className="workspace-monogram">
-          {hub.space.personal ? tr("P") : hub.space.name[0]}
+        <span className="workspace-monogram" aria-hidden="true">
+          {hub.space.personal ? <LockIcon size={15} /> : hub.space.name[0]}
           <span />
         </span>
         <div>
-          <strong>{hub.space.personal ? tr("Personal") : hub.space.name}</strong>
-          <span>
-            {hub.space.personal
-              ? tr("Only you · Private")
-              : `${hub.space.owner === hub.user.email ? tr("Owner · ") : ""}${tr(hub.workspaceRole)}`}
-          </span>
+          <strong dir="auto">{workspaceLabel(hub.space)}</strong>
+          <span>{roleLabel(hub.space, hub.workspaceRole, hub.isOwner)}</span>
         </div>
         <span aria-hidden="true">⌄</span>
       </button>
       {open && (
-        <div className="hub-workspace-list">
-          <span className="eyebrow">{tr("YOUR SPACES")}</span>
+        <div
+          className="hub-workspace-list"
+          id={listId}
+          ref={list}
+          role="group"
+          aria-label={tr("YOUR SPACES")}
+          onKeyDown={onListKey}
+        >
+          <span className="eyebrow" aria-hidden="true">
+            {tr("YOUR SPACES")}
+          </span>
           {options.map((s) => (
             <button
               key={s.id}
               onClick={() => {
                 hub.switchSpace(s.id);
-                setOpen(false);
+                close(false);
               }}
               aria-current={s.id === hub.space.id ? "true" : undefined}
             >
+              {s.personal && (
+                <span className="hub-workspace-icon">
+                  <LockIcon />
+                </span>
+              )}
               <span>
-                <strong>{s.personal ? tr("Personal") : s.name}</strong>
-                <small>
-                  {s.personal
-                    ? tr("Only you")
-                    : `${s.owner === hub.user.email ? tr("Owner · ") : ""}${tr(s.members.find((m) => m.email === hub.user.email)?.role || "Member")}`}
-                </small>
+                <strong dir="auto">{workspaceLabel(s)}</strong>
+                <small>{optionRole(s)}</small>
               </span>
-              {s.id === hub.space.id && <span aria-label={tr("Current workspace")}>✓</span>}
+              {s.id === hub.space.id && (
+                <span aria-hidden="true" className="hub-workspace-check">
+                  ✓
+                </span>
+              )}
+              {s.id === hub.space.id && <span className="sr-only">{tr("Current workspace")}</span>}
             </button>
           ))}
           <button
@@ -905,66 +1199,127 @@ export function WorkspaceSwitcher() {
           </button>
         </div>
       )}
-      {create &&
-        createPortal(
-          <div className="modal-backdrop">
-            <form
-              className="modal hub-stack"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="create-workspace-title"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (!name.trim() || busy) return;
-                setBusy(true);
-                window.setTimeout(() => {
-                  hub.createSpace(name.trim(), description.trim());
-                  setCreate(false);
-                  setBusy(false);
-                }, 600);
-              }}
-            >
-              <h2 id="create-workspace-title">{tr("Make room for your people.")}</h2>
-              <p>{tr("Create a workspace. You’ll be its Owner and Admin.")}</p>
-              <label>
-                {tr("Workspace name")}
-                <input
-                  dir="auto"
-                  required
-                  maxLength={60}
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={tr("e.g. The Bright Ideas Club")}
-                />
-              </label>
-              <label>
-                {tr("Description")}
-                <textarea
-                  dir="auto"
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder={tr("What will you think about together?")}
-                />
-              </label>
-              <div className="modal-actions">
-                <button
-                  type="button"
-                  className="button"
-                  disabled={busy}
-                  onClick={() => setCreate(false)}
-                >
-                  {tr("Cancel")}
-                </button>
-                <button className="button primary" type="submit" disabled={!name.trim() || busy}>
-                  {busy ? tr("Creating workspace...") : tr("Create workspace")}
-                </button>
-              </div>
-            </form>
-          </div>,
-          document.body,
-        )}
+      {create && (
+        <CreateWorkspaceDialog
+          onClose={() => {
+            setCreate(false);
+            trigger.current?.focus();
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+// Same rules as the API: name 2 to 60 characters, description up to 300.
+export const NAME_ERROR = "Use a workspace name between 2 and 60 characters.";
+export const DESCRIPTION_ERROR = "Keep the description to 300 characters or fewer.";
+export function workspaceFieldErrors(name: string, description: string) {
+  const length = name.trim().length;
+  return {
+    name: length < 2 || length > 60 ? NAME_ERROR : "",
+    description: description.trim().length > 300 ? DESCRIPTION_ERROR : "",
+  };
+}
+
+function CreateWorkspaceDialog({ onClose }: { onClose: () => void }) {
+  const hub = useWorkspace();
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ids = { title: useId(), name: useId(), description: useId(), error: useId() };
+  const errors = workspaceFieldErrors(name, description);
+  const showErrors = touched;
+  return createPortal(
+    <div className="modal-backdrop">
+      <form
+        className="modal hub-stack"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={ids.title}
+        aria-busy={busy}
+        noValidate
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          setTouched(true);
+          if (busy || errors.name || errors.description) return;
+          setBusy(true);
+          setError("");
+          const result = await hub.createWorkspace(name.trim(), description.trim());
+          if (result) {
+            setError(result);
+            setBusy(false);
+            return;
+          }
+          // Success: the hub has switched to the new workspace.
+          onClose();
+        }}
+      >
+        <h2 id={ids.title}>{tr("Make room for your people.")}</h2>
+        <p>{tr("Create a workspace. You’ll be its Owner and Admin.")}</p>
+        <label htmlFor={ids.name}>
+          {tr("Workspace name")}
+          <input
+            id={ids.name}
+            dir="auto"
+            required
+            autoFocus
+            maxLength={60}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => name && setTouched(true)}
+            placeholder={tr("e.g. The Bright Ideas Club")}
+            aria-invalid={showErrors && !!errors.name}
+            aria-describedby={showErrors && errors.name ? `${ids.name}-error` : undefined}
+          />
+          {showErrors && errors.name && (
+            <span className="auth-field-error" id={`${ids.name}-error`}>
+              {tr(errors.name)}
+            </span>
+          )}
+        </label>
+        <label htmlFor={ids.description}>
+          {tr("Description")}
+          <textarea
+            id={ids.description}
+            dir="auto"
+            rows={3}
+            maxLength={300}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            placeholder={tr("What will you think about together?")}
+            aria-invalid={showErrors && !!errors.description}
+            aria-describedby={`${ids.description}-count`}
+          />
+          <span className="hub-char-count" id={`${ids.description}-count`}>
+            {tr("{p0} of 300 characters", { p0: description.trim().length })}
+          </span>
+        </label>
+        {error && (
+          <p className="hub-error" role="alert" id={ids.error}>
+            {tr(error)}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="button" disabled={busy} onClick={onClose}>
+            {tr("Cancel")}
+          </button>
+          <button className="button primary" type="submit" disabled={busy}>
+            {busy && <span className="auth-spinner" aria-hidden="true" />}
+            {busy ? tr("Creating workspace...") : tr("Create workspace")}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
   );
 }
 
@@ -1005,9 +1360,11 @@ export function TeamScope() {
           </span>
         </>
       )}
-      <button className="text-button" onClick={() => openInvite()}>
-        {tr("Demo: open invitation")}
-      </button>
+      {!space.personal && (
+        <button className="text-button" onClick={() => openInvite()}>
+          {tr("Demo: open invitation")}
+        </button>
+      )}
     </div>
   );
 }
@@ -1063,6 +1420,218 @@ export function InvitationNotifications() {
   );
 }
 
+// Name and description, with save and cancel; and, for the owner only, the danger zone.
+function WorkspaceSettingsPanel({ onNotify }: { onNotify: (text: string) => void }) {
+  const hub = useWorkspace();
+  const { space } = hub;
+  const [name, setName] = useState(space.name);
+  const [description, setDescription] = useState(space.description);
+  const [touched, setTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const ids = { name: useId(), description: useId(), danger: useId() };
+  const errors = workspaceFieldErrors(name, description);
+  const changed = name.trim() !== space.name || description.trim() !== space.description;
+  const cancel = () => {
+    setName(space.name);
+    setDescription(space.description);
+    setTouched(false);
+    setError("");
+  };
+  return (
+    <>
+      <section className="panel workspace-settings">
+        <h2>{tr("Workspace settings")}</h2>
+        <p className="subtle">{tr("The details that make this space yours.")}</p>
+        <form
+          noValidate
+          aria-busy={busy}
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setTouched(true);
+            if (busy || !changed || errors.name || errors.description) return;
+            setBusy(true);
+            setError("");
+            const result = await hub.updateWorkspace(name.trim(), description.trim());
+            setBusy(false);
+            if (result) {
+              setError(result);
+              return;
+            }
+            setName(name.trim());
+            setDescription(description.trim());
+            setTouched(false);
+            onNotify("Workspace settings saved");
+          }}
+        >
+          <label htmlFor={ids.name}>
+            {tr("Workspace name")}
+            <input
+              id={ids.name}
+              dir="auto"
+              required
+              maxLength={60}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              aria-invalid={touched && !!errors.name}
+              aria-describedby={touched && errors.name ? `${ids.name}-error` : undefined}
+            />
+            {touched && errors.name && (
+              <span className="auth-field-error" id={`${ids.name}-error`}>
+                {tr(errors.name)}
+              </span>
+            )}
+          </label>
+          <label htmlFor={ids.description}>
+            {tr("Description")}
+            <textarea
+              id={ids.description}
+              dir="auto"
+              rows={3}
+              maxLength={300}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              aria-describedby={`${ids.description}-count`}
+            />
+            <span className="hub-char-count" id={`${ids.description}-count`}>
+              {tr("{p0} of 300 characters", { p0: description.trim().length })}
+            </span>
+          </label>
+          {error && (
+            <p className="hub-error" role="alert">
+              {tr(error)}
+            </p>
+          )}
+          <div className="hub-form-actions">
+            <button type="button" className="button" disabled={busy || !changed} onClick={cancel}>
+              {tr("Cancel")}
+            </button>
+            <button type="submit" className="button teal" disabled={busy || !changed}>
+              {busy && <span className="auth-spinner" aria-hidden="true" />}
+              {busy ? tr("Saving...") : tr("Save changes")}
+            </button>
+          </div>
+        </form>
+      </section>
+      {hub.permissions.deleteWorkspace && (
+        <section className="panel hub-danger-zone" aria-labelledby={ids.danger}>
+          <h2 id={ids.danger}>{tr("Danger zone")}</h2>
+          <div className="hub-danger-row">
+            <div>
+              <strong>{tr("Delete workspace")}</strong>
+              <p className="subtle">
+                {tr(
+                  "Permanently delete this workspace with all its notes, tasks, tags and teams. This can’t be undone.",
+                )}
+              </p>
+            </div>
+            <button
+              ref={deleteButton}
+              type="button"
+              className="button danger"
+              onClick={() => setDeleting(true)}
+            >
+              {tr("Delete workspace")}
+            </button>
+          </div>
+        </section>
+      )}
+      {deleting && (
+        <DeleteWorkspaceDialog
+          onClose={(deleted) => {
+            setDeleting(false);
+            // After a deletion the app switches to the Personal space and shows the notice.
+            if (!deleted) deleteButton.current?.focus();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+// Explains what is deleted and asks for the exact workspace name.
+function DeleteWorkspaceDialog({ onClose }: { onClose: (deleted: boolean) => void }) {
+  const hub = useWorkspace();
+  const workspaceName = hub.space.name;
+  const [confirmName, setConfirmName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const ids = { title: useId(), body: useId(), input: useId() };
+  const matches = confirmName === workspaceName;
+  return createPortal(
+    <div className="modal-backdrop">
+      <form
+        className="modal hub-stack"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby={ids.title}
+        aria-describedby={ids.body}
+        aria-busy={busy}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose(false);
+          }
+        }}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (busy || !matches) return;
+          setBusy(true);
+          setError("");
+          const result = await hub.deleteWorkspace(confirmName);
+          if (result) {
+            setError(result);
+            setBusy(false);
+            return;
+          }
+          // The hub has switched to the Personal space.
+          onClose(true);
+        }}
+      >
+        <h2 id={ids.title}>{tr("Delete this workspace?")}</h2>
+        <div id={ids.body} className="hub-stack">
+          <p>
+            {tr(
+              "All notes, tasks, tags and teams in {p0} will be deleted for everyone, together with its members’ access and pending invitations. This can’t be undone.",
+              { p0: workspaceName },
+            )}
+          </p>
+          <p>{tr("Your Personal space and your other workspaces are not affected.")}</p>
+        </div>
+        <label htmlFor={ids.input}>
+          {tr("Type {p0} to confirm", { p0: workspaceName })}
+          <input
+            id={ids.input}
+            dir="auto"
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            value={confirmName}
+            onChange={(e) => setConfirmName(e.target.value)}
+          />
+        </label>
+        {error && (
+          <p className="hub-error" role="alert">
+            {tr(error)}
+          </p>
+        )}
+        <div className="modal-actions">
+          <button type="button" className="button" disabled={busy} onClick={() => onClose(false)}>
+            {tr("Keep workspace")}
+          </button>
+          <button type="submit" className="button danger" disabled={busy || !matches}>
+            {busy && <span className="auth-spinner" aria-hidden="true" />}
+            {busy ? tr("Deleting workspace...") : tr("Delete workspace")}
+          </button>
+        </div>
+      </form>
+    </div>,
+    document.body,
+  );
+}
+
 export function WorkspaceAdmin({
   onNotify,
   onTags,
@@ -1071,9 +1640,7 @@ export function WorkspaceAdmin({
   onTags: () => void;
 }) {
   const hub = useWorkspace();
-  const { space, user, updateSpace, invitations, setInvitations, workspaceRole } = hub;
-  const [name, setName] = useState(space.name);
-  const [description, setDescription] = useState(space.description);
+  const { space, user, updateSpace, invitations, setInvitations } = hub;
   const [emails, setEmails] = useState("");
   const [inviteRole, setInviteRole] = useState<"Admin" | "Member">("Member");
   const [inviteTeam, setInviteTeam] = useState("");
@@ -1085,7 +1652,8 @@ export function WorkspaceAdmin({
   const [teamError, setTeamError] = useState("");
   const [removeEmail, setRemoveEmail] = useState("");
   const [fail, setFail] = useState(false);
-  if (space.personal || workspaceRole !== "Admin") return null;
+  // Admins of a team workspace only (from the workspace access).
+  if (!hub.permissions.workspaceSettings) return null;
   const updateMember = (email: string, patch: Partial<Member>, remove = false) => {
     if (email === space.owner) {
       onNotify("The Owner cannot be removed, deactivated, or demoted.");
@@ -1110,34 +1678,7 @@ export function WorkspaceAdmin({
   const pending = invitations.filter((i) => i.workspaceId === space.id);
   return (
     <div className="hub-admin">
-      <section className="panel workspace-settings">
-        <h2>{tr("Workspace settings")}</h2>
-        <p className="subtle">{tr("The details that make this space yours.")}</p>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateSpace((s) => ({ ...s, name: name.trim(), description }));
-            onNotify("Workspace settings saved");
-          }}
-        >
-          <label>
-            {tr("Workspace name")}
-            <input dir="auto" required value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label>
-            {tr("Description")}
-            <textarea
-              dir="auto"
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </label>
-          <button className="button teal" disabled={!name.trim()}>
-            {tr("Save changes")}
-          </button>
-        </form>
-      </section>
+      <WorkspaceSettingsPanel onNotify={onNotify} />
       <section className="panel hub-members">
         <div className="section-title">
           <h2>

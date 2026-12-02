@@ -80,6 +80,18 @@ export function canViewAuditLog(access: WorkspaceAccess): boolean {
   return isAdmin(access);
 }
 
+// Renaming or editing the description: admins of a team workspace. A personal workspace keeps
+// its name and description.
+export function canUpdateWorkspace(access: WorkspaceAccess): boolean {
+  return isAdmin(access) && isTeamWorkspace(access);
+}
+
+// Deleting a workspace and everything in it: the owner of a team workspace only, never other
+// admins. A personal workspace can never be deleted.
+export function canDeleteWorkspace(access: WorkspaceAccess): boolean {
+  return access.isOwner && isAdmin(access) && isTeamWorkspace(access);
+}
+
 // Admins only, and never on the workspace owner (who always stays an admin).
 export function canChangeMemberRole(access: WorkspaceAccess, member: MemberResource): boolean {
   return inWorkspace(access, member) && isAdmin(access) && !member.isOwner;

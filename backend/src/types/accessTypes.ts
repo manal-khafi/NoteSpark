@@ -68,5 +68,7 @@ export type AccessSummary = {
     invite: boolean;
     manageWorkspaceSettings: boolean;
     viewAuditLog: boolean;
+    updateWorkspace: boolean;
+    deleteWorkspace: boolean;
   };
 };
