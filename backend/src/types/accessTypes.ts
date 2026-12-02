@@ -1,0 +1,72 @@
+import type { TaskStatus, TeamRole, Visibility, WorkspaceRole, WorkspaceType } from "@prisma/client";
+
+// The caller's access to one workspace, loaded by loadWorkspaceAccess from the logged-in
+// user (never from ids sent by the client). Policies only look at this and the resource.
+export type WorkspaceAccess = {
+  userId: number;
+  workspaceId: number;
+  type: WorkspaceType;
+  role: WorkspaceRole;
+  isOwner: boolean;
+  // Teams of this workspace the caller belongs to.
+  teams: { teamId: number; role: TeamRole }[];
+};
+
+// Set by requireTeamMember / requireTeamLead for routes with :teamId.
+export type TeamAccess = {
+  teamId: number;
+  // The caller's role in the team, or null for a workspace admin who is not in the team.
+  role: TeamRole | null;
+  viaWorkspaceAdmin: boolean;
+};
+
+// The fields of a note that access decisions need.
+export type NoteResource = {
+  id: number;
+  userId: number;
+  workspaceId: number;
+  teamId: number | null;
+  visibility: Visibility;
+};
+
+export type TaskResource = {
+  id: number;
+  assignedToId: number | null;
+  status: TaskStatus;
+  note: NoteResource;
+};
+
+export type TeamResource = {
+  id: number;
+  workspaceId: number;
+};
+
+export type MemberResource = {
+  userId: number;
+  workspaceId: number;
+  role: WorkspaceRole;
+  isOwner: boolean;
+};
+
+// Who a task would be assigned to: the user id, and their own access to the workspace
+// (null when they are not a member), so the same read rule applies to them as to anyone.
+export type TaskAssignee = {
+  userId: number;
+  access: WorkspaceAccess | null;
+};
+
+// Returned by GET /api/workspaces/:workspaceId/access.
+export type AccessSummary = {
+  workspaceId: number;
+  type: WorkspaceType;
+  role: WorkspaceRole;
+  isOwner: boolean;
+  teams: { id: number; name: string; role: TeamRole }[];
+  permissions: {
+    manageMembers: boolean;
+    manageTeams: boolean;
+    invite: boolean;
+    manageWorkspaceSettings: boolean;
+    viewAuditLog: boolean;
+  };
+};
