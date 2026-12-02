@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { LanguageSelector, t as tr } from "./i18n";
+import { LanguageSelector, t as tr, useI18n } from "./i18n";
 import { passwordRules } from "./accountSecurity";
 import type { AuthCandidate, AuthOutcome } from "./WorkspaceHub";
 import GoogleSignInButton, { googleClientId } from "./components/GoogleSignInButton";
 import * as authService from "./services/authService";
 import type { VerifyLinkError } from "./services/authService";
 import { verifyEmailOnce } from "./verifyEmailLink";
+import { resetPasswordOnce } from "./resetPasswordLink";
 
 function GoogleMark() {
   return (
@@ -45,8 +46,6 @@ type Screen =
   | "Verified"
   | "VerifyFailed";
 const RESEND_SECONDS = 60;
-// Password reset is still a demo; these screens carry the demo notice.
-const DEMO_SCREENS: Screen[] = ["Forgot", "Check", "Reset", "Success", "Invalid"];
 const VERIFY_SCREENS: Screen[] = ["VerifySent", "Verifying", "Verified", "VerifyFailed"];
 const verifyFailedCopy: Record<VerifyLinkError, { title: string; description: string }> = {
   expired: {
@@ -165,6 +164,7 @@ export default function AuthFlow({
   brand,
   invitedEmail = "",
   verifyToken = null,
+  resetToken = null,
 }: {
   initialMode: string;
   onComplete: (account: AuthCandidate) => Promise<AuthOutcome>;
@@ -174,9 +174,20 @@ export default function AuthFlow({
   invitedEmail?: string;
   // Token from a verification link, when the app was opened from one.
   verifyToken?: string | null;
+  // Token from a password reset link, when the app was opened from one.
+  resetToken?: string | null;
 }) {
+  const { language } = useI18n();
   const [screen, setScreen] = useState<Screen>(
-    initialMode === "VerifyEmail" ? "Verifying" : initialMode === "Register" ? "Register" : "Login",
+    initialMode === "VerifyEmail"
+      ? "Verifying"
+      : initialMode === "ResetPassword"
+        ? resetToken
+          ? "Reset"
+          : "Invalid"
+        : initialMode === "Register"
+          ? "Register"
+          : "Login",
   );
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
@@ -191,14 +202,13 @@ export default function AuthFlow({
   const [loading, setLoading] = useState(false);
   const [deadline, setDeadline] = useState(0);
   const [remaining, setRemaining] = useState(0);
-  const [resent, setResent] = useState(false);
+  const [resetStatus, setResetStatus] = useState("");
   // Email verification
   const [notVerified, setNotVerified] = useState(false);
   const [verifyError, setVerifyError] = useState<VerifyLinkError>("invalid");
   const [resendBusy, setResendBusy] = useState(false);
   const [resendStatus, setResendStatus] = useState("");
   const [resendError, setResendError] = useState("");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
   const rulesId = useId();
@@ -213,12 +223,6 @@ export default function AuthFlow({
   const passwordValid = passwordRules.every((rule) => rule.test(password));
   const credentialsValid = passwordValid && confirm === password;
 
-  useEffect(
-    () => () => {
-      if (timer.current) clearTimeout(timer.current);
-    },
-    [],
-  );
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
@@ -235,7 +239,6 @@ export default function AuthFlow({
   }, [deadline]);
 
   const navigate = (next: Screen) => {
-    if (timer.current) clearTimeout(timer.current);
     setLoading(false);
     setPassword("");
     setConfirm("");
@@ -246,6 +249,7 @@ export default function AuthFlow({
     setNotVerified(false);
     setResendStatus("");
     setResendError("");
+    setResetStatus("");
     setScreen(next);
   };
   const startResendTimer = () => {
@@ -288,18 +292,41 @@ export default function AuthFlow({
     // Only when the app opens from a verification link.
     if (initialMode === "VerifyEmail") runVerification();
   }, []);
-  const sendReset = (resend = false) => {
+  // Asks for a reset link. The API answers the same way whether or not the account exists,
+  // so the Check screen always says the same thing.
+  const sendReset = async (resend = false) => {
     setSubmitted(true);
     if (!validEmail(email) || loading || (resend && remaining > 0)) return;
     setLoading(true);
-    timer.current = setTimeout(() => {
-      setLoading(false);
-      setDeadline(Date.now() + 60_000);
-      setRemaining(60);
-      setResent(resend);
+    setLoginError("");
+    setResetStatus("");
+    try {
+      await authService.forgotPassword(email.trim().toLowerCase(), language);
+      startResendTimer();
       setScreen("Check");
       setSubmitted(false);
-    }, 900);
+      if (resend) setResetStatus("If an account exists for this email, we have sent a new reset link.");
+    } catch (error) {
+      setLoginError(authService.resendErrorMessage(error));
+    }
+    setLoading(false);
+  };
+  const submitReset = async () => {
+    setSubmitted(true);
+    if (!credentialsValid || loading) return;
+    setLoading(true);
+    setLoginError("");
+    try {
+      await resetPasswordOnce(resetToken ?? "", password, confirm);
+      navigate("Success");
+    } catch (error) {
+      if (authService.isResetLinkError(error)) {
+        navigate("Invalid");
+        return;
+      }
+      setLoginError(authService.resetErrorMessage(error));
+      setLoading(false);
+    }
   };
   const titles: Record<Screen, string> = {
     VerifySent: "Check your email.",
@@ -324,7 +351,7 @@ export default function AuthFlow({
     Forgot: "Enter your email and we’ll help you reset your password.",
     Check: "If an account exists for this email, we have sent a reset link.",
     Reset: "Choose a new password to keep your bright ideas safe.",
-    Success: "Your password has been reset in this demo. You can now return to login.",
+    Success: "Your password has been reset. Log in with your new password.",
     Invalid: "This reset link has expired or is invalid. Request a new link to try again.",
   };
   const resendFeedback = (resendStatus || resendError) && (
@@ -393,16 +420,11 @@ export default function AuthFlow({
           navigate("Forgot");
           return;
         }
-        setSubmitted(true);
         if (screen === "Reset") {
-          if (!credentialsValid || loading) return;
-          setLoading(true);
-          timer.current = setTimeout(() => {
-            setLoading(false);
-            navigate("Success");
-          }, 900);
+          submitReset();
           return;
         }
+        setSubmitted(true);
         if (
           !validEmail(email) ||
           !password ||
@@ -658,28 +680,8 @@ export default function AuthFlow({
             )}
           </button>
           <span className="auth-resend-status" role="status">
-            {resent
-              ? tr("Another reset link has been simulated. No email was sent.")
-              : tr("Demo only — no actual email will be sent.")}
+            {resetStatus && tr(resetStatus)}
           </span>
-          <button
-            type="button"
-            className="button auth-demo-button"
-            onClick={() => navigate("Reset")}
-          >
-            {tr("Demo: open reset link")}
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
-            >
-              <path d="M4 12h16m-6-6 6 6-6 6" />
-            </svg>
-          </button>
         </>
       ) : (
         <button
@@ -783,32 +785,6 @@ export default function AuthFlow({
             {tr("Back to login")}
           </button>
         )
-      )}
-      {screen === "Reset" && (
-        <button
-          type="button"
-          className="text-button auth-invalid-demo"
-          onClick={() => navigate("Invalid")}
-        >
-          {tr("Demo: view expired or invalid link")}
-        </button>
-      )}
-      {DEMO_SCREENS.includes(screen) && (
-        <div className="demo-disclaimer">
-          <svg
-            width="15"
-            height="15"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.6"
-            aria-hidden="true"
-          >
-            <rect x="5" y="10" width="14" height="11" rx="2" />
-            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-          </svg>
-          {tr("This is a demo. No information is sent or stored.")}
-        </div>
       )}
       <button type="button" className="text-button" onClick={onExplore}>
         {tr("Explore the demo instead ")}

@@ -23,8 +23,10 @@ export const loginLimiter = authAttemptLimiter();
 export const registerLimiter = authAttemptLimiter();
 export const googleLimiter = authAttemptLimiter();
 export const verifyEmailLimiter = authAttemptLimiter();
+export const resetPasswordLimiter = authAttemptLimiter();
 
-// Resending a verification email: 3 per 15 minutes per IP, and 3 per 15 minutes per email address.
+// Resending a verification email or asking for a password reset link: 3 per 15 minutes per IP,
+// and 3 per 15 minutes per email address (separate counters for each).
 function resendLimiter(keyGenerator?: (req: Request) => string) {
   return rateLimit({
     windowMs: WINDOW_MS,
@@ -42,6 +44,9 @@ function resendLimiter(keyGenerator?: (req: Request) => string) {
 export const resendIpLimiter = resendLimiter();
 // Runs after validation, so req.body.email is trimmed and lowercased. Keyed by a hash so
 // the address itself is not kept in memory.
-export const resendEmailLimiter = resendLimiter((req) =>
-  createHash("sha256").update(String(req.body?.email ?? "")).digest("hex"),
-);
+const byEmailHash = (req: Request) =>
+  createHash("sha256").update(String(req.body?.email ?? "")).digest("hex");
+export const resendEmailLimiter = resendLimiter(byEmailHash);
+
+export const forgotPasswordIpLimiter = resendLimiter();
+export const forgotPasswordEmailLimiter = resendLimiter(byEmailHash);

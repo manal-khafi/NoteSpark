@@ -10,6 +10,7 @@ import { LanguageSelector, t as tr, getLocale, useI18n } from "./i18n";
 import * as authService from "./services/authService";
 import type { AuthUser } from "./types/authTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
+import { resetPasswordToken } from "./resetPasswordLink";
 
 export type DemoUser = {
   name: string;
@@ -90,6 +91,7 @@ type Hub = {
   invitedEmail: string;
   authenticate: (user: AuthCandidate) => Promise<AuthOutcome>;
   verifyToken: string | null;
+  resetToken: string | null;
   signInWithGoogle: (credential: string) => Promise<string>;
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
@@ -374,6 +376,13 @@ export default function WorkspaceHub({
       setSessionChecked(true);
       return;
     }
+    // Opened from a password reset link: show the Reset password screen.
+    if (resetPasswordToken !== null) {
+      setAuth("ResetPassword");
+      setSignedIn(false);
+      setSessionChecked(true);
+      return;
+    }
     let cancelled = false;
     authService
       .getCurrentUser()
@@ -462,6 +471,7 @@ export default function WorkspaceHub({
     invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
     authenticate,
     verifyToken: verifyEmailToken,
+    resetToken: resetPasswordToken,
     signInWithGoogle,
     switchSpace,
     updateSpace,

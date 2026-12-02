@@ -293,7 +293,7 @@ describe("requireAuth and /auth/me", () => {
   it("rejects a session for an unverified user", async () => {
     const { email } = await register();
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
-    const cookie = `notespark_session=${createSessionToken(user.id)}`;
+    const cookie = `notespark_session=${createSessionToken(user.id, user.passwordHash)}`;
 
     const res = await request(app).get("/api/auth/me").set("Cookie", cookie);
     expect(res.status).toBe(401);

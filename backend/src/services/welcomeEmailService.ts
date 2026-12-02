@@ -10,7 +10,8 @@ export type WelcomeRecipient = {
 };
 
 // Sent once, when an account becomes verified: after verify-email, when Google sign-in
-// creates a new user, or when Google sign-in links (and so verifies) an unverified account.
+// creates a new user, when Google sign-in links (and so verifies) an unverified account, or
+// when a password reset verifies an unverified account.
 // Callers do not wait for it, and it never throws: a failure is logged without any details
 // (no address or content), and verification or login carries on.
 export function sendWelcomeEmailInBackground(user: WelcomeRecipient): Promise<void> {

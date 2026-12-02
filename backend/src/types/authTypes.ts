@@ -20,4 +20,6 @@ export type AuthWorkspace = {
 
 export type SessionPayload = {
   sub: string;
+  // Password version: see passwordVersion() in authService.
+  pwv: string;
 };

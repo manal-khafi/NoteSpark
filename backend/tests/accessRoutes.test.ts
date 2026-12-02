@@ -73,7 +73,7 @@ async function makeUser(label: string) {
     select: { id: true },
   });
   userIds.push(user.id);
-  return { id: user.id, cookie: `notespark_session=${createSessionToken(user.id)}` };
+  return { id: user.id, cookie: `notespark_session=${createSessionToken(user.id, null)}` };
 }
 
 async function makeWorkspace(type: "team" | "personal", ownerId: number) {
