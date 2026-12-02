@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LanguageSelector, t as tr } from "./i18n";
 import { passwordRules } from "./accountSecurity";
-import type { DemoUser } from "./WorkspaceHub";
+import type { AuthCandidate, DemoUser } from "./WorkspaceHub";
 
 function GoogleMark() {
   return (
@@ -127,14 +127,15 @@ export default function AuthFlow({
   existingEmails = ["alex@notespark.demo", "maya@notespark.demo"],
 }: {
   initialMode: string;
-  onComplete: (account: DemoUser) => Promise<string>;
+  onComplete: (account: AuthCandidate) => Promise<string>;
   onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
   existingEmails?: string[];
 }) {
   const [screen, setScreen] = useState<Screen>(initialMode === "Register" ? "Register" : "Login");
-  const [name, setName] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState(invitedEmail);
   const [googleState, setGoogleState] = useState<
     "idle" | "picker" | "loading" | "cancelled" | "error"
@@ -154,7 +155,8 @@ export default function AuthFlow({
   const firstRender = useRef(true);
   const rulesId = useId();
   const emailId = useId();
-  const nameId = useId();
+  const firstNameId = useId();
+  const lastNameId = useId();
   const emailError =
     (emailTouched || submitted) && !validEmail(email)
       ? "Enter a valid email address, such as alex@example.com."
@@ -288,15 +290,20 @@ export default function AuthFlow({
         if (
           !validEmail(email) ||
           !password ||
-          (screen === "Register" && (!name.trim() || !credentialsValid))
+          (screen === "Register" && (!firstName.trim() || !lastName.trim() || !credentialsValid))
         )
           return;
         const known = googleAccounts.find((a) => a.email === email.trim().toLowerCase());
         setLoading(true);
         const error = await onComplete({
-          name: name.trim() || known?.name || email.split("@")[0],
+          name:
+            `${firstName.trim()} ${lastName.trim()}`.trim() || known?.name || email.split("@")[0],
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
           email,
           password,
+          confirmPassword: confirm,
+          intent: screen === "Register" ? "register" : "login",
           provider: "password",
         });
         setLoginError(error);
@@ -366,17 +373,30 @@ export default function AuthFlow({
         </div>
       )}
       {screen === "Register" && (
-        <label htmlFor={nameId}>
-          {tr("Full name")}
-          <input
-            id={nameId}
-            required
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={tr("Alex Morgan")}
-            autoComplete="name"
-          />
-        </label>
+        <>
+          <label htmlFor={firstNameId}>
+            {tr("First name")}
+            <input
+              id={firstNameId}
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder={tr("Alex")}
+              autoComplete="given-name"
+            />
+          </label>
+          <label htmlFor={lastNameId}>
+            {tr("Last name")}
+            <input
+              id={lastNameId}
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              placeholder={tr("Morgan")}
+              autoComplete="family-name"
+            />
+          </label>
+        </>
       )}
       {showEmail && (
         <label htmlFor={emailId}>
@@ -490,7 +510,8 @@ export default function AuthFlow({
           className="button primary"
           disabled={
             loading ||
-            (screen === "Register" && (!name.trim() || !validEmail(email) || !credentialsValid)) ||
+            (screen === "Register" &&
+              (!firstName.trim() || !lastName.trim() || !validEmail(email) || !credentialsValid)) ||
             (screen === "Reset" && !credentialsValid)
           }
         >
@@ -536,7 +557,7 @@ export default function AuthFlow({
             onClick={() => setGoogleState("picker")}
           >
             <GoogleMark />
-            {tr("Continue with Google")}
+            {tr("Continue with Google (demo)")}
           </button>
           {(googleState === "picker" || googleState === "loading") && (
             <section className="google-picker" aria-label={tr("Demo Google account picker")}>
@@ -644,21 +665,23 @@ export default function AuthFlow({
           {tr("Demo: view expired or invalid link")}
         </button>
       )}
-      <div className="demo-disclaimer">
-        <svg
-          width="15"
-          height="15"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          aria-hidden="true"
-        >
-          <rect x="5" y="10" width="14" height="11" rx="2" />
-          <path d="M8 10V7a4 4 0 0 1 8 0v3" />
-        </svg>
-        {tr("This is a demo. No information is sent or stored.")}
-      </div>
+      {screen !== "Login" && screen !== "Register" && (
+        <div className="demo-disclaimer">
+          <svg
+            width="15"
+            height="15"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.6"
+            aria-hidden="true"
+          >
+            <rect x="5" y="10" width="14" height="11" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+          </svg>
+          {tr("This is a demo. No information is sent or stored.")}
+        </div>
+      )}
       <button type="button" className="text-button" onClick={onExplore}>
         {tr("Explore the demo instead ")}
         <span aria-hidden="true">→</span>

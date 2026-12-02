@@ -1049,7 +1049,7 @@ function WorkspaceApp() {
                   <button
                     onClick={() => {
                       setUserMenu(false);
-                      setAuthMode("Login");
+                      void hub.signOut();
                     }}
                   >
                     <Icon name="logout" size={16} />

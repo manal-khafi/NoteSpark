@@ -7,6 +7,8 @@ import { resolveRole, invitationStatus, validateInvitations } from "./workspaceA
 import { ownerBlockers, passwordDigest, strongPassword } from "./accountSecurity";
 import type { Account } from "./accountSecurity";
 import { LanguageSelector, t as tr, getLocale } from "./i18n";
+import * as authService from "./services/authService";
+import type { AuthUser } from "./types/authTypes";
 
 export type DemoUser = {
   name: string;
@@ -14,6 +16,12 @@ export type DemoUser = {
   photo?: string;
   provider?: "google" | "password";
   password?: string;
+};
+export type AuthCandidate = DemoUser & {
+  intent?: "login" | "register";
+  firstName?: string;
+  lastName?: string;
+  confirmPassword?: string;
 };
 type Member = DemoUser & { role: "Admin" | "Member"; active: boolean };
 type Team = { id: string; name: string; members: string[]; lead: string };
@@ -74,7 +82,8 @@ type Hub = {
   authMode: string | null;
   setAuthMode: (mode: string | null) => void;
   invitedEmail: string;
-  authenticate: (user: DemoUser) => Promise<string>;
+  authenticate: (user: AuthCandidate) => Promise<string>;
+  signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
   updateSpace: (fn: (space: Space) => Space) => void;
   createSpace: (name: string, description: string) => void;
@@ -122,6 +131,9 @@ export default function WorkspaceHub({
   const [user, setUser] = useState<DemoUser>(ALEX);
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
+  // True when the user is logged in through the API (session cookie), not a demo account.
+  const [serverSession, setServerSession] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const initialAccount = (name: string, google = false): Account => ({
     firstName: name.split(" ")[0],
     lastName: name.split(" ").slice(1).join(" "),
@@ -327,24 +339,72 @@ export default function WorkspaceHub({
     setTeamId("");
     if (pendingId) setInviteId(pendingId);
   };
-  const authenticate = async (candidate: DemoUser) => {
+  const startServerSession = async (serverUser: AuthUser, password?: string) => {
+    const name = `${serverUser.firstName} ${serverUser.lastName}`.trim();
+    const photo = serverUser.avatarUrl || "";
+    const digest = password ? await passwordDigest(password) : "";
+    setAccounts((all) => ({
+      ...all,
+      [serverUser.email]: {
+        ...(all[serverUser.email] || initialAccount(name)),
+        firstName: serverUser.firstName,
+        lastName: serverUser.lastName,
+        photo,
+        hasPassword: true,
+        digest: digest || all[serverUser.email]?.digest || "",
+        status: "active",
+      },
+    }));
+    setServerSession(true);
+    completeLogin({ name, email: serverUser.email, photo });
+  };
+  useEffect(() => {
+    let cancelled = false;
+    authService
+      .getCurrentUser()
+      .then(({ user: serverUser }) => {
+        if (!cancelled) return startServerSession(serverUser);
+      })
+      // No valid session: start on the Login screen. The demo stays one click away.
+      .catch(() => {
+        if (cancelled) return;
+        setAuth("Login");
+        setSignedIn(false);
+      })
+      .finally(() => {
+        if (!cancelled) setSessionChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const authenticate = async (candidate: AuthCandidate) => {
     const email = candidate.email.trim().toLowerCase();
-    const record = accounts[email];
-    if (record && candidate.provider !== "google") {
-      if (!record.hasPassword) return "This account uses Google. Continue with Google to sign in.";
-      if ((await passwordDigest(candidate.password || "")) !== record.digest)
-        return "The password is incorrect. Please try again.";
+    if (candidate.provider === "password") {
+      try {
+        const password = candidate.password || "";
+        const serverUser =
+          candidate.intent === "register"
+            ? await authService.register({
+                firstName: candidate.firstName || "",
+                lastName: candidate.lastName || "",
+                email,
+                password,
+                confirmPassword: candidate.confirmPassword || "",
+              })
+            : await authService.login({ email, password });
+        await startServerSession(serverUser, password);
+        return "";
+      } catch (error) {
+        return authService.authErrorMessage(error);
+      }
     }
+    const record = accounts[email];
     if (record && record.status !== "active") {
       setPendingLogin({ ...candidate, email, password: undefined });
       return "";
     }
-    const next = record || initialAccount(candidate.name, candidate.provider === "google");
-    if (!record && candidate.provider !== "google") {
-      if (!strongPassword(candidate.password || ""))
-        return "Use a password that meets all the requirements.";
-      next.digest = await passwordDigest(candidate.password || "");
-    }
+    const next = record || initialAccount(candidate.name, true);
     setAccounts((all) => ({
       ...all,
       [email]: {
@@ -371,6 +431,21 @@ export default function WorkspaceHub({
       const active = accounts[user.email]?.status === "active";
       setAuth(mode || (active ? null : "Login"));
       setSignedIn(!mode && active);
+    },
+    signOut: async () => {
+      if (serverSession) {
+        try {
+          await authService.logout();
+        } catch {
+          // The cookie still expires on its own; sign out of this screen anyway.
+        }
+        setServerSession(false);
+        setUser(ALEX);
+        setSpaceId(`personal-${ALEX.email}`);
+        setTeamId("");
+      }
+      setAuth("Login");
+      setSignedIn(false);
     },
     invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
     authenticate,
@@ -514,6 +589,7 @@ export default function WorkspaceHub({
       );
     }, 700);
   };
+  if (!sessionChecked) return null;
   return (
     <Context.Provider value={ctx}>
       <div key={`${user.email}-${space.id}-${teamId}`}>{children}</div>
