@@ -877,10 +877,10 @@ function WorkspaceApp() {
             initialMode={authMode}
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
-            existingEmails={hub.spaces.filter((s) => s.personal).map((s) => s.owner)}
             onComplete={(account) => {
               return hub.authenticate(account);
             }}
+            onGoogleCredential={hub.signInWithGoogle}
             onExplore={() => setAuthMode(null)}
           />
         </div>

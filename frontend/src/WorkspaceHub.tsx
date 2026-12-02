@@ -14,7 +14,6 @@ export type DemoUser = {
   name: string;
   email: string;
   photo?: string;
-  provider?: "google" | "password";
   password?: string;
 };
 export type AuthCandidate = DemoUser & {
@@ -83,6 +82,7 @@ type Hub = {
   setAuthMode: (mode: string | null) => void;
   invitedEmail: string;
   authenticate: (user: AuthCandidate) => Promise<string>;
+  signInWithGoogle: (credential: string) => Promise<string>;
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
   updateSpace: (fn: (space: Space) => Space) => void;
@@ -150,7 +150,6 @@ export default function WorkspaceHub({
     "sam@notespark.demo": initialAccount("Sam Rivera"),
   });
   const account = accounts[user.email] || initialAccount(user.name);
-  const [pendingLogin, setPendingLogin] = useState<DemoUser | null>(null);
   const [spaces, setSpaces] = useState<Space[]>(() => {
     const personal = personalSpace(ALEX);
     personal.notes = seedNotes.filter((n) => !n.shared).map((n) => ({ ...n, author: ALEX.email }));
@@ -380,40 +379,31 @@ export default function WorkspaceHub({
   }, []);
   const authenticate = async (candidate: AuthCandidate) => {
     const email = candidate.email.trim().toLowerCase();
-    if (candidate.provider === "password") {
-      try {
-        const password = candidate.password || "";
-        const serverUser =
-          candidate.intent === "register"
-            ? await authService.register({
-                firstName: candidate.firstName || "",
-                lastName: candidate.lastName || "",
-                email,
-                password,
-                confirmPassword: candidate.confirmPassword || "",
-              })
-            : await authService.login({ email, password });
-        await startServerSession(serverUser, password);
-        return "";
-      } catch (error) {
-        return authService.authErrorMessage(error);
-      }
-    }
-    const record = accounts[email];
-    if (record && record.status !== "active") {
-      setPendingLogin({ ...candidate, email, password: undefined });
+    try {
+      const password = candidate.password || "";
+      const serverUser =
+        candidate.intent === "register"
+          ? await authService.register({
+              firstName: candidate.firstName || "",
+              lastName: candidate.lastName || "",
+              email,
+              password,
+              confirmPassword: candidate.confirmPassword || "",
+            })
+          : await authService.login({ email, password });
+      await startServerSession(serverUser, password);
       return "";
+    } catch (error) {
+      return authService.authErrorMessage(error);
     }
-    const next = record || initialAccount(candidate.name, true);
-    setAccounts((all) => ({
-      ...all,
-      [email]: {
-        ...next,
-        googleConnected: next.googleConnected || candidate.provider === "google",
-      },
-    }));
-    completeLogin(candidate);
-    return "";
+  };
+  const signInWithGoogle = async (credential: string) => {
+    try {
+      await startServerSession(await authService.loginWithGoogle(credential));
+      return "";
+    } catch (error) {
+      return authService.googleErrorMessage(error);
+    }
   };
   const updateSpace = (fn: (s: Space) => Space) =>
     setSpaces((all) => all.map((s) => (s.id === space.id ? fn(s) : s)));
@@ -449,6 +439,7 @@ export default function WorkspaceHub({
     },
     invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
     authenticate,
+    signInWithGoogle,
     switchSpace,
     updateSpace,
     createSpace: (name, description) => {
@@ -593,51 +584,6 @@ export default function WorkspaceHub({
   return (
     <Context.Provider value={ctx}>
       <div key={`${user.email}-${space.id}-${teamId}`}>{children}</div>
-      {pendingLogin && (
-        <div className="modal-backdrop">
-          <section
-            className="modal hub-stack"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reactivate-title"
-          >
-            <h2 id="reactivate-title">
-              {tr(
-                accounts[pendingLogin.email]?.status === "admin-deactivated"
-                  ? "An administrator paused this account."
-                  : "Welcome back. Ready to return?",
-              )}
-            </h2>
-            <p>
-              {tr(
-                accounts[pendingLogin.email]?.status === "admin-deactivated"
-                  ? "This account was deactivated by an administrator. Only an administrator can restore access. Contact your workspace administrator."
-                  : "Your account is deactivated. Reactivate it to return to your Personal space and your notes.",
-              )}
-            </p>
-            <div className="modal-actions">
-              <button className="button" onClick={() => setPendingLogin(null)}>
-                {tr("Back to login")}
-              </button>
-              {accounts[pendingLogin.email]?.status === "self-deactivated" && (
-                <button
-                  className="button primary"
-                  onClick={() => {
-                    setAccounts((all) => ({
-                      ...all,
-                      [pendingLogin.email]: { ...all[pendingLogin.email], status: "active" },
-                    }));
-                    completeLogin(pendingLogin);
-                    setPendingLogin(null);
-                  }}
-                >
-                  {tr("Reactivate account")}
-                </button>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
       {inviteId && !authMode && (
         <div className="modal-backdrop">
           <section

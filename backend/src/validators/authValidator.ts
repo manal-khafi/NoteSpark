@@ -42,5 +42,13 @@ export const loginSchema = z.object({
   password: z.string({ error: "Enter your password." }).min(1, "Enter your password.").max(1024),
 });
 
+export const googleSchema = z.object({
+  credential: z
+    .string({ error: "Google sign-in failed. Please try again." })
+    .min(1, "Google sign-in failed. Please try again.")
+    .max(10_000, "Google sign-in failed. Please try again."),
+});
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type GoogleInput = z.infer<typeof googleSchema>;

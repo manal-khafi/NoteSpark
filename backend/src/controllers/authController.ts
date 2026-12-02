@@ -4,6 +4,7 @@ import {
   createSessionToken,
   listWorkspaces,
   loginUser,
+  loginWithGoogle,
   registerUser,
 } from "../services/authService";
 import type { AuthUser } from "../types/authTypes";
@@ -24,6 +25,12 @@ export async function register(req: Request, res: Response) {
 
 export async function login(req: Request, res: Response) {
   const user = await loginUser(req.body);
+  startSession(res, user);
+  res.json({ user });
+}
+
+export async function google(req: Request, res: Response) {
+  const user = await loginWithGoogle(req.body);
   startSession(res, user);
   res.json({ user });
 }

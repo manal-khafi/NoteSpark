@@ -1,7 +1,7 @@
 import { rateLimit } from "express-rate-limit";
 import { envConfig } from "../config/envConfig";
 
-// 10 attempts per 15 minutes per IP, separately for login and register.
+// 10 attempts per 15 minutes per IP, separately for login, register and Google sign-in.
 function authAttemptLimiter() {
   return rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -17,3 +17,4 @@ function authAttemptLimiter() {
 
 export const loginLimiter = authAttemptLimiter();
 export const registerLimiter = authAttemptLimiter();
+export const googleLimiter = authAttemptLimiter();

@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LanguageSelector, t as tr } from "./i18n";
 import { passwordRules } from "./accountSecurity";
-import type { AuthCandidate, DemoUser } from "./WorkspaceHub";
+import type { AuthCandidate } from "./WorkspaceHub";
+import GoogleSignInButton, { googleClientId } from "./components/GoogleSignInButton";
 
 function GoogleMark() {
   return (
@@ -121,26 +122,24 @@ function PasswordField({
 export default function AuthFlow({
   initialMode,
   onComplete,
+  onGoogleCredential,
   onExplore,
   brand,
   invitedEmail = "",
-  existingEmails = ["alex@notespark.demo", "maya@notespark.demo"],
 }: {
   initialMode: string;
   onComplete: (account: AuthCandidate) => Promise<string>;
+  onGoogleCredential: (credential: string) => Promise<string>;
   onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
-  existingEmails?: string[];
 }) {
   const [screen, setScreen] = useState<Screen>(initialMode === "Register" ? "Register" : "Login");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState(invitedEmail);
-  const [googleState, setGoogleState] = useState<
-    "idle" | "picker" | "loading" | "cancelled" | "error"
-  >("idle");
-  const [googleFail, setGoogleFail] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleError, setGoogleError] = useState("");
   const [loginError, setLoginError] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -193,7 +192,7 @@ export default function AuthFlow({
     setConfirm("");
     setSubmitted(false);
     setEmailTouched(false);
-    setGoogleState("idle");
+    setGoogleError("");
     setLoginError("");
     setScreen(next);
   };
@@ -231,27 +230,21 @@ export default function AuthFlow({
   const showEmail = ["Login", "Register", "Forgot"].includes(screen);
   const showPassword = ["Login", "Register", "Reset"].includes(screen);
   const showRules = screen === "Register" || screen === "Reset";
-  const googleAccounts = [
-    { name: "Alex Morgan", email: "alex@notespark.demo", existing: true },
-    { name: "Maya Chen", email: "maya@notespark.demo", existing: true },
-    { name: "Taylor Brooks", email: "taylor@notespark.demo", existing: false },
-    ...(invitedEmail &&
-    !["alex@notespark.demo", "maya@notespark.demo", "taylor@notespark.demo"].includes(invitedEmail)
-      ? [{ name: invitedEmail.split("@")[0], email: invitedEmail, existing: false }]
-      : []),
-  ].map((account) => ({ ...account, existing: existingEmails.includes(account.email) }));
-  const chooseGoogle = (account: DemoUser & { existing: boolean }) => {
-    setGoogleState("loading");
-    timer.current = setTimeout(async () => {
-      if (googleFail) {
-        setGoogleState("error");
-        return;
-      }
-      const error = await onComplete({ ...account, provider: "google" });
-      setLoginError(error);
-      setGoogleState(error ? "error" : "idle");
-    }, 1100);
-  };
+  const continueWithGoogle = useCallback(
+    async (credential: string) => {
+      setGoogleLoading(true);
+      setGoogleError("");
+      setLoginError("");
+      const error = await onGoogleCredential(credential);
+      setGoogleError(error);
+      setGoogleLoading(false);
+    },
+    [onGoogleCredential],
+  );
+  const googleLoadFailed = useCallback(
+    () => setGoogleError("Google sign-in couldn’t load. Check your connection and try again."),
+    [],
+  );
 
   return (
     <form
@@ -260,7 +253,7 @@ export default function AuthFlow({
       aria-busy={loading}
       onSubmit={async (e) => {
         e.preventDefault();
-        if (googleState === "picker" || googleState === "loading") return;
+        if (googleLoading) return;
         if (screen === "Forgot") {
           sendReset();
           return;
@@ -293,18 +286,16 @@ export default function AuthFlow({
           (screen === "Register" && (!firstName.trim() || !lastName.trim() || !credentialsValid))
         )
           return;
-        const known = googleAccounts.find((a) => a.email === email.trim().toLowerCase());
         setLoading(true);
         const error = await onComplete({
           name:
-            `${firstName.trim()} ${lastName.trim()}`.trim() || known?.name || email.split("@")[0],
+            `${firstName.trim()} ${lastName.trim()}`.trim() || email.split("@")[0],
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           email,
           password,
           confirmPassword: confirm,
           intent: screen === "Register" ? "register" : "login",
-          provider: "password",
         });
         setLoginError(error);
         setLoading(false);
@@ -550,87 +541,32 @@ export default function AuthFlow({
       {(screen === "Login" || screen === "Register") && (
         <>
           <div className="auth-or">{tr("or")}</div>
-          <button
-            type="button"
-            className="google-signin"
-            disabled={googleState === "loading"}
-            onClick={() => setGoogleState("picker")}
-          >
-            <GoogleMark />
-            {tr("Continue with Google (demo)")}
-          </button>
-          {(googleState === "picker" || googleState === "loading") && (
-            <section className="google-picker" aria-label={tr("Demo Google account picker")}>
-              <span className="eyebrow">{tr("SIMULATED GOOGLE SIGN-IN · DEMO ONLY")}</span>
-              <h2>{tr("Choose a demo account")}</h2>
-              <p>{tr("No connection to Google. No password needed.")}</p>
-              {googleState === "loading" ? (
-                <div className="google-loading" role="status">
-                  <span className="auth-spinner" aria-hidden="true" />
-                  {tr("Signing in and preparing your Personal space...")}
-                </div>
-              ) : (
-                googleAccounts.map((account) => (
-                  <button
-                    type="button"
-                    className="google-account"
-                    key={account.email}
-                    onClick={() => chooseGoogle(account)}
-                  >
-                    <span className="avatar small">
-                      {account.name
-                        .split(" ")
-                        .map((n) => n[0])
-                        .join("")}
-                    </span>
-                    <div>
-                      <strong>{account.name}</strong>
-                      <small>{account.email}</small>
-                    </div>
-                    <span>{account.existing ? tr("Existing user") : tr("New user")}</span>
-                  </button>
-                ))
-              )}
-              <label className="hub-checkbox">
-                <input
-                  type="checkbox"
-                  disabled={googleState === "loading"}
-                  checked={googleFail}
-                  onChange={(e) => setGoogleFail(e.target.checked)}
-                />
-                {tr("Demo: simulate Google sign-in error")}
-              </label>
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => {
-                  if (timer.current) clearTimeout(timer.current);
-                  setGoogleState("cancelled");
-                }}
-              >
-                {tr("Cancel Google sign-in")}
+          {googleClientId ? (
+            <GoogleSignInButton
+              onCredential={continueWithGoogle}
+              onLoadError={googleLoadFailed}
+              busy={googleLoading || loading}
+            />
+          ) : (
+            <>
+              <button type="button" className="google-signin" disabled>
+                <GoogleMark />
+                {tr("Continue with Google")}
               </button>
-            </section>
+              <div className="google-feedback" role="status">
+                {tr("Google sign-in isn’t set up yet.")}
+              </div>
+            </>
           )}
-          {googleState === "cancelled" && (
-            <div className="google-feedback" role="status">
-              {tr(
-                "Google sign-in was cancelled. Nothing changed. Try again or continue with email.",
-              )}
+          {googleLoading && (
+            <div className="google-loading" role="status">
+              <span className="auth-spinner" aria-hidden="true" />
+              {tr("Signing in with Google...")}
             </div>
           )}
-          {googleState === "error" && (
+          {googleError && (
             <div className="google-feedback" role="alert">
-              {tr(
-                "We couldn’t sign you in. No account was changed. Try again and turn off the demo error.",
-              )}
-              <button
-                type="button"
-                className="text-button"
-                onClick={() => setGoogleState("picker")}
-              >
-                {tr("Try Google again")}
-              </button>
+              {tr(googleError)}
             </div>
           )}
         </>

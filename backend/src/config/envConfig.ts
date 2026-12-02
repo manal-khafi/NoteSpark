@@ -13,4 +13,8 @@ export const envConfig = {
   isTest: process.env.NODE_ENV === "test",
   frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
   jwtSecret: readJwtSecret(),
+  // Optional: without it only Google sign-in is unavailable (503). Read on each use.
+  get googleClientId(): string {
+    return process.env.GOOGLE_CLIENT_ID?.trim() || "";
+  },
 };
