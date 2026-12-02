@@ -6,9 +6,10 @@ import "./workspaces.css";
 import { resolveRole, invitationStatus, validateInvitations } from "./workspaceAccess";
 import { ownerBlockers, passwordDigest, strongPassword } from "./accountSecurity";
 import type { Account } from "./accountSecurity";
-import { LanguageSelector, t as tr, getLocale } from "./i18n";
+import { LanguageSelector, t as tr, getLocale, useI18n } from "./i18n";
 import * as authService from "./services/authService";
 import type { AuthUser } from "./types/authTypes";
+import { verifyEmailToken } from "./verifyEmailLink";
 
 export type DemoUser = {
   name: string;
@@ -21,6 +22,12 @@ export type AuthCandidate = DemoUser & {
   firstName?: string;
   lastName?: string;
   confirmPassword?: string;
+};
+// Result of a login or register attempt from the auth screens.
+export type AuthOutcome = {
+  error?: string;
+  code?: string; // e.g. EMAIL_NOT_VERIFIED
+  verificationSentTo?: string; // set after register: the "Check your email" screen follows
 };
 type Member = DemoUser & { role: "Admin" | "Member"; active: boolean };
 type Team = { id: string; name: string; members: string[]; lead: string };
@@ -81,7 +88,8 @@ type Hub = {
   authMode: string | null;
   setAuthMode: (mode: string | null) => void;
   invitedEmail: string;
-  authenticate: (user: AuthCandidate) => Promise<string>;
+  authenticate: (user: AuthCandidate) => Promise<AuthOutcome>;
+  verifyToken: string | null;
   signInWithGoogle: (credential: string) => Promise<string>;
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
@@ -128,6 +136,7 @@ export default function WorkspaceHub({
   seedTasks: Task[];
   seedNotices: Notice[];
 }) {
+  const { language } = useI18n();
   const [user, setUser] = useState<DemoUser>(ALEX);
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
@@ -358,6 +367,13 @@ export default function WorkspaceHub({
     completeLogin({ name, email: serverUser.email, photo });
   };
   useEffect(() => {
+    // Opened from a verification link: show that screen instead of resuming a session.
+    if (verifyEmailToken !== null) {
+      setAuth("VerifyEmail");
+      setSignedIn(false);
+      setSessionChecked(true);
+      return;
+    }
     let cancelled = false;
     authService
       .getCurrentUser()
@@ -377,29 +393,35 @@ export default function WorkspaceHub({
       cancelled = true;
     };
   }, []);
-  const authenticate = async (candidate: AuthCandidate) => {
+  const authenticate = async (candidate: AuthCandidate): Promise<AuthOutcome> => {
     const email = candidate.email.trim().toLowerCase();
     try {
       const password = candidate.password || "";
-      const serverUser =
-        candidate.intent === "register"
-          ? await authService.register({
-              firstName: candidate.firstName || "",
-              lastName: candidate.lastName || "",
-              email,
-              password,
-              confirmPassword: candidate.confirmPassword || "",
-            })
-          : await authService.login({ email, password });
-      await startServerSession(serverUser, password);
-      return "";
+      if (candidate.intent === "register") {
+        // No session yet: the user verifies their email, then logs in.
+        const result = await authService.register({
+          firstName: candidate.firstName || "",
+          lastName: candidate.lastName || "",
+          email,
+          password,
+          confirmPassword: candidate.confirmPassword || "",
+          language,
+        });
+        return { verificationSentTo: result.email };
+      }
+      await startServerSession(await authService.login({ email, password }), password);
+      return {};
     } catch (error) {
-      return authService.authErrorMessage(error);
+      const code = (error as { code?: unknown } | null)?.code;
+      return {
+        error: authService.authErrorMessage(error),
+        ...(typeof code === "string" ? { code } : {}),
+      };
     }
   };
   const signInWithGoogle = async (credential: string) => {
     try {
-      await startServerSession(await authService.loginWithGoogle(credential));
+      await startServerSession(await authService.loginWithGoogle(credential, language));
       return "";
     } catch (error) {
       return authService.googleErrorMessage(error);
@@ -439,6 +461,7 @@ export default function WorkspaceHub({
     },
     invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
     authenticate,
+    verifyToken: verifyEmailToken,
     signInWithGoogle,
     switchSpace,
     updateSpace,

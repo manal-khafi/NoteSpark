@@ -7,6 +7,11 @@ import {
   loginWithGoogle,
   registerUser,
 } from "../services/authService";
+import {
+  RESEND_MESSAGE,
+  resendVerificationInBackground,
+  verifyEmailToken,
+} from "../services/emailVerificationService";
 import type { AuthUser } from "../types/authTypes";
 import { HttpError } from "../utils/errorUtils";
 
@@ -17,10 +22,21 @@ function startSession(res: Response, user: AuthUser) {
   });
 }
 
+// No session yet: the user logs in after verifying their email.
 export async function register(req: Request, res: Response) {
   const user = await registerUser(req.body);
-  startSession(res, user);
-  res.status(201).json({ user });
+  res.status(201).json({ requiresVerification: true, email: user.email });
+}
+
+export async function verifyEmail(req: Request, res: Response) {
+  await verifyEmailToken(req.body.token);
+  res.json({ verified: true, message: "Your email address is verified. You can now log in." });
+}
+
+// Same response whether or not the account exists or is already verified.
+export function resendVerification(req: Request, res: Response) {
+  void resendVerificationInBackground(req.body.email);
+  res.json({ message: RESEND_MESSAGE });
 }
 
 export async function login(req: Request, res: Response) {

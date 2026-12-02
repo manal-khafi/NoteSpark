@@ -2,8 +2,11 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LanguageSelector, t as tr } from "./i18n";
 import { passwordRules } from "./accountSecurity";
-import type { AuthCandidate } from "./WorkspaceHub";
+import type { AuthCandidate, AuthOutcome } from "./WorkspaceHub";
 import GoogleSignInButton, { googleClientId } from "./components/GoogleSignInButton";
+import * as authService from "./services/authService";
+import type { VerifyLinkError } from "./services/authService";
+import { verifyEmailOnce } from "./verifyEmailLink";
 
 function GoogleMark() {
   return (
@@ -28,7 +31,42 @@ function GoogleMark() {
   );
 }
 
-type Screen = "Login" | "Register" | "Forgot" | "Check" | "Reset" | "Success" | "Invalid";
+type Screen =
+  | "Login"
+  | "Register"
+  | "Forgot"
+  | "Check"
+  | "Reset"
+  | "Success"
+  | "Invalid"
+  // Email verification
+  | "VerifySent"
+  | "Verifying"
+  | "Verified"
+  | "VerifyFailed";
+const RESEND_SECONDS = 60;
+// Password reset is still a demo; these screens carry the demo notice.
+const DEMO_SCREENS: Screen[] = ["Forgot", "Check", "Reset", "Success", "Invalid"];
+const VERIFY_SCREENS: Screen[] = ["VerifySent", "Verifying", "Verified", "VerifyFailed"];
+const verifyFailedCopy: Record<VerifyLinkError, { title: string; description: string }> = {
+  expired: {
+    title: "This link has expired.",
+    description: "Verification links are valid for 24 hours. Enter your email to get a new one.",
+  },
+  used: {
+    title: "This link was already used.",
+    description: "Your email may already be verified. Try logging in, or request a new link.",
+  },
+  invalid: {
+    title: "This link isn’t valid.",
+    description:
+      "The link may be incomplete or replaced by a newer one. Enter your email to get a new one.",
+  },
+  network: {
+    title: "We couldn’t verify your email.",
+    description: "We couldn’t reach the server. Check your connection and try again.",
+  },
+};
 const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 
 function Tick({ complete }: { complete: boolean }) {
@@ -126,15 +164,20 @@ export default function AuthFlow({
   onExplore,
   brand,
   invitedEmail = "",
+  verifyToken = null,
 }: {
   initialMode: string;
-  onComplete: (account: AuthCandidate) => Promise<string>;
+  onComplete: (account: AuthCandidate) => Promise<AuthOutcome>;
   onGoogleCredential: (credential: string) => Promise<string>;
   onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
+  // Token from a verification link, when the app was opened from one.
+  verifyToken?: string | null;
 }) {
-  const [screen, setScreen] = useState<Screen>(initialMode === "Register" ? "Register" : "Login");
+  const [screen, setScreen] = useState<Screen>(
+    initialMode === "VerifyEmail" ? "Verifying" : initialMode === "Register" ? "Register" : "Login",
+  );
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState(invitedEmail);
@@ -149,6 +192,12 @@ export default function AuthFlow({
   const [deadline, setDeadline] = useState(0);
   const [remaining, setRemaining] = useState(0);
   const [resent, setResent] = useState(false);
+  // Email verification
+  const [notVerified, setNotVerified] = useState(false);
+  const [verifyError, setVerifyError] = useState<VerifyLinkError>("invalid");
+  const [resendBusy, setResendBusy] = useState(false);
+  const [resendStatus, setResendStatus] = useState("");
+  const [resendError, setResendError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const firstRender = useRef(true);
@@ -194,8 +243,51 @@ export default function AuthFlow({
     setEmailTouched(false);
     setGoogleError("");
     setLoginError("");
+    setNotVerified(false);
+    setResendStatus("");
+    setResendError("");
     setScreen(next);
   };
+  const startResendTimer = () => {
+    setDeadline(Date.now() + RESEND_SECONDS * 1000);
+    setRemaining(RESEND_SECONDS);
+  };
+  const resendVerification = async () => {
+    if (resendBusy || remaining > 0) return;
+    if (!validEmail(email)) {
+      setSubmitted(true);
+      return;
+    }
+    setResendBusy(true);
+    setResendStatus("");
+    setResendError("");
+    try {
+      await authService.resendVerification(email.trim().toLowerCase());
+      setResendStatus(
+        "If an account needs verification, we’ve sent a new link to that email address.",
+      );
+      startResendTimer();
+    } catch (error) {
+      setResendError(authService.resendErrorMessage(error));
+    }
+    setResendBusy(false);
+  };
+  const runVerification = useCallback(
+    (retry = false) => {
+      setScreen("Verifying");
+      verifyEmailOnce(verifyToken ?? "", retry)
+        .then(() => setScreen("Verified"))
+        .catch((error: unknown) => {
+          setVerifyError(authService.verifyLinkError(error));
+          setScreen("VerifyFailed");
+        });
+    },
+    [verifyToken],
+  );
+  useEffect(() => {
+    // Only when the app opens from a verification link.
+    if (initialMode === "VerifyEmail") runVerification();
+  }, []);
   const sendReset = (resend = false) => {
     setSubmitted(true);
     if (!validEmail(email) || loading || (resend && remaining > 0)) return;
@@ -210,6 +302,10 @@ export default function AuthFlow({
     }, 900);
   };
   const titles: Record<Screen, string> = {
+    VerifySent: "Check your email.",
+    Verifying: "Verifying your email…",
+    Verified: "Email verified.",
+    VerifyFailed: verifyFailedCopy[verifyError].title,
     Login: "Welcome back.",
     Register: "Make room for clarity.",
     Forgot: "Let’s get you back in.",
@@ -219,6 +315,10 @@ export default function AuthFlow({
     Invalid: "This link needs a refresh.",
   };
   const descriptions: Record<Screen, string> = {
+    VerifySent: "We sent a verification link to {email}. Open it to activate your account.",
+    Verifying: "This only takes a moment.",
+    Verified: "Your email address is verified. You can now log in.",
+    VerifyFailed: verifyFailedCopy[verifyError].description,
     Login: "Pick up where your last good idea left off.",
     Register: "Create your account and turn your notes into next steps.",
     Forgot: "Enter your email and we’ll help you reset your password.",
@@ -227,7 +327,16 @@ export default function AuthFlow({
     Success: "Your password has been reset in this demo. You can now return to login.",
     Invalid: "This reset link has expired or is invalid. Request a new link to try again.",
   };
-  const showEmail = ["Login", "Register", "Forgot"].includes(screen);
+  const resendFeedback = (resendStatus || resendError) && (
+    <p
+      className={resendError ? "settings-error" : "auth-resend-status"}
+      role={resendError ? "alert" : "status"}
+    >
+      {tr(resendError || resendStatus)}
+    </p>
+  );
+  const canResendFromLink = screen === "VerifyFailed" && verifyError !== "network";
+  const showEmail = ["Login", "Register", "Forgot"].includes(screen) || canResendFromLink;
   const showPassword = ["Login", "Register", "Reset"].includes(screen);
   const showRules = screen === "Register" || screen === "Reset";
   const continueWithGoogle = useCallback(
@@ -254,6 +363,20 @@ export default function AuthFlow({
       onSubmit={async (e) => {
         e.preventDefault();
         if (googleLoading) return;
+        if (screen === "Verifying") return;
+        if (screen === "Verified") {
+          navigate("Login");
+          return;
+        }
+        if (screen === "VerifySent") {
+          resendVerification();
+          return;
+        }
+        if (screen === "VerifyFailed") {
+          if (verifyError === "network") runVerification(true);
+          else resendVerification();
+          return;
+        }
         if (screen === "Forgot") {
           sendReset();
           return;
@@ -287,9 +410,8 @@ export default function AuthFlow({
         )
           return;
         setLoading(true);
-        const error = await onComplete({
-          name:
-            `${firstName.trim()} ${lastName.trim()}`.trim() || email.split("@")[0],
+        const result = await onComplete({
+          name: `${firstName.trim()} ${lastName.trim()}`.trim() || email.split("@")[0],
           firstName: firstName.trim(),
           lastName: lastName.trim(),
           email,
@@ -297,7 +419,17 @@ export default function AuthFlow({
           confirmPassword: confirm,
           intent: screen === "Register" ? "register" : "login",
         });
-        setLoginError(error);
+        if (result.verificationSentTo) {
+          // Registered: not logged in until the email is verified.
+          navigate("VerifySent");
+          setEmail(result.verificationSentTo);
+          startResendTimer();
+          return;
+        }
+        setLoginError(result.error ?? "");
+        setNotVerified(result.code === "EMAIL_NOT_VERIFIED");
+        setResendStatus("");
+        setResendError("");
         setLoading(false);
       }}
     >
@@ -308,16 +440,54 @@ export default function AuthFlow({
       <span className="eyebrow teal">
         {screen === "Login" || screen === "Register"
           ? tr("YOUR IDEAS BELONG HERE")
-          : tr("A LITTLE HELP GETTING BACK")}
+          : VERIFY_SCREENS.includes(screen)
+            ? tr("ONE LAST STEP")
+            : tr("A LITTLE HELP GETTING BACK")}
       </span>
       <h1 ref={heading} tabIndex={-1}>
         {tr(titles[screen])}
       </h1>
-      <p>{tr(descriptions[screen])}</p>
+      <p>{tr(descriptions[screen], screen === "VerifySent" ? { email } : {})}</p>
       {loginError && (
         <p className="settings-error" role="alert">
           {tr(loginError)}
         </p>
+      )}
+      {screen === "Login" && notVerified && (
+        <div className="auth-verify-resend">
+          <button
+            type="button"
+            className="button"
+            onClick={resendVerification}
+            disabled={resendBusy || remaining > 0}
+          >
+            {resendBusy && <span className="auth-spinner" aria-hidden="true" />}
+            {resendBusy
+              ? tr("Sending...")
+              : remaining > 0
+                ? tr("Resend verification email in {p0}s", { p0: remaining })
+                : tr("Resend verification email")}
+          </button>
+          {resendFeedback}
+        </div>
+      )}
+      {screen === "Verifying" && (
+        <div className="auth-state-card" role="status">
+          <span className="auth-spinner" aria-hidden="true" />
+          <span>{tr("Verifying your email…")}</span>
+        </div>
+      )}
+      {screen === "Verified" && (
+        <div className="auth-state-card auth-state-success" role="status">
+          <Tick complete />
+          <span>{tr("Email verified. Welcome to NoteSpark!")}</span>
+        </div>
+      )}
+      {screen === "VerifyFailed" && (
+        <div className="auth-state-card auth-state-invalid" role="alert">
+          <span aria-hidden="true">!</span>
+          <p>{tr(verifyFailedCopy[verifyError].title)}</p>
+        </div>
       )}
       {(screen === "Login" || screen === "Register") && (
         <>
@@ -330,7 +500,7 @@ export default function AuthFlow({
           )}
         </>
       )}
-      {screen === "Check" && (
+      {(screen === "Check" || screen === "VerifySent") && (
         <div className="auth-state-card">
           <span className="auth-state-icon" aria-hidden="true">
             <svg
@@ -457,7 +627,23 @@ export default function AuthFlow({
           </button>
         </div>
       )}
-      {screen === "Check" ? (
+      {screen === "Verifying" ? null : screen === "VerifySent" || canResendFromLink ? (
+        <>
+          <button type="submit" className="button primary" disabled={resendBusy || remaining > 0}>
+            {resendBusy && <span className="auth-spinner" aria-hidden="true" />}
+            {resendBusy
+              ? tr("Sending...")
+              : screen === "VerifySent"
+                ? remaining > 0
+                  ? tr("Resend email in {p0}s", { p0: remaining })
+                  : tr("Resend email")
+                : remaining > 0
+                  ? tr("Resend verification email in {p0}s", { p0: remaining })
+                  : tr("Resend verification email")}
+          </button>
+          {resendFeedback}
+        </>
+      ) : screen === "Check" ? (
         <>
           <button type="submit" className="button primary" disabled={loading || remaining > 0}>
             {loading ? (
@@ -507,22 +693,26 @@ export default function AuthFlow({
           }
         >
           {loading && <span className="auth-spinner" aria-hidden="true" />}
-          {tr(loading
-            ? screen === "Reset"
-              ? tr("Resetting password...")
-              : screen === "Login" || screen === "Register"
-                ? tr("Signing in...")
-                : tr("Sending reset link...")
-            : (
-                {
-                  Login: "Log in",
-                  Register: "Create account",
-                  Forgot: "Send reset link",
-                  Reset: "Reset password",
-                  Success: "Go to login",
-                  Invalid: "Request a new link",
-                } as Partial<Record<Screen, string>>
-              )[screen] || "")}
+          {tr(
+            loading
+              ? screen === "Reset"
+                ? tr("Resetting password...")
+                : screen === "Login" || screen === "Register"
+                  ? tr("Signing in...")
+                  : tr("Sending reset link...")
+              : (
+                  {
+                    Login: "Log in",
+                    Register: "Create account",
+                    Forgot: "Send reset link",
+                    Reset: "Reset password",
+                    Success: "Go to login",
+                    Invalid: "Request a new link",
+                    Verified: "Go to login",
+                    VerifyFailed: "Try again",
+                  } as Partial<Record<Screen, string>>
+                )[screen] || "",
+          )}
           {!loading && (
             <svg
               width="17"
@@ -582,7 +772,9 @@ export default function AuthFlow({
           </button>
         </div>
       ) : (
-        screen !== "Success" && (
+        screen !== "Success" &&
+        screen !== "Verified" &&
+        screen !== "Verifying" && (
           <button
             type="button"
             className="text-button auth-back-link"
@@ -601,7 +793,7 @@ export default function AuthFlow({
           {tr("Demo: view expired or invalid link")}
         </button>
       )}
-      {screen !== "Login" && screen !== "Register" && (
+      {DEMO_SCREENS.includes(screen) && (
         <div className="demo-disclaimer">
           <svg
             width="15"

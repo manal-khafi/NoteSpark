@@ -7,6 +7,7 @@ export type AuthUser = {
   email: string;
   avatarUrl: string | null;
   preferredLanguage: Language;
+  emailVerifiedAt: Date | null;
 };
 
 export type AuthWorkspace = {

@@ -1,8 +1,17 @@
 import { randomUUID } from "node:crypto";
 import request from "supertest";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app";
 import { prisma } from "../src/lib/prismaClient";
+import { sendEmail } from "../src/services/emailService";
+import { latestTokenFor } from "./emailTestUtils";
+
+vi.mock("../src/services/emailService", () => ({ sendEmail: vi.fn() }));
+const sendEmailMock = vi.mocked(sendEmail);
+
+beforeEach(() => {
+  sendEmailMock.mockReset();
+});
 
 // Runs against the development database. Every test user gets a unique email,
 // and afterAll deletes only those users and their Personal workspaces.
@@ -33,9 +42,14 @@ function sessionCookie(res: request.Response): string {
   return cookie;
 }
 
+// Registers, verifies the email through the link that was "sent", then logs in.
 async function registerUser(email = uniqueEmail()) {
-  const res = await request(app).post("/api/auth/register").send(registerBody(email));
-  expect(res.status).toBe(201);
+  const registered = await request(app).post("/api/auth/register").send(registerBody(email));
+  expect(registered.status).toBe(201);
+  const token = latestTokenFor(sendEmailMock.mock.calls, email);
+  expect((await request(app).post("/api/auth/verify-email").send({ token })).status).toBe(200);
+  const res = await request(app).post("/api/auth/login").send({ email, password: PASSWORD });
+  expect(res.status).toBe(200);
   return { email, res, cookie: sessionCookie(res).split(";")[0] };
 }
 
@@ -60,14 +74,7 @@ describe("POST /api/auth/register", () => {
       .send(registerBody(`  ${email.toUpperCase()} `));
 
     expect(res.status).toBe(201);
-    expect(res.body.user).toMatchObject({ firstName: "Test", lastName: "User", email });
-    expect(res.body.user).not.toHaveProperty("passwordHash");
-    expect(JSON.stringify(res.body)).not.toMatch(/\$2[aby]\$/);
-
-    const cookie = sessionCookie(res);
-    expect(cookie).toMatch(/HttpOnly/i);
-    expect(cookie).toMatch(/SameSite=Lax/i);
-    expect(res.body).not.toHaveProperty("token");
+    expect(res.body).toEqual({ requiresVerification: true, email });
 
     const user = await prisma.user.findUniqueOrThrow({
       where: { email },
@@ -137,7 +144,10 @@ describe("POST /api/auth/login", () => {
     expect(res.status).toBe(200);
     expect(res.body.user.email).toBe(email);
     expect(res.body.user).not.toHaveProperty("passwordHash");
-    expect(sessionCookie(res)).toMatch(/HttpOnly/i);
+    expect(res.body.user.emailVerifiedAt).toEqual(expect.any(String));
+    const cookie = sessionCookie(res);
+    expect(cookie).toMatch(/HttpOnly/i);
+    expect(cookie).toMatch(/SameSite=Lax/i);
   });
 
   it("gives the same error for a wrong password and an unknown email", async () => {

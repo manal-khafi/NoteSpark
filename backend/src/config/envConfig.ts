@@ -17,4 +17,12 @@ export const envConfig = {
   get googleClientId(): string {
     return process.env.GOOGLE_CLIENT_ID?.trim() || "";
   },
+  // Outgoing mail. The defaults send to the Mailpit container used in development.
+  smtp: {
+    host: process.env.SMTP_HOST?.trim() || "mailpit",
+    port: Number(process.env.SMTP_PORT) || 1025,
+    user: process.env.SMTP_USER?.trim() || "",
+    pass: process.env.SMTP_PASS || "",
+    from: process.env.EMAIL_FROM?.trim() || "NoteSpark <no-reply@notespark.local>",
+  },
 };

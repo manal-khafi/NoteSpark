@@ -877,6 +877,7 @@ function WorkspaceApp() {
             initialMode={authMode}
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
+            verifyToken={hub.verifyToken}
             onComplete={(account) => {
               return hub.authenticate(account);
             }}

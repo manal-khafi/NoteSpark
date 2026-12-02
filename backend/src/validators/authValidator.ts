@@ -7,6 +7,8 @@ const email = z
   .max(254, "Enter a valid email address.")
   .pipe(z.email("Enter a valid email address."));
 
+const language = z.enum(["en", "fr", "ar"], { error: "Choose English, French or Arabic." }).optional();
+
 const password = z
   .string({ error: "Use a password that meets all the requirements." })
   .min(8, "Use a password that meets all the requirements.")
@@ -31,6 +33,8 @@ export const registerSchema = z
     email,
     password,
     confirmPassword: z.string({ error: "Passwords do not match" }),
+    // The UI language at sign-up; used for emails.
+    language,
   })
   .refine((data) => data.password === data.confirmPassword, {
     message: "Passwords do not match",
@@ -47,8 +51,22 @@ export const googleSchema = z.object({
     .string({ error: "Google sign-in failed. Please try again." })
     .min(1, "Google sign-in failed. Please try again.")
     .max(10_000, "Google sign-in failed. Please try again."),
+  // The UI language, saved for a new user created by this sign-in.
+  language,
 });
+
+export const verifyEmailSchema = z.object({
+  token: z
+    .string({ error: "This verification link is invalid." })
+    .trim()
+    // 32 random bytes in base64url are 43 characters.
+    .regex(/^[A-Za-z0-9_-]{43}$/, "This verification link is invalid."),
+});
+
+export const resendVerificationSchema = z.object({ email });
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type GoogleInput = z.infer<typeof googleSchema>;
+export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
+export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;

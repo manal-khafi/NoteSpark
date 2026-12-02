@@ -2809,6 +2809,20 @@ main {
 .auth-flow > .demo-disclaimer {
   margin-top: 26px;
 }
+/* Login screen: resend a verification email after EMAIL_NOT_VERIFIED. */
+.auth-flow .auth-verify-resend {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  margin-bottom: 18px;
+}
+.auth-flow .auth-verify-resend .auth-resend-status {
+  margin-top: 8px;
+}
+.auth-flow .auth-state-card > .auth-spinner {
+  flex-shrink: 0;
+  margin-top: 4px;
+}
 .auth-content .auth-flow .auth-back-link {
   font-size: 11px;
 }

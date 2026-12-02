@@ -4,8 +4,12 @@ export type AuthUser = {
   lastName: string;
   email: string;
   avatarUrl: string | null;
-  preferredLanguage: "en" | "fr" | "ar";
+  preferredLanguage: Language;
+  // ISO date, or null until the user verifies their email address.
+  emailVerifiedAt: string | null;
 };
+
+export type Language = "en" | "fr" | "ar";
 
 export type AuthWorkspace = {
   id: number;
@@ -21,6 +25,13 @@ export type RegisterInput = {
   email: string;
   password: string;
   confirmPassword: string;
+  // The UI language, used for the verification email.
+  language: Language;
+};
+
+export type RegisterResult = {
+  requiresVerification: true;
+  email: string;
 };
 
 export type LoginInput = {

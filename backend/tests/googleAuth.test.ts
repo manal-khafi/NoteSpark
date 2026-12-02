@@ -6,7 +6,14 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import type { MockInstance } from "vitest";
 import { app } from "../src/app";
 import { googleClient } from "../src/lib/googleClient";
+import { envConfig } from "../src/config/envConfig";
 import { prisma } from "../src/lib/prismaClient";
+import { sendEmail } from "../src/services/emailService";
+import { settle, welcomeEmailsTo } from "./emailTestUtils";
+
+// Registering sends a verification email, and new users get a welcome email; nothing is sent in tests.
+vi.mock("../src/services/emailService", () => ({ sendEmail: vi.fn() }));
+const sendEmailMock = vi.mocked(sendEmail);
 
 // Google's verification is mocked: each fake credential maps to a token payload, and the
 // mock enforces the audience the same way google-auth-library does.
@@ -39,8 +46,8 @@ function googleToken(payload: Partial<TokenPayload> & { email?: string }): strin
   return credential;
 }
 
-function signInWithGoogle(credential: unknown) {
-  return request(app).post("/api/auth/google").send({ credential });
+function signInWithGoogle(credential: unknown, extra: Record<string, unknown> = {}) {
+  return request(app).post("/api/auth/google").send({ credential, ...extra });
 }
 
 function sessionCookie(res: request.Response) {
@@ -51,6 +58,7 @@ function sessionCookie(res: request.Response) {
 let verifyIdToken: MockInstance;
 
 beforeEach(() => {
+  sendEmailMock.mockReset();
   vi.stubEnv("GOOGLE_CLIENT_ID", CLIENT_ID);
   verifyIdToken = vi.spyOn(googleClient, "verifyIdToken").mockImplementation((async (options: VerifyIdTokenOptions) => {
     const payload = fakeTokens.get(options.idToken);
@@ -79,7 +87,7 @@ afterAll(async () => {
 });
 
 describe("POST /api/auth/google", () => {
-  it("creates a new user with a Personal workspace and no password", async () => {
+  it("creates a new user with a Personal workspace, no password and a verified email", async () => {
     const email = uniqueEmail();
     const credential = googleToken({ email: email.toUpperCase() });
     const res = await signInWithGoogle(credential);
@@ -96,6 +104,8 @@ describe("POST /api/auth/google", () => {
       include: { memberships: { include: { workspace: true } } },
     });
     expect(user.passwordHash).toBeNull();
+    expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(res.body.user.emailVerifiedAt).toEqual(expect.any(String));
     expect(user.googleId).toBe(fakeTokens.get(credential)?.sub);
     expect(user.avatarUrl).toBe("https://lh3.googleusercontent.com/a/test-picture");
     expect(user.memberships).toHaveLength(1);
@@ -125,7 +135,20 @@ describe("POST /api/auth/google", () => {
     expect(await prisma.workspaceMember.count({ where: { userId: first.body.user.id } })).toBe(1);
   });
 
-  it("links an existing email account, clears its password and keeps its avatar", async () => {
+  it("verifies an already-linked Google user whose email was not verified yet", async () => {
+    const email = uniqueEmail();
+    const sub = `google-${randomUUID()}`;
+    await signInWithGoogle(googleToken({ email, sub }));
+    await prisma.user.update({ where: { email }, data: { emailVerifiedAt: null } });
+
+    const res = await signInWithGoogle(googleToken({ email, sub }));
+    expect(res.status).toBe(200);
+    expect(sessionCookie(res)).toBeDefined();
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it("links an unverified email account: clears its password, verifies it and keeps its avatar", async () => {
     const email = uniqueEmail();
     const registered = await request(app).post("/api/auth/register").send({
       firstName: "Pat",
@@ -140,14 +163,18 @@ describe("POST /api/auth/google", () => {
       data: { avatarUrl: "https://example.com/own-photo.png" },
     });
 
+    const before = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(before.emailVerifiedAt).toBeNull();
+
     const credential = googleToken({ email: email.toUpperCase() });
     const res = await signInWithGoogle(credential);
     expect(res.status).toBe(200);
-    expect(res.body.user).toMatchObject({ id: registered.body.user.id, firstName: "Pat" });
+    expect(res.body.user).toMatchObject({ id: before.id, firstName: "Pat" });
 
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(user.googleId).toBe(fakeTokens.get(credential)?.sub);
     expect(user.passwordHash).toBeNull();
+    expect(user.emailVerifiedAt).toBeInstanceOf(Date);
     expect(user.avatarUrl).toBe("https://example.com/own-photo.png");
     expect(await prisma.workspaceMember.count({ where: { userId: user.id } })).toBe(1);
 
@@ -155,6 +182,36 @@ describe("POST /api/auth/google", () => {
     const oldPassword = await request(app).post("/api/auth/login").send({ email, password: PASSWORD });
     expect(oldPassword.status).toBe(401);
     expect(oldPassword.body).toEqual({ message: "Incorrect email or password. Please try again." });
+  });
+
+  it("links a verified email account and keeps its password", async () => {
+    const email = uniqueEmail();
+    await request(app).post("/api/auth/register").send({
+      firstName: "Val",
+      lastName: "Verified",
+      email,
+      password: PASSWORD,
+      confirmPassword: PASSWORD,
+    });
+    const verifiedAt = new Date("2026-01-01T00:00:00Z");
+    const before = await prisma.user.update({
+      where: { email },
+      data: { emailVerifiedAt: verifiedAt },
+    });
+
+    const credential = googleToken({ email });
+    const res = await signInWithGoogle(credential);
+    expect(res.status).toBe(200);
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(user.googleId).toBe(fakeTokens.get(credential)?.sub);
+    expect(user.passwordHash).toBe(before.passwordHash);
+    expect(user.emailVerifiedAt).toEqual(verifiedAt);
+
+    // Both sign-in methods work.
+    const passwordLogin = await request(app).post("/api/auth/login").send({ email, password: PASSWORD });
+    expect(passwordLogin.status).toBe(200);
+    expect(sessionCookie(passwordLogin)).toBeDefined();
   });
 
   it("refuses an email account already linked to a different Google account", async () => {
@@ -280,6 +337,126 @@ describe("POST /api/auth/google", () => {
     await signInWithGoogle("not-a-real-token");
     expect(JSON.stringify(logged)).not.toContain("credential");
     expect(JSON.stringify(logged)).not.toContain("not-a-real-token");
+  });
+});
+
+describe("Google sign-in: language and welcome email", () => {
+  const calls = () => sendEmailMock.mock.calls;
+
+  it("saves the language for a new user and sends one welcome email in it", async () => {
+    const email = uniqueEmail();
+    const sub = `google-${randomUUID()}`;
+    const res = await signInWithGoogle(googleToken({ email, sub, given_name: "<b>Sam</b>" }), {
+      language: "ar",
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.user.preferredLanguage).toBe("ar");
+
+    await vi.waitFor(() => expect(welcomeEmailsTo(calls(), email)).toHaveLength(1));
+    const [, subject, html] = welcomeEmailsTo(calls(), email)[0];
+    expect(subject).toBe("أهلًا بك في NoteSpark");
+    expect(html).toContain('dir="rtl"');
+    expect(html).toContain("&lt;b&gt;Sam&lt;/b&gt;");
+    expect(html).toContain(`href="${new URL("/", envConfig.frontendUrl).toString()}"`);
+
+    // Signing in again sends nothing more.
+    expect((await signInWithGoogle(googleToken({ email, sub }), { language: "fr" })).status).toBe(200);
+    await settle();
+    expect(welcomeEmailsTo(calls(), email)).toHaveLength(1);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(user.preferredLanguage).toBe("ar");
+  });
+
+  it("falls back to English without a language, and rejects an unknown one", async () => {
+    const email = uniqueEmail();
+    const res = await signInWithGoogle(googleToken({ email }));
+    expect(res.status).toBe(200);
+    expect(res.body.user.preferredLanguage).toBe("en");
+    await vi.waitFor(() => expect(welcomeEmailsTo(calls(), email)).toHaveLength(1));
+    expect(welcomeEmailsTo(calls(), email)[0][1]).toBe("Welcome to NoteSpark");
+
+    const otherEmail = uniqueEmail();
+    const bad = await signInWithGoogle(googleToken({ email: otherEmail }), { language: "de" });
+    expect(bad.status).toBe(400);
+    expect(await prisma.user.count({ where: { email: otherEmail } })).toBe(0);
+  });
+
+  // Registers a password account (unverified) in the given language.
+  async function registerPasswordAccount(language: string) {
+    const email = uniqueEmail();
+    const res = await request(app).post("/api/auth/register").send({
+      firstName: "Lin",
+      lastName: "Linked",
+      email,
+      password: PASSWORD,
+      confirmPassword: PASSWORD,
+      language,
+    });
+    expect(res.status).toBe(201);
+    return email;
+  }
+
+  it("linking an unverified account sends exactly one welcome email, in the account's language", async () => {
+    const email = await registerPasswordAccount("fr");
+    const sub = `google-${randomUUID()}`;
+
+    // The request's language (ar) must not change the existing account's language (fr).
+    const res = await signInWithGoogle(googleToken({ email, sub }), { language: "ar" });
+    expect(res.status).toBe(200);
+    expect(sessionCookie(res)).toBeDefined();
+    await vi.waitFor(() => expect(welcomeEmailsTo(calls(), email)).toHaveLength(1));
+    const [, subject, html] = welcomeEmailsTo(calls(), email)[0];
+    expect(subject).toBe("Bienvenue sur NoteSpark");
+    expect(html).toContain('lang="fr"');
+
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(user.preferredLanguage).toBe("fr");
+    expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+
+    // A second Google login sends nothing more.
+    expect((await signInWithGoogle(googleToken({ email, sub }))).status).toBe(200);
+    await settle();
+    expect(welcomeEmailsTo(calls(), email)).toHaveLength(1);
+  });
+
+  it("linking a verified account sends no welcome email, and a password login sends none either", async () => {
+    const email = await registerPasswordAccount("en");
+    await prisma.user.update({ where: { email }, data: { emailVerifiedAt: new Date() } });
+
+    const login = await request(app).post("/api/auth/login").send({ email, password: PASSWORD });
+    expect(login.status).toBe(200);
+    expect((await signInWithGoogle(googleToken({ email }))).status).toBe(200);
+    await settle();
+    expect(welcomeEmailsTo(calls(), email)).toHaveLength(0);
+  });
+
+  it("still logs in when the welcome email for a linked account cannot be sent", async () => {
+    const errors: unknown[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args) => void errors.push(...args));
+    const email = await registerPasswordAccount("ar");
+    sendEmailMock.mockRejectedValue(new Error(`SMTP down for ${email}`));
+
+    const res = await signInWithGoogle(googleToken({ email }));
+    expect(res.status).toBe(200);
+    expect(sessionCookie(res)).toMatch(/HttpOnly/i);
+    await vi.waitFor(() => expect(errors).toContain("Welcome email could not be sent:"));
+    expect(welcomeEmailsTo(calls(), email)).toHaveLength(1); // attempted once, not retried
+    expect(JSON.stringify(errors)).not.toContain(email);
+    const user = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(user.emailVerifiedAt).toBeInstanceOf(Date);
+  });
+
+  it("still logs a new user in when the welcome email cannot be sent", async () => {
+    const errors: unknown[] = [];
+    vi.spyOn(console, "error").mockImplementation((...args) => void errors.push(...args));
+    sendEmailMock.mockRejectedValue(new Error("SMTP down"));
+    const email = uniqueEmail();
+
+    const res = await signInWithGoogle(googleToken({ email }));
+    expect(res.status).toBe(200);
+    expect(sessionCookie(res)).toMatch(/HttpOnly/i);
+    await vi.waitFor(() => expect(errors).toContain("Welcome email could not be sent:"));
+    expect(JSON.stringify(errors)).not.toContain(email);
   });
 });
 

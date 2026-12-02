@@ -20,6 +20,12 @@ services:
     env_file: ./backend/.env
     environment:
       DATABASE_URL: postgresql://notespark:${POSTGRES_PASSWORD}@db:5432/notespark
+      # Development mail goes to Mailpit. Override from the shell or the root .env, never with real values here.
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      EMAIL_FROM: ${EMAIL_FROM:-NoteSpark <no-reply@notespark.local>}
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
@@ -28,6 +34,18 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  # Catches every email sent in development. SMTP (1025) is only reachable inside Docker;
+  # the inbox is at http://localhost:8025.
+  mailpit:
+    image: axllent/mailpit
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+    ports:
+      - "127.0.0.1:8025:8025"
 
   frontend:
     build: ./frontend
