@@ -6,14 +6,28 @@ import "./workspaces.css";
 import { resolveRole, invitationStatus, validateInvitations } from "./workspaceAccess";
 import { ownerBlockers, passwordDigest, strongPassword } from "./accountSecurity";
 import type { Account } from "./accountSecurity";
-import { LanguageSelector, t as tr, getLocale } from "./i18n";
+import { LanguageSelector, t as tr, getLocale, useI18n } from "./i18n";
+import * as authService from "./services/authService";
+import type { AuthUser } from "./types/authTypes";
+import { verifyEmailToken } from "./verifyEmailLink";
 
 export type DemoUser = {
   name: string;
   email: string;
   photo?: string;
-  provider?: "google" | "password";
   password?: string;
+};
+export type AuthCandidate = DemoUser & {
+  intent?: "login" | "register";
+  firstName?: string;
+  lastName?: string;
+  confirmPassword?: string;
+};
+// Result of a login or register attempt from the auth screens.
+export type AuthOutcome = {
+  error?: string;
+  code?: string; // e.g. EMAIL_NOT_VERIFIED
+  verificationSentTo?: string; // set after register: the "Check your email" screen follows
 };
 type Member = DemoUser & { role: "Admin" | "Member"; active: boolean };
 type Team = { id: string; name: string; members: string[]; lead: string };
@@ -74,7 +88,10 @@ type Hub = {
   authMode: string | null;
   setAuthMode: (mode: string | null) => void;
   invitedEmail: string;
-  authenticate: (user: DemoUser) => Promise<string>;
+  authenticate: (user: AuthCandidate) => Promise<AuthOutcome>;
+  verifyToken: string | null;
+  signInWithGoogle: (credential: string) => Promise<string>;
+  signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
   updateSpace: (fn: (space: Space) => Space) => void;
   createSpace: (name: string, description: string) => void;
@@ -119,9 +136,13 @@ export default function WorkspaceHub({
   seedTasks: Task[];
   seedNotices: Notice[];
 }) {
+  const { language } = useI18n();
   const [user, setUser] = useState<DemoUser>(ALEX);
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
+  // True when the user is logged in through the API (session cookie), not a demo account.
+  const [serverSession, setServerSession] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const initialAccount = (name: string, google = false): Account => ({
     firstName: name.split(" ")[0],
     lastName: name.split(" ").slice(1).join(" "),
@@ -138,7 +159,6 @@ export default function WorkspaceHub({
     "sam@notespark.demo": initialAccount("Sam Rivera"),
   });
   const account = accounts[user.email] || initialAccount(user.name);
-  const [pendingLogin, setPendingLogin] = useState<DemoUser | null>(null);
   const [spaces, setSpaces] = useState<Space[]>(() => {
     const personal = personalSpace(ALEX);
     personal.notes = seedNotes.filter((n) => !n.shared).map((n) => ({ ...n, author: ALEX.email }));
@@ -327,33 +347,85 @@ export default function WorkspaceHub({
     setTeamId("");
     if (pendingId) setInviteId(pendingId);
   };
-  const authenticate = async (candidate: DemoUser) => {
-    const email = candidate.email.trim().toLowerCase();
-    const record = accounts[email];
-    if (record && candidate.provider !== "google") {
-      if (!record.hasPassword) return "This account uses Google. Continue with Google to sign in.";
-      if ((await passwordDigest(candidate.password || "")) !== record.digest)
-        return "The password is incorrect. Please try again.";
-    }
-    if (record && record.status !== "active") {
-      setPendingLogin({ ...candidate, email, password: undefined });
-      return "";
-    }
-    const next = record || initialAccount(candidate.name, candidate.provider === "google");
-    if (!record && candidate.provider !== "google") {
-      if (!strongPassword(candidate.password || ""))
-        return "Use a password that meets all the requirements.";
-      next.digest = await passwordDigest(candidate.password || "");
-    }
+  const startServerSession = async (serverUser: AuthUser, password?: string) => {
+    const name = `${serverUser.firstName} ${serverUser.lastName}`.trim();
+    const photo = serverUser.avatarUrl || "";
+    const digest = password ? await passwordDigest(password) : "";
     setAccounts((all) => ({
       ...all,
-      [email]: {
-        ...next,
-        googleConnected: next.googleConnected || candidate.provider === "google",
+      [serverUser.email]: {
+        ...(all[serverUser.email] || initialAccount(name)),
+        firstName: serverUser.firstName,
+        lastName: serverUser.lastName,
+        photo,
+        hasPassword: true,
+        digest: digest || all[serverUser.email]?.digest || "",
+        status: "active",
       },
     }));
-    completeLogin(candidate);
-    return "";
+    setServerSession(true);
+    completeLogin({ name, email: serverUser.email, photo });
+  };
+  useEffect(() => {
+    // Opened from a verification link: show that screen instead of resuming a session.
+    if (verifyEmailToken !== null) {
+      setAuth("VerifyEmail");
+      setSignedIn(false);
+      setSessionChecked(true);
+      return;
+    }
+    let cancelled = false;
+    authService
+      .getCurrentUser()
+      .then(({ user: serverUser }) => {
+        if (!cancelled) return startServerSession(serverUser);
+      })
+      // No valid session: start on the Login screen. The demo stays one click away.
+      .catch(() => {
+        if (cancelled) return;
+        setAuth("Login");
+        setSignedIn(false);
+      })
+      .finally(() => {
+        if (!cancelled) setSessionChecked(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const authenticate = async (candidate: AuthCandidate): Promise<AuthOutcome> => {
+    const email = candidate.email.trim().toLowerCase();
+    try {
+      const password = candidate.password || "";
+      if (candidate.intent === "register") {
+        // No session yet: the user verifies their email, then logs in.
+        const result = await authService.register({
+          firstName: candidate.firstName || "",
+          lastName: candidate.lastName || "",
+          email,
+          password,
+          confirmPassword: candidate.confirmPassword || "",
+          language,
+        });
+        return { verificationSentTo: result.email };
+      }
+      await startServerSession(await authService.login({ email, password }), password);
+      return {};
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      return {
+        error: authService.authErrorMessage(error),
+        ...(typeof code === "string" ? { code } : {}),
+      };
+    }
+  };
+  const signInWithGoogle = async (credential: string) => {
+    try {
+      await startServerSession(await authService.loginWithGoogle(credential, language));
+      return "";
+    } catch (error) {
+      return authService.googleErrorMessage(error);
+    }
   };
   const updateSpace = (fn: (s: Space) => Space) =>
     setSpaces((all) => all.map((s) => (s.id === space.id ? fn(s) : s)));
@@ -372,8 +444,25 @@ export default function WorkspaceHub({
       setAuth(mode || (active ? null : "Login"));
       setSignedIn(!mode && active);
     },
+    signOut: async () => {
+      if (serverSession) {
+        try {
+          await authService.logout();
+        } catch {
+          // The cookie still expires on its own; sign out of this screen anyway.
+        }
+        setServerSession(false);
+        setUser(ALEX);
+        setSpaceId(`personal-${ALEX.email}`);
+        setTeamId("");
+      }
+      setAuth("Login");
+      setSignedIn(false);
+    },
     invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
     authenticate,
+    verifyToken: verifyEmailToken,
+    signInWithGoogle,
     switchSpace,
     updateSpace,
     createSpace: (name, description) => {
@@ -514,54 +603,10 @@ export default function WorkspaceHub({
       );
     }, 700);
   };
+  if (!sessionChecked) return null;
   return (
     <Context.Provider value={ctx}>
       <div key={`${user.email}-${space.id}-${teamId}`}>{children}</div>
-      {pendingLogin && (
-        <div className="modal-backdrop">
-          <section
-            className="modal hub-stack"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="reactivate-title"
-          >
-            <h2 id="reactivate-title">
-              {tr(
-                accounts[pendingLogin.email]?.status === "admin-deactivated"
-                  ? "An administrator paused this account."
-                  : "Welcome back. Ready to return?",
-              )}
-            </h2>
-            <p>
-              {tr(
-                accounts[pendingLogin.email]?.status === "admin-deactivated"
-                  ? "This account was deactivated by an administrator. Only an administrator can restore access. Contact your workspace administrator."
-                  : "Your account is deactivated. Reactivate it to return to your Personal space and your notes.",
-              )}
-            </p>
-            <div className="modal-actions">
-              <button className="button" onClick={() => setPendingLogin(null)}>
-                {tr("Back to login")}
-              </button>
-              {accounts[pendingLogin.email]?.status === "self-deactivated" && (
-                <button
-                  className="button primary"
-                  onClick={() => {
-                    setAccounts((all) => ({
-                      ...all,
-                      [pendingLogin.email]: { ...all[pendingLogin.email], status: "active" },
-                    }));
-                    completeLogin(pendingLogin);
-                    setPendingLogin(null);
-                  }}
-                >
-                  {tr("Reactivate account")}
-                </button>
-              )}
-            </div>
-          </section>
-        </div>
-      )}
       {inviteId && !authMode && (
         <div className="modal-backdrop">
           <section

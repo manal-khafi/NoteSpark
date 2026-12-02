@@ -6,4 +6,7 @@ async function main() {
   app.listen(port, () => console.log(`API on http://localhost:${port}`));
 }
 
-main();
+main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : "The API could not start.");
+  process.exit(1);
+});

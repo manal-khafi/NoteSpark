@@ -877,10 +877,11 @@ function WorkspaceApp() {
             initialMode={authMode}
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
-            existingEmails={hub.spaces.filter((s) => s.personal).map((s) => s.owner)}
+            verifyToken={hub.verifyToken}
             onComplete={(account) => {
               return hub.authenticate(account);
             }}
+            onGoogleCredential={hub.signInWithGoogle}
             onExplore={() => setAuthMode(null)}
           />
         </div>
@@ -1049,7 +1050,7 @@ function WorkspaceApp() {
                   <button
                     onClick={() => {
                       setUserMenu(false);
-                      setAuthMode("Login");
+                      void hub.signOut();
                     }}
                   >
                     <Icon name="logout" size={16} />

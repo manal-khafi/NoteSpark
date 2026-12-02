@@ -7,3 +7,5 @@ build/
 .env
 .env.*
 !.env.example
+# Rendered email previews (npm run emails:preview in backend/)
+email-previews/
