@@ -1,0 +1,134 @@
+import type {
+  MemberResource,
+  NoteResource,
+  TaskAssignee,
+  TaskResource,
+  TeamResource,
+  WorkspaceAccess,
+} from "../types/accessTypes";
+
+// Pure access rules: no database, no request. Each takes the caller's access to a workspace
+// (from loadWorkspaceAccess) and the resource. A resource from another workspace is always
+// refused. See backend/ACCESS_RULES.md for the same rules as a table.
+
+const isAdmin = (access: WorkspaceAccess) => access.role === "admin";
+const isTeamWorkspace = (access: WorkspaceAccess) => access.type === "team";
+const inWorkspace = (access: WorkspaceAccess, resource: { workspaceId: number }) =>
+  resource.workspaceId === access.workspaceId;
+
+export function teamRoleOf(access: WorkspaceAccess, teamId: number | null) {
+  if (teamId === null) return null;
+  return access.teams.find((team) => team.teamId === teamId)?.role ?? null;
+}
+
+const ownsNote = (access: WorkspaceAccess, note: NoteResource) => note.userId === access.userId;
+
+// ---------------------------------------------------------------------------
+// Notes
+
+// Private: the owner only (never admins or team leads).
+// Team: the owner, members of the note's team, and workspace admins.
+export function canReadNote(access: WorkspaceAccess, note: NoteResource): boolean {
+  if (!inWorkspace(access, note)) return false;
+  if (ownsNote(access, note)) return true;
+  if (note.visibility !== "team") return false;
+  return isAdmin(access) || teamRoleOf(access, note.teamId) !== null;
+}
+
+// The owner; workspace admins too, but only for team notes.
+export function canEditNote(access: WorkspaceAccess, note: NoteResource): boolean {
+  if (!inWorkspace(access, note)) return false;
+  return ownsNote(access, note) || (note.visibility === "team" && isAdmin(access));
+}
+
+export function canDeleteNote(access: WorkspaceAccess, note: NoteResource): boolean {
+  return canEditNote(access, note);
+}
+
+// The owner, with a team of the same workspace that the owner belongs to.
+// Never in a personal workspace (it has no teams).
+export function canShareNoteWithTeam(
+  access: WorkspaceAccess,
+  note: NoteResource,
+  team: TeamResource,
+): boolean {
+  if (!isTeamWorkspace(access)) return false;
+  if (!inWorkspace(access, note) || !inWorkspace(access, team)) return false;
+  return ownsNote(access, note) && teamRoleOf(access, team.id) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Workspace administration
+
+export function canManageMembers(access: WorkspaceAccess): boolean {
+  return isAdmin(access);
+}
+
+export function canManageTeams(access: WorkspaceAccess): boolean {
+  return isAdmin(access) && isTeamWorkspace(access);
+}
+
+export function canInvite(access: WorkspaceAccess): boolean {
+  return isAdmin(access) && isTeamWorkspace(access);
+}
+
+export function canManageWorkspaceSettings(access: WorkspaceAccess): boolean {
+  return isAdmin(access);
+}
+
+export function canViewAuditLog(access: WorkspaceAccess): boolean {
+  return isAdmin(access);
+}
+
+// Admins only, and never on the workspace owner (who always stays an admin).
+export function canChangeMemberRole(access: WorkspaceAccess, member: MemberResource): boolean {
+  return inWorkspace(access, member) && isAdmin(access) && !member.isOwner;
+}
+
+// Admins only, and the owner can never be removed.
+export function canRemoveMember(access: WorkspaceAccess, member: MemberResource): boolean {
+  return inWorkspace(access, member) && isAdmin(access) && !member.isOwner;
+}
+
+// ---------------------------------------------------------------------------
+// Tasks (they belong to a note)
+
+// Anyone who can read the note (so its owner, always), in their own workspace. The task is
+// unassigned or assigned to the caller; assigning it to someone else is canAssignTask.
+export function canCreateTask(access: WorkspaceAccess, note: NoteResource): boolean {
+  return canReadNote(access, note);
+}
+
+// The caller's side of assigning a task to someone else: a workspace admin or the lead of the
+// note's team, on a note the caller can read (so nobody acts on someone else's private note).
+// A private note's task can only go to its owner, so it is never assigned to someone else.
+export function canAssignTaskToOthers(access: WorkspaceAccess, note: NoteResource): boolean {
+  if (!canCreateTask(access, note) || note.visibility === "private") return false;
+  return isAdmin(access) || teamRoleOf(access, note.teamId) === "lead";
+}
+
+// The assignee's side: a member of the note's workspace who can read the note (its author,
+// a member of the note's team, or a workspace admin; for a private note, only its owner).
+export function canBeTaskAssignee(note: NoteResource, assignee: TaskAssignee): boolean {
+  if (!assignee.access || assignee.access.userId !== assignee.userId) return false;
+  return canReadNote(assignee.access, note);
+}
+
+// Assigning to yourself: allowed whenever canCreateTask is.
+// Assigning to someone else: both canAssignTaskToOthers and canBeTaskAssignee.
+export function canAssignTask(
+  access: WorkspaceAccess,
+  note: NoteResource,
+  assignee: TaskAssignee,
+): boolean {
+  if (!canCreateTask(access, note)) return false;
+  if (assignee.userId === access.userId) return true;
+  return canAssignTaskToOthers(access, note) && canBeTaskAssignee(note, assignee);
+}
+
+// The assignee, the note owner, or a workspace admin who can read the note.
+export function canCompleteTask(access: WorkspaceAccess, task: TaskResource): boolean {
+  if (!inWorkspace(access, task.note)) return false;
+  if (task.assignedToId === access.userId || ownsNote(access, task.note)) return true;
+  return isAdmin(access) && canReadNote(access, task.note);
+}

@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+import {
+  canAssignTask,
+  canChangeMemberRole,
+  canCompleteTask,
+  canCreateTask,
+  canDeleteNote,
+  canEditNote,
+  canInvite,
+  canManageMembers,
+  canManageTeams,
+  canManageWorkspaceSettings,
+  canReadNote,
+  canRemoveMember,
+  canShareNoteWithTeam,
+  canViewAuditLog,
+} from "../src/policies/accessPolicies";
+import type { NoteResource, TaskAssignee, TaskResource, WorkspaceAccess } from "../src/types/accessTypes";
+
+// Pure rules: no database. Workspace 1 has teams 10 and 20; workspace 2 is another workspace.
+const WS = 1;
+const OTHER_WS = 2;
+const TEAM_A = 10;
+const TEAM_B = 20;
+
+function access(overrides: Partial<WorkspaceAccess> = {}): WorkspaceAccess {
+  return { userId: 100, workspaceId: WS, type: "team", role: "member", isOwner: false, teams: [], ...overrides };
+}
+const owner = access({ userId: 1, role: "admin", isOwner: true });
+const admin = access({ userId: 2, role: "admin" });
+const leadA = access({ userId: 3, teams: [{ teamId: TEAM_A, role: "lead" }] });
+const memberA = access({ userId: 4, teams: [{ teamId: TEAM_A, role: "member" }] });
+const memberB = access({ userId: 5, teams: [{ teamId: TEAM_B, role: "member" }] });
+const plainMember = access({ userId: 6 });
+
+function note(overrides: Partial<NoteResource> = {}): NoteResource {
+  return { id: 1, userId: memberA.userId, workspaceId: WS, teamId: TEAM_A, visibility: "team", ...overrides };
+}
+const privateNote = note({ visibility: "private" });
+const teamNote = note();
+
+describe("canReadNote", () => {
+  it("lets only the owner read a private note: not other members, team leads or admins", () => {
+    expect(canReadNote(memberA, privateNote)).toBe(true);
+    for (const caller of [owner, admin, leadA, memberB, plainMember]) {
+      expect(canReadNote(caller, privateNote)).toBe(false);
+    }
+  });
+
+  it("lets the owner, the note's team and admins read a team note", () => {
+    for (const caller of [memberA, leadA, admin, owner]) expect(canReadNote(caller, teamNote)).toBe(true);
+    for (const caller of [memberB, plainMember]) expect(canReadNote(caller, teamNote)).toBe(false);
+  });
+
+  it("refuses a note from another workspace, even to its owner or an admin", () => {
+    const elsewhere = note({ workspaceId: OTHER_WS });
+    expect(canReadNote(memberA, elsewhere)).toBe(false);
+    expect(canReadNote(admin, elsewhere)).toBe(false);
+  });
+
+  it("keeps a team note whose team was deleted readable by the owner and admins only", () => {
+    const orphan = note({ teamId: null });
+    expect(canReadNote(memberA, orphan)).toBe(true);
+    expect(canReadNote(admin, orphan)).toBe(true);
+    expect(canReadNote(leadA, orphan)).toBe(false);
+  });
+});
+
+describe("canEditNote and canDeleteNote", () => {
+  it("allow the owner, and admins only on team notes", () => {
+    for (const policy of [canEditNote, canDeleteNote]) {
+      expect(policy(memberA, privateNote)).toBe(true);
+      expect(policy(memberA, teamNote)).toBe(true);
+      expect(policy(admin, teamNote)).toBe(true);
+      expect(policy(admin, privateNote)).toBe(false);
+      expect(policy(leadA, teamNote)).toBe(false);
+      expect(policy(memberB, teamNote)).toBe(false);
+      expect(policy(memberA, note({ workspaceId: OTHER_WS }))).toBe(false);
+    }
+  });
+});
+
+describe("canShareNoteWithTeam", () => {
+  const ownPrivate = note({ visibility: "private", teamId: null });
+  it("lets the owner share with a team of the same workspace they belong to", () => {
+    expect(canShareNoteWithTeam(memberA, ownPrivate, { id: TEAM_A, workspaceId: WS })).toBe(true);
+  });
+  it("refuses a team the owner is not in, a team of another workspace, and other callers", () => {
+    expect(canShareNoteWithTeam(memberA, ownPrivate, { id: TEAM_B, workspaceId: WS })).toBe(false);
+    expect(canShareNoteWithTeam(memberA, ownPrivate, { id: TEAM_A, workspaceId: OTHER_WS })).toBe(false);
+    expect(canShareNoteWithTeam(admin, ownPrivate, { id: TEAM_A, workspaceId: WS })).toBe(false);
+    expect(canShareNoteWithTeam(leadA, ownPrivate, { id: TEAM_A, workspaceId: WS })).toBe(false);
+  });
+  it("is never possible in a personal workspace", () => {
+    const personal = { ...memberA, type: "personal" as const, role: "admin" as const, isOwner: true };
+    expect(canShareNoteWithTeam(personal, ownPrivate, { id: TEAM_A, workspaceId: WS })).toBe(false);
+  });
+});
+
+describe("workspace administration", () => {
+  it("is admin only", () => {
+    for (const policy of [canManageMembers, canManageTeams, canInvite, canManageWorkspaceSettings, canViewAuditLog]) {
+      expect(policy(owner)).toBe(true);
+      expect(policy(admin)).toBe(true);
+      expect(policy(leadA)).toBe(false);
+      expect(policy(plainMember)).toBe(false);
+    }
+  });
+
+  it("gives no team or invitation permissions in a personal workspace", () => {
+    const personalOwner = access({ type: "personal", role: "admin", isOwner: true });
+    expect(canManageTeams(personalOwner)).toBe(false);
+    expect(canInvite(personalOwner)).toBe(false);
+    expect(canManageWorkspaceSettings(personalOwner)).toBe(true);
+  });
+
+  it("never lets the owner be demoted or removed", () => {
+    const ownerMember = { userId: owner.userId, workspaceId: WS, role: "admin" as const, isOwner: true };
+    const someone = { userId: plainMember.userId, workspaceId: WS, role: "member" as const, isOwner: false };
+    for (const caller of [owner, admin]) {
+      expect(canChangeMemberRole(caller, ownerMember)).toBe(false);
+      expect(canRemoveMember(caller, ownerMember)).toBe(false);
+      expect(canChangeMemberRole(caller, someone)).toBe(true);
+      expect(canRemoveMember(caller, someone)).toBe(true);
+    }
+    expect(canRemoveMember(leadA, someone)).toBe(false);
+    expect(canRemoveMember(admin, { ...someone, workspaceId: OTHER_WS })).toBe(false);
+  });
+});
+
+describe("tasks", () => {
+  // An assignee is described by their own access to the workspace (null: not a member).
+  const assignee = (who: WorkspaceAccess): TaskAssignee => ({ userId: who.userId, access: who });
+  const nonMember = (userId: number): TaskAssignee => ({ userId, access: null });
+  const self = assignee;
+
+  it("canCreateTask: anyone who can read the note, in their own workspace", () => {
+    expect(canCreateTask(memberA, teamNote)).toBe(true); // the owner
+    expect(canCreateTask(memberA, privateNote)).toBe(true);
+    expect(canCreateTask(leadA, teamNote)).toBe(true);
+    expect(canCreateTask(admin, teamNote)).toBe(true);
+    expect(canCreateTask(memberB, teamNote)).toBe(false);
+    expect(canCreateTask(admin, privateNote)).toBe(false);
+    expect(canCreateTask(memberA, note({ workspaceId: OTHER_WS }))).toBe(false);
+  });
+
+  it("self-assignment is allowed whenever creating the task is", () => {
+    expect(canAssignTask(memberA, teamNote, self(memberA))).toBe(true);
+    expect(canAssignTask(memberA, privateNote, self(memberA))).toBe(true);
+    expect(canAssignTask(memberB, teamNote, self(memberB))).toBe(false);
+    expect(canAssignTask(admin, privateNote, self(admin))).toBe(false);
+  });
+
+  it("assigning to someone else: admins and the lead of the note's team only", () => {
+    expect(canAssignTask(admin, teamNote, assignee(leadA))).toBe(true);
+    expect(canAssignTask(leadA, teamNote, assignee(memberA))).toBe(true);
+    expect(canAssignTask(memberA, teamNote, assignee(leadA))).toBe(false); // owner, not lead or admin
+    const leadB = access({ userId: 7, teams: [{ teamId: TEAM_B, role: "lead" }] });
+    expect(canAssignTask(leadB, teamNote, assignee(memberA))).toBe(false); // lead of another team
+  });
+
+  it("the assignee must be able to read the note: its author, its team, or an admin", () => {
+    expect(canAssignTask(leadA, teamNote, assignee(memberA))).toBe(true); // author and team member
+    const teammate = access({ userId: 8, teams: [{ teamId: TEAM_A, role: "member" }] });
+    expect(canAssignTask(leadA, teamNote, assignee(teammate))).toBe(true);
+    expect(canAssignTask(leadA, teamNote, assignee(admin))).toBe(true);
+    expect(canAssignTask(leadA, teamNote, assignee(owner))).toBe(true);
+    expect(canAssignTask(leadA, teamNote, assignee(plainMember))).toBe(false); // in no team
+    expect(canAssignTask(admin, teamNote, assignee(memberB))).toBe(false); // in another team
+  });
+
+  it("the assignee must be a member of the workspace", () => {
+    expect(canAssignTask(admin, teamNote, nonMember(999))).toBe(false);
+    const elsewhere = access({ userId: 999, workspaceId: OTHER_WS, teams: [{ teamId: TEAM_A, role: "member" }] });
+    expect(canAssignTask(admin, teamNote, assignee(elsewhere))).toBe(false);
+    // The access must really be the assignee's.
+    expect(canAssignTask(admin, teamNote, { userId: 999, access: memberA })).toBe(false);
+  });
+
+  it("on a private note, nobody but its owner can be assigned, and admins cannot act on it", () => {
+    expect(canAssignTask(memberA, privateNote, assignee(plainMember))).toBe(false);
+    expect(canAssignTask(admin, privateNote, assignee(memberA))).toBe(false);
+    expect(canAssignTask(leadA, privateNote, assignee(memberA))).toBe(false);
+    const ownerAdmin = { ...memberA, role: "admin" as const };
+    expect(canAssignTask(ownerAdmin, privateNote, assignee(admin))).toBe(false);
+  });
+
+  it("canCompleteTask: the assignee, the note owner, or an admin who can read the note", () => {
+    const task = (n: NoteResource, assignedToId: number | null): TaskResource => ({
+      id: 1,
+      assignedToId,
+      status: "open",
+      note: n,
+    });
+    expect(canCompleteTask(memberB, task(teamNote, memberB.userId))).toBe(true);
+    expect(canCompleteTask(memberA, task(teamNote, memberB.userId))).toBe(true);
+    expect(canCompleteTask(admin, task(teamNote, memberB.userId))).toBe(true);
+    expect(canCompleteTask(leadA, task(teamNote, memberB.userId))).toBe(false);
+    expect(canCompleteTask(admin, task(privateNote, null))).toBe(false);
+    expect(canCompleteTask(memberB, task(note({ workspaceId: OTHER_WS }), memberB.userId))).toBe(false);
+  });
+});
