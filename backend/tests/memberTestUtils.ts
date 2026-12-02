@@ -14,7 +14,10 @@ export function createFixtures(prefix: string) {
   const userIds: number[] = [];
   const tag = randomUUID().slice(0, 8);
 
-  async function makeUser(label: string, options: { password?: boolean; firstName?: string } = {}) {
+  async function makeUser(
+    label: string,
+    options: { password?: boolean; firstName?: string; verified?: boolean; language?: "en" | "fr" | "ar" } = {},
+  ) {
     const passwordHash = options.password === false ? null : await bcrypt.hash(PASSWORD, 4);
     const user = await prisma.user.create({
       data: {
@@ -22,7 +25,8 @@ export function createFixtures(prefix: string) {
         lastName: "Tester",
         email: `${prefix}-${label}-${randomUUID()}@notespark.test`,
         passwordHash,
-        emailVerifiedAt: new Date(),
+        emailVerifiedAt: options.verified === false ? null : new Date(),
+        ...(options.language ? { preferredLanguage: options.language } : {}),
         memberships: {
           create: { role: "admin", isOwner: true, workspace: { create: { name: "Personal", type: "personal" } } },
         },
@@ -55,7 +59,10 @@ export function createFixtures(prefix: string) {
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   }
 
-  return { tag, makeUser, makeWorkspace, addMember, cleanup };
+  // A unique address with no account.
+  const newEmail = (label: string) => `${prefix}-${label}-${randomUUID()}@notespark.test`;
+
+  return { tag, makeUser, makeWorkspace, addMember, cleanup, newEmail };
 }
 
 export type TestUser = { id: number; email: string; personalId: number; cookie: string };

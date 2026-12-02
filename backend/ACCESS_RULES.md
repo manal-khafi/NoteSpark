@@ -3,8 +3,9 @@
 Who can do what in a workspace. The rules live in `src/policies/accessPolicies.ts` (pure
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
 `src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
-`tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts` and `tests/teamRoutes.test.ts`.
-Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts` and `src/routes/teamRoutes.ts`.
+`tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
+`tests/invitationRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts` and `src/routes/invitationRoutes.ts`.
 
 ## Roles
 
@@ -68,6 +69,45 @@ The owner can never be demoted or removed.
 - Every change locks the workspace row and reloads the caller's role inside the transaction, so
   two changes to the same workspace (for example a transfer and a role change) happen one at a
   time and use the caller's current role.
+
+## Invitations
+
+Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are under
+`/api/invitations`.
+
+| Action | Policy | Member / team lead | Admin / owner | Personal workspace |
+| --- | --- | --- | --- | --- |
+| Invite by email (`POST /invitations`) | `canInvite`, `canInviteWithRole` | ❌ 403 | ✅ as admin or member, with an optional team and team role | ❌ 403 |
+| List invitations (`GET /invitations`) | `canInvite` | ❌ 403 | ✅ | ❌ 403 |
+| Resend (`POST /invitations/:invitationId/resend`) | `canInvite` | ❌ 403 | ✅ pending or expired only | ❌ 403 |
+| Cancel (`DELETE /invitations/:invitationId`) | `canInvite` | ❌ 403 | ✅ pending or expired only | ❌ 403 |
+| Preview (`GET /api/invitations/preview?token=`) | — | anyone with a valid token, no login | | |
+| Accept (`POST /api/invitations/accept`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
+| Decline (`POST /api/invitations/decline`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
+
+- **Creating:** 1 to 10 addresses per request, trimmed, lowercased and deduplicated. A Team
+  Lead needs a team; the team must belong to this workspace (404 `Team not found.`). Each
+  address gets its own result: `sent`, `alreadyMember`, `alreadyInvited` (a pending invitation
+  that has not expired) or `failed` (the email could not be sent; the invitation exists and can
+  be resent). An expired invitation to the same address is replaced. Rate-limited to 30
+  addresses per hour per user.
+- **Token:** 32 random bytes in base64url; only its SHA-256 hash is stored. Valid for 7 days.
+  The link `FRONTEND_URL/invitation?token=…` is returned **only to the admin** who created or
+  resent the invitation (for "Copy invitation link"); the list never returns tokens, hashes or
+  links.
+- **Resend** gives a new token and expiry, so the old link stops working at once (3 per hour per
+  invitation). **Cancel** sets the status to cancelled, and the link stops working.
+- **Email language:** the invitee's saved language if they have an account, otherwise the
+  language of the inviter's screen, otherwise English.
+- **Accepting** requires a session, so the email is verified. The account's email must be the
+  invited one (403 `WRONG_ACCOUNT`, which does not reveal the invited address). One
+  transaction creates the workspace membership with the invited role and, if the team still
+  exists, the team membership, and marks the invitation accepted. Someone who is already a
+  member only gets the invitation marked accepted. If the team was deleted, they join the
+  workspace only (`teamRemoved: true`). If the workspace was deleted, its invitations are gone
+  and the link is invalid. Joining has no limit (the 10-workspace limit is about owning).
+- **Declining** has the same checks and sets the status to declined.
+- An invitation id of another workspace is 404 `Invitation not found.`
 
 ### Creating, editing and deleting workspaces
 
@@ -161,6 +201,12 @@ but cannot assign them to others.
 | A team name already used in the workspace | 409 `TEAM_NAME_TAKEN` |
 | Adding someone already in the team | 409 `ALREADY_IN_TEAM` |
 | A team lead adding someone as lead | 403 `Only workspace admins can add a Team Lead.` |
+| Invitations in a Personal space | 403 `Your Personal space can’t have invitations.` |
+| Resending or cancelling an invitation that is no longer pending | 409 `INVITATION_NOT_PENDING` |
+| Invitation token unknown, malformed, replaced by a resend, or its workspace deleted | 400 `TOKEN_INVALID` |
+| Invitation expired / cancelled | 410 `TOKEN_EXPIRED` / `INVITATION_CANCELLED` |
+| Invitation already accepted / declined | 409 `INVITATION_ACCEPTED` / `INVITATION_DECLINED` |
+| Accepting or declining with another account | 403 `WRONG_ACCOUNT` |
 | Unknown note, a note of another workspace, or a note the caller cannot read | 404 `Note not found.` |
 | A member without the needed role, or a readable note the caller cannot change | 403 `You don’t have permission to do this.` |
 | Editing or deleting a personal workspace | 403 with its own message (see Workspace above) |
@@ -178,6 +224,7 @@ whoever they pick, so nobody can use it to find out who is in the workspace.
 - A `workspaceId` from the client is only used to look up the caller's own membership.
 - Every lookup of a team or note is limited to the workspace in the route.
 - Access checks log nothing: no tokens, emails, names, note contents, or workspace names and descriptions.
+  Invitations log no links, tokens or addresses either (a failed email logs one generic line).
 
 ## Using it in a new route
 

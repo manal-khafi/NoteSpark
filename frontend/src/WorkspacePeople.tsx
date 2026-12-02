@@ -49,12 +49,12 @@ function TeamRoleBadge({ role }: { role: TeamRole }) {
   );
 }
 
-function Spinner() {
+export function Spinner() {
   return <span className="auth-spinner" aria-hidden="true" />;
 }
 
 // A modal in a portal: Escape closes it (unless busy), focus goes back to the opener.
-function Dialog({
+export function Dialog({
   title,
   alert = false,
   busy,
@@ -107,7 +107,7 @@ function Dialog({
   );
 }
 
-function ErrorText({ error }: { error: string }) {
+export function ErrorText({ error }: { error: string }) {
   return error ? (
     <p className="hub-error" role="alert">
       {tr(error)}
@@ -116,7 +116,7 @@ function ErrorText({ error }: { error: string }) {
 }
 
 // Loads a list for the current workspace, with loading and error states.
-function useList<T>(load: () => Promise<T[]>, deps: unknown[]) {
+export function useList<T>(load: () => Promise<T[]>, deps: unknown[]) {
   const [items, setItems] = useState<T[] | null>(null);
   const [error, setError] = useState("");
   const hub = useWorkspace();
@@ -138,7 +138,7 @@ function useList<T>(load: () => Promise<T[]>, deps: unknown[]) {
   return { items, error, reload };
 }
 
-function LoadState({ error, onRetry }: { error: string; onRetry: () => void }) {
+export function LoadState({ error, onRetry }: { error: string; onRetry: () => void }) {
   return error ? (
     <div className="hub-load-error" role="alert">
       <p className="hub-error">{tr(error)}</p>

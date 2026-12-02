@@ -10,6 +10,7 @@ import {
   canDeleteWorkspace,
   canEditNote,
   canInvite,
+  canInviteWithRole,
   canLeaveWorkspace,
   canManageMembers,
   canManageTeamMembers,
@@ -18,6 +19,7 @@ import {
   canReadNote,
   canRemoveMember,
   canRemoveTeamMember,
+  canRespondToInvitation,
   canShareNoteWithTeam,
   canTransferOwnership,
   canUpdateWorkspace,
@@ -231,6 +233,30 @@ describe("team members", () => {
     expect(canRemoveTeamMember(memberA, memberOfA(99))).toBe(false);
     expect(canRemoveTeamMember(memberB, memberOfA(memberA.userId))).toBe(false);
     expect(canRemoveTeamMember(admin, { ...memberOfA(memberA.userId), workspaceId: OTHER_WS })).toBe(false);
+  });
+});
+
+describe("invitations", () => {
+  const personalOwner = access({ type: "personal", role: "admin", isOwner: true });
+
+  it("canInvite / canInviteWithRole: admins of a team workspace, any role", () => {
+    for (const caller of [owner, admin]) {
+      expect(canInvite(caller)).toBe(true);
+      expect(canInviteWithRole(caller, "admin")).toBe(true);
+      expect(canInviteWithRole(caller, "member")).toBe(true);
+    }
+    for (const caller of [leadA, plainMember, personalOwner]) {
+      expect(canInvite(caller)).toBe(false);
+      expect(canInviteWithRole(caller, "member")).toBe(false);
+      expect(canInviteWithRole(caller, "admin")).toBe(false);
+    }
+  });
+
+  it("canRespondToInvitation: only the invited address, whatever its case", () => {
+    expect(canRespondToInvitation("sam@example.com", "sam@example.com")).toBe(true);
+    expect(canRespondToInvitation("Sam@Example.com", " sam@example.com")).toBe(true);
+    expect(canRespondToInvitation("sam@example.com", "sam@example.org")).toBe(false);
+    expect(canRespondToInvitation("sam+x@example.com", "sam@example.com")).toBe(false);
   });
 });
 

@@ -5,6 +5,8 @@ import Settings from "./Settings";
 import { LanguageSelector, getLocale, localDate, localNumber, t as tr, useI18n } from "./i18n";
 import { canViewNote } from "./workspaceAccess";
 import WorkspacePeople from "./WorkspacePeople";
+import WorkspaceInvitations from "./WorkspaceInvitations";
+import { ServerInvitation } from "./InvitationPage";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -538,6 +540,7 @@ export default function App() {
   return (
     <WorkspaceHub seedNotes={initialNotes} seedTasks={initialTasks} seedNotices={initialNotices}>
       <WorkspaceApp />
+      <ServerInvitation />
     </WorkspaceHub>
   );
 }
@@ -886,6 +889,7 @@ function WorkspaceApp() {
         </div>
         <div className="auth-content">
           <AuthFlow
+            key={`${authMode}-${hub.invitedEmail}`}
             initialMode={authMode}
             brand={<Brand />}
             invitedEmail={hub.invitedEmail}
@@ -1776,6 +1780,11 @@ function WorkspaceApp() {
                   people={
                     hub.serverSession && hub.space.serverId !== undefined ? (
                       <WorkspacePeople key={hub.space.serverId} onNotify={notify} />
+                    ) : undefined
+                  }
+                  invitationsPanel={
+                    hub.serverSession && hub.space.serverId !== undefined ? (
+                      <WorkspaceInvitations key={hub.space.serverId} onNotify={notify} />
                     ) : undefined
                   }
                 />

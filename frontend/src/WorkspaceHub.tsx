@@ -13,6 +13,7 @@ import * as workspaceService from "./services/workspaceService";
 import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
 import { resetPasswordToken } from "./resetPasswordLink";
+import { forgetInvitationToken, initialInvitationToken } from "./invitationLink";
 
 export type DemoUser = {
   name: string;
@@ -133,6 +134,17 @@ type Hub = {
   refreshWorkspace: () => Promise<void>;
   // The user left or lost the current workspace: back to Personal with a notice.
   dropWorkspace: (notice: string) => void;
+  // An invitation opened from an email link (token kept for this tab until it is used).
+  serverInvite: { token: string | null; open: boolean };
+  // Whether someone is logged in through the API (not the demo).
+  loggedIn: boolean;
+  // Hides the invitation and shows a login or register screen; it comes back after login.
+  inviteToAuth: (mode: "Login" | "Register", email: string) => void;
+  // Hides the invitation and forgets its token.
+  closeInvite: () => void;
+  // After accepting: reloads the workspaces and switches to the new one with a message.
+  joinWorkspace: (workspace: Workspace, message: string) => Promise<void>;
+  signInWithGoogleCredential: (credential: string) => Promise<string>;
   // A message to show once after a switch remounts the app (for example "Workspace deleted").
   notice: string;
   clearNotice: () => void;
@@ -207,6 +219,17 @@ export default function WorkspaceHub({
   const [serverUserId, setServerUserId] = useState<number | null>(null);
   const [access, setAccess] = useState<WorkspaceAccess | null>(null);
   const [notice, setNotice] = useState("");
+  // Hidden while a verification or reset link is handled; shown again after login.
+  const [inviteToken, setInviteToken] = useState<string | null>(initialInvitationToken);
+  const [inviteOpen, setInviteOpen] = useState(
+    initialInvitationToken !== null && verifyEmailToken === null && resetPasswordToken === null,
+  );
+  const [inviteEmail, setInviteEmail] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(""), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
   const initialAccount = (name: string, google = false): Account => ({
     firstName: name.split(" ")[0],
     lastName: name.split(" ").slice(1).join(" "),
@@ -557,6 +580,8 @@ export default function WorkspaceHub({
     const initial =
       workspaces.find((w) => w.id === remembered) ?? workspaces.find((w) => w.type === "personal");
     completeLogin({ name, email: serverUser.email, photo }, initial && serverSpaceId(initial.id));
+    // Back to the invitation this tab was opened from, if any.
+    if (inviteToken !== null) setInviteOpen(true);
   };
   useEffect(() => {
     // Opened from a verification link: show that screen instead of resuming a session.
@@ -662,7 +687,39 @@ export default function WorkspaceHub({
       setAuth("Login");
       setSignedIn(false);
     },
-    invitedEmail: invitations.find((i) => i.id === pendingId)?.email || "",
+    invitedEmail: inviteEmail || invitations.find((i) => i.id === pendingId)?.email || "",
+    serverInvite: { token: inviteToken, open: inviteOpen && inviteToken !== null },
+    loggedIn: serverSession && signedIn,
+    inviteToAuth: (mode, email) => {
+      setInviteEmail(email);
+      setInviteOpen(false);
+      setAuth(mode);
+      setSignedIn(false);
+    },
+    closeInvite: () => {
+      forgetInvitationToken();
+      setInviteToken(null);
+      setInviteOpen(false);
+      setInviteEmail("");
+    },
+    joinWorkspace: async (workspace, message) => {
+      forgetInvitationToken();
+      setInviteToken(null);
+      setInviteOpen(false);
+      setInviteEmail("");
+      try {
+        applyServerWorkspaces(await workspaceService.listWorkspaces(), user);
+      } catch {
+        setSpaces((all) =>
+          all.some((s) => s.serverId === workspace.id) ? all : [...all, toSpace(workspace, user)],
+        );
+      }
+      setSpaceId(serverSpaceId(workspace.id));
+      setTeamId("");
+      if (serverUserId !== null) workspaceService.rememberWorkspace(serverUserId, workspace.id);
+      setNotice(message);
+    },
+    signInWithGoogleCredential: signInWithGoogle,
     authenticate,
     verifyToken: verifyEmailToken,
     resetToken: resetPasswordToken,
@@ -678,7 +735,10 @@ export default function WorkspaceHub({
     refreshWorkspace,
     dropWorkspace,
     notice,
-    clearNotice: () => setNotice(""),
+    // The message stays for as long as a toast is shown (see the effect above), so a second
+    // remount right after a switch (for example when the user's team is selected once the
+    // access has loaded) shows it again instead of losing it.
+    clearNotice: () => {},
     // Creates a team workspace and switches to it.
     createWorkspace: async (name, description) => {
       if (!serverSession) {
@@ -1380,7 +1440,7 @@ function CreateWorkspaceDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function TeamScope() {
-  const { space, user, teamId, setTeamId, role, openInvite } = useWorkspace();
+  const { space, user, teamId, setTeamId, role, openInvite, serverSession } = useWorkspace();
   return (
     <div className="hub-team-scope">
       {space.personal ? (
@@ -1416,7 +1476,7 @@ export function TeamScope() {
           </span>
         </>
       )}
-      {!space.personal && (
+      {!space.personal && !serverSession && (
         <button className="text-button" onClick={() => openInvite()}>
           {tr("Demo: open invitation")}
         </button>
@@ -1692,11 +1752,14 @@ export function WorkspaceAdmin({
   onNotify,
   onTags,
   people,
+  invitationsPanel,
 }: {
   onNotify: (text: string) => void;
   onTags: () => void;
   // The real members and teams screen (server sessions); the demo keeps its own sections.
   people?: ReactNode;
+  // The real invitations section (server sessions, admins).
+  invitationsPanel?: ReactNode;
 }) {
   const hub = useWorkspace();
   const { space, user, updateSpace, invitations, setInvitations } = hub;
@@ -1848,8 +1911,9 @@ export function WorkspaceAdmin({
       </section>
       </>
       )}
-      {/* Invitations stay a demo until M4b; admins only. */}
-      {(!real || hub.permissions.invite) && (
+      {real && hub.permissions.invite && invitationsPanel}
+      {/* The demo keeps its simulated invitations. */}
+      {!real && (
       <>
       <section className="panel hub-invite-form">
         <h2>{tr("Invite people")}</h2>

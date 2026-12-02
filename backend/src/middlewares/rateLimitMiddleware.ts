@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Request } from "express";
+import type { Request, RequestHandler } from "express";
 import { rateLimit } from "express-rate-limit";
 import { envConfig } from "../config/envConfig";
 
@@ -77,3 +77,58 @@ export const transferOwnershipLimiter = rateLimit({
 
 export const forgotPasswordIpLimiter = resendLimiter();
 export const forgotPasswordEmailLimiter = resendLimiter(byEmailHash);
+
+// ---------------------------------------------------------------------------
+// Invitations
+
+const HOUR_MS = 60 * 60 * 1000;
+const TOO_MANY_INVITATIONS = "You’ve sent a lot of invitations. Please wait a while and try again.";
+
+// Invitation emails: 30 addresses per hour per user (each request is also capped at 10 by
+// validation). Counts addresses rather than requests, so it runs after validation. Kept in
+// memory per user id: no address is stored.
+export const INVITE_EMAILS_PER_HOUR = 30;
+const inviteLog = new Map<number, number[]>();
+export const invitationEmailLimiter: RequestHandler = (req, res, next) => {
+  if (envConfig.isTest) return next();
+  const userId = req.user?.id ?? 0;
+  const now = Date.now();
+  const recent = (inviteLog.get(userId) ?? []).filter((t) => now - t < HOUR_MS);
+  const count = Array.isArray(req.body?.emails) ? req.body.emails.length : 1;
+  if (recent.length + count > INVITE_EMAILS_PER_HOUR) {
+    inviteLog.set(userId, recent);
+    res.status(429).json({ message: TOO_MANY_INVITATIONS });
+    return;
+  }
+  inviteLog.set(userId, [...recent, ...Array<number>(count).fill(now)]);
+  next();
+};
+
+// Resending one invitation: 3 per hour per invitation.
+export const resendInvitationLimiter = rateLimit({
+  windowMs: HOUR_MS,
+  limit: 3,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => envConfig.isTest,
+  keyGenerator: (req) => `invitation:${String(req.params.workspaceId)}:${String(req.params.invitationId)}`,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "This invitation was resent several times. Please wait an hour and try again." });
+  },
+});
+
+// The invitee's routes (preview, accept, decline): 30 per 15 minutes per IP.
+function invitationTokenLimiter() {
+  return rateLimit({
+    windowMs: WINDOW_MS,
+    limit: 30,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: () => envConfig.isTest,
+    handler: (_req, res) => {
+      res.status(429).json({ message: "Too many attempts. Please wait a few minutes and try again." });
+    },
+  });
+}
+export const invitationPreviewLimiter = invitationTokenLimiter();
+export const invitationResponseLimiter = invitationTokenLimiter();

@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from "@prisma/client";
 import type {
   MemberResource,
   NoteResource,
@@ -71,8 +72,20 @@ export function canManageTeams(access: WorkspaceAccess): boolean {
   return isAdmin(access) && isTeamWorkspace(access);
 }
 
+// Inviting people, and listing, resending and cancelling invitations: admins of a team workspace.
 export function canInvite(access: WorkspaceAccess): boolean {
   return isAdmin(access) && isTeamWorkspace(access);
+}
+
+// Inviting someone as admin needs the caller to be an admin (every inviter is one today; kept
+// separate so the rule stays explicit if members are ever allowed to invite).
+export function canInviteWithRole(access: WorkspaceAccess, role: WorkspaceRole): boolean {
+  return canInvite(access) && (role === "member" || isAdmin(access));
+}
+
+// Accepting or declining: only the account whose email the invitation was sent to.
+export function canRespondToInvitation(userEmail: string, invitedEmail: string): boolean {
+  return userEmail.trim().toLowerCase() === invitedEmail.trim().toLowerCase();
 }
 
 export function canManageWorkspaceSettings(access: WorkspaceAccess): boolean {
