@@ -65,8 +65,29 @@ export const verifyEmailSchema = z.object({
 
 export const resendVerificationSchema = z.object({ email });
 
+// Same response for every address, so only the format is checked here.
+export const forgotPasswordSchema = z.object({ email, language });
+
+export const resetPasswordSchema = z
+  .object({
+    // Only the type and size are checked here; the format is checked with the token itself,
+    // so a malformed link gets the same TOKEN_INVALID code as an unknown one.
+    token: z
+      .string({ error: "This reset link is invalid." })
+      .trim()
+      .max(256, "This reset link is invalid."),
+    password,
+    confirmPassword: z.string({ error: "Passwords do not match" }),
+  })
+  .refine((data) => data.password === data.confirmPassword, {
+    message: "Passwords do not match",
+    path: ["confirmPassword"],
+  });
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type GoogleInput = z.infer<typeof googleSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;

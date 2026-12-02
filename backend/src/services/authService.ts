@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { Prisma } from "@prisma/client";
@@ -12,7 +12,7 @@ import { sendVerificationEmail } from "./emailVerificationService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
 import type { GoogleInput, LoginInput, RegisterInput } from "../validators/authValidator";
 
-const SALT_ROUNDS = 12;
+export const SALT_ROUNDS = 12;
 const INVALID_LOGIN = "Incorrect email or password. Please try again.";
 const DEACTIVATED = "This account is deactivated.";
 const GOOGLE_FAILED = "Google sign-in failed. Please try again.";
@@ -31,31 +31,66 @@ const authUserSelect = {
   emailVerifiedAt: true,
 } satisfies Prisma.UserSelect;
 
-export function createSessionToken(userId: number): string {
-  const payload: SessionPayload = { sub: String(userId) };
+// A short fingerprint of the current password hash, kept in the session token. Changing the
+// password changes it, so every session issued before the change stops working (no schema
+// change needed). It is an HMAC with the JWT secret, so the token reveals nothing about the hash.
+// Accounts without a password (Google only) have a fingerprint too, so setting a first password
+// also ends their earlier sessions.
+export function passwordVersion(passwordHash: string | null): string {
+  return createHmac("sha256", envConfig.jwtSecret)
+    .update(`password-version:${passwordHash ?? ""}`)
+    .digest("base64url")
+    .slice(0, 22);
+}
+
+export function createSessionToken(userId: number, passwordHash: string | null): string {
+  const payload: SessionPayload = { sub: String(userId), pwv: passwordVersion(passwordHash) };
   return jwt.sign(payload, envConfig.jwtSecret, {
     algorithm: "HS256",
     expiresIn: `${SESSION_DAYS}d`,
   });
 }
 
-// Returns the user id, or null for a missing, invalid or expired token.
-export function verifySessionToken(token: string): number | null {
+// Reads the current password hash, so the session matches the password at this moment.
+export async function createSessionForUser(userId: number): Promise<string> {
+  const { passwordHash } = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { passwordHash: true },
+  });
+  return createSessionToken(userId, passwordHash);
+}
+
+// Returns the claims, or null for a missing, invalid or expired token, or one issued before
+// password versions were added (no pwv claim).
+export function verifySessionToken(token: string): { userId: number; pwv: string } | null {
   try {
     const payload = jwt.verify(token, envConfig.jwtSecret, { algorithms: ["HS256"] });
-    const id = typeof payload === "object" ? Number(payload.sub) : NaN;
-    return Number.isInteger(id) && id > 0 ? id : null;
+    if (typeof payload !== "object") return null;
+    const id = Number(payload.sub);
+    const pwv: unknown = payload.pwv;
+    if (!Number.isInteger(id) || id <= 0 || typeof pwv !== "string") return null;
+    return { userId: id, pwv };
   } catch {
     return null;
   }
 }
 
-// Used by requireAuth: only active users with a verified email have a usable session.
-export async function findActiveUser(id: number): Promise<AuthUser | null> {
-  return prisma.user.findFirst({
+function sameVersion(a: string, b: string): boolean {
+  const left = Buffer.from(a);
+  const right = Buffer.from(b);
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+// Used by requireAuth: only active users with a verified email, whose password has not changed
+// since the session was issued, have a usable session.
+export async function findSessionUser(id: number, pwv: string): Promise<AuthUser | null> {
+  const user = await prisma.user.findFirst({
     where: { id, isActive: true, emailVerifiedAt: { not: null } },
-    select: authUserSelect,
+    select: { ...authUserSelect, passwordHash: true },
   });
+  if (!user || !sameVersion(passwordVersion(user.passwordHash), pwv)) return null;
+  const { passwordHash: _hash, ...authUser } = user;
+  return authUser;
 }
 
 // Creates an unverified account and emails a verification link. No session is started.

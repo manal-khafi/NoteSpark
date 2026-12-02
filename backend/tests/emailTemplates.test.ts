@@ -9,6 +9,8 @@ const hostileName = `<script>alert("x")</script> & O'Brien`;
 const urls = {
   verification: "http://localhost:5173/verify-email?token=abc_DEF-123&lang=fr",
   welcome: "https://app.notespark.test/",
+  passwordReset: "http://localhost:5173/reset-password?token=abc_DEF-123&x=1",
+  passwordChanged: "https://app.notespark.test/",
 };
 const cases = (Object.keys(emailTemplates) as (keyof typeof emailTemplates)[]).flatMap((name) =>
   languages.map((language) => [name, language] as const),
@@ -87,6 +89,38 @@ describe("template content", () => {
     expect(en.text).toMatch(/1\. .+\n2\. .+\n3\. .+/);
     expect(en.text).toContain("Personal space");
     expect(en.html).toContain(">Open NoteSpark</a>");
+  });
+
+  it("the password reset email mentions the 1-hour expiry and that the password will not change", () => {
+    const en = emailTemplates.passwordReset("en", "Alex", urls.passwordReset);
+    expect(en.subject).toBe("Reset your NoteSpark password");
+    expect(en.text).toContain("This link expires in 1 hour");
+    expect(en.text).toContain(
+      "If you didn't request this, you can ignore this email. Your password will not change.",
+    );
+    expect(en.html).toContain(">Reset my password</a>");
+    expect(en.html).toContain("background-color:#023047"); // navy header
+    expect(en.html).toContain("background-color:#FFB703"); // yellow stripe
+    expect(en.html).toMatch(/background-color:#FB8500;[^"]*color:#023047;/); // orange button, navy text
+    for (const language of languages) {
+      expect(emailTemplates.passwordReset(language, "Alex", urls.passwordReset).text).toContain("1");
+    }
+  });
+
+  it("the password changed email tells the user what to do if it wasn't them", () => {
+    const en = emailTemplates.passwordChanged("en", "Alex", urls.passwordChanged);
+    expect(en.subject).toBe("Your NoteSpark password was changed");
+    expect(en.text).toContain("If this wasn't you, reset your password again.");
+    for (const language of languages) {
+      const email = emailTemplates.passwordChanged(language, "Alex", urls.passwordChanged);
+      for (const body of [email.html, email.text]) {
+        expect(body).not.toMatch(/\bsupport\b|\bassistance\b|الدعم/i);
+      }
+    }
+    expect(emailTemplates.passwordChanged("fr", "Alex", urls.passwordChanged).subject).toBe(
+      "Votre mot de passe NoteSpark a été modifié",
+    );
+    expect(emailTemplates.passwordChanged("ar", "Alex", urls.passwordChanged).html).toContain('dir="rtl"');
   });
 
   it("refuses links that are not http or https", () => {

@@ -2639,16 +2639,6 @@ main {
   margin-left: 5px;
   font-weight: 550;
 }
-.demo-disclaimer {
-  display: flex;
-  gap: 7px;
-  align-items: center;
-  justify-content: center;
-  color: #a4b2bb;
-  font-size: 9px;
-  border-top: 1px solid #e9eef2;
-  padding-top: 25px;
-}
 .auth-content .text-button {
   margin: 22px auto 0;
   display: flex;
@@ -2792,12 +2782,6 @@ main {
   justify-content: center;
   flex-shrink: 0;
 }
-.auth-content .auth-flow .auth-demo-button {
-  margin-top: 15px;
-  background: #fff3ce;
-  border-color: #ffb703;
-  color: #023047;
-}
 .auth-resend-status {
   display: block;
   font-size: 10px;
@@ -2805,9 +2789,6 @@ main {
   color: #6b8390;
   margin-top: 11px;
   text-align: center;
-}
-.auth-flow > .demo-disclaimer {
-  margin-top: 26px;
 }
 /* Login screen: resend a verification email after EMAIL_NOT_VERIFIED. */
 .auth-flow .auth-verify-resend {
@@ -2825,13 +2806,6 @@ main {
 }
 .auth-content .auth-flow .auth-back-link {
   font-size: 11px;
-}
-.auth-content .auth-flow .auth-invalid-demo {
-  margin-top: 18px;
-  font-size: 10px;
-  color: #6b8390;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 .auth-spinner {
   width: 14px;

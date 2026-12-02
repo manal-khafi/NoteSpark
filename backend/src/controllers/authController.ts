@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { SESSION_COOKIE, SESSION_MAX_AGE_MS, sessionCookieOptions } from "../config/authConfig";
 import {
-  createSessionToken,
+  createSessionForUser,
   listWorkspaces,
   loginUser,
   loginWithGoogle,
@@ -12,11 +12,16 @@ import {
   resendVerificationInBackground,
   verifyEmailToken,
 } from "../services/emailVerificationService";
+import {
+  FORGOT_PASSWORD_MESSAGE,
+  requestPasswordResetInBackground,
+  resetPasswordWithToken,
+} from "../services/passwordResetService";
 import type { AuthUser } from "../types/authTypes";
 import { HttpError } from "../utils/errorUtils";
 
-function startSession(res: Response, user: AuthUser) {
-  res.cookie(SESSION_COOKIE, createSessionToken(user.id), {
+async function startSession(res: Response, user: AuthUser) {
+  res.cookie(SESSION_COOKIE, await createSessionForUser(user.id), {
     ...sessionCookieOptions,
     maxAge: SESSION_MAX_AGE_MS,
   });
@@ -39,15 +44,28 @@ export function resendVerification(req: Request, res: Response) {
   res.json({ message: RESEND_MESSAGE });
 }
 
+// Same response, returned straight away, whether or not the account exists, is verified, is
+// deactivated or has no password. The email (if any) is sent in the background.
+export function forgotPassword(req: Request, res: Response) {
+  void requestPasswordResetInBackground(req.body.email, req.body.language);
+  res.json({ message: FORGOT_PASSWORD_MESSAGE });
+}
+
+// Does not log in: the user logs in with the new password. Earlier sessions stop working.
+export async function resetPassword(req: Request, res: Response) {
+  await resetPasswordWithToken(req.body.token, req.body.password);
+  res.json({ reset: true, message: "Your password has been reset. You can now log in." });
+}
+
 export async function login(req: Request, res: Response) {
   const user = await loginUser(req.body);
-  startSession(res, user);
+  await startSession(res, user);
   res.json({ user });
 }
 
 export async function google(req: Request, res: Response) {
   const user = await loginWithGoogle(req.body);
-  startSession(res, user);
+  await startSession(res, user);
   res.json({ user });
 }
 

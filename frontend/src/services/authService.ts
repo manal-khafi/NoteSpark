@@ -26,6 +26,16 @@ export async function resendVerification(email: string): Promise<void> {
   await api.post("/auth/resend-verification", { email });
 }
 
+// The API answers the same way whether or not the account exists.
+export async function forgotPassword(email: string, language: Language): Promise<void> {
+  await api.post("/auth/forgot-password", { email, language });
+}
+
+// Sets a new password from a reset link. It does not log in.
+export async function resetPassword(token: string, password: string, confirmPassword: string): Promise<void> {
+  await api.post("/auth/reset-password", { token, password, confirmPassword });
+}
+
 export async function login(input: LoginInput): Promise<AuthUser> {
   const { data } = await api.post<{ user: AuthUser }>("/auth/login", input);
   return data.user;
@@ -58,6 +68,21 @@ export function authErrorMessage(error: unknown): string {
 }
 
 export type VerifyLinkError = "expired" | "used" | "invalid" | "network";
+
+// True when a reset link is expired, used or invalid (the API sent a TOKEN_* code).
+export function isResetLinkError(error: unknown): boolean {
+  const { code } = (error ?? {}) as Partial<ApiError>;
+  return code === "TOKEN_INVALID" || code === "TOKEN_EXPIRED" || code === "TOKEN_USED";
+}
+
+// For the Reset password form: a password the API refused, or a connection problem.
+export function resetErrorMessage(error: unknown): string {
+  const { status, message } = (error ?? {}) as Partial<ApiError>;
+  if (!status) return "We couldn’t reach the server. Check your connection and try again.";
+  if (status === 429) return "Too many attempts. Please wait a few minutes and try again.";
+  if (status === 400 && message) return message;
+  return "Something went wrong. Please try again.";
+}
 
 // Which error screen to show for a verification link.
 export function verifyLinkError(error: unknown): VerifyLinkError {

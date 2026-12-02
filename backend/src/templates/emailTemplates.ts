@@ -206,8 +206,142 @@ export function welcomeEmail(language: Language, firstName: string, appUrl: stri
   });
 }
 
+// ---------------------------------------------------------------------------
+// Password reset email
+
+const passwordResetCopy: Record<
+  Language,
+  {
+    subject: string;
+    preheader: string;
+    heading: string;
+    intro: string;
+    button: string;
+    expiry: string;
+    ignore: string;
+  }
+> = {
+  en: {
+    subject: "Reset your NoteSpark password",
+    preheader: "Use this link to choose a new password. It expires in 1 hour.",
+    heading: "Reset your password",
+    intro: "We received a request to reset the password for your NoteSpark account. Choose a new one with the button below.",
+    button: "Reset my password",
+    expiry: "This link expires in 1 hour and can only be used once.",
+    ignore: "If you didn't request this, you can ignore this email. Your password will not change.",
+  },
+  fr: {
+    subject: "Réinitialisez votre mot de passe NoteSpark",
+    preheader: "Utilisez ce lien pour choisir un nouveau mot de passe. Il expire dans 1 heure.",
+    heading: "Réinitialisez votre mot de passe",
+    intro:
+      "Nous avons reçu une demande de réinitialisation du mot de passe de votre compte NoteSpark. Choisissez-en un nouveau avec le bouton ci-dessous.",
+    button: "Réinitialiser mon mot de passe",
+    expiry: "Ce lien est valable 1 heure et ne peut servir qu’une seule fois.",
+    ignore:
+      "Si vous n’êtes pas à l’origine de cette demande, vous pouvez ignorer cet e-mail. Votre mot de passe ne changera pas.",
+  },
+  ar: {
+    subject: "إعادة تعيين كلمة مرورك على NoteSpark",
+    preheader: "استخدم هذا الرابط لاختيار كلمة مرور جديدة. تنتهي صلاحيته خلال ساعة واحدة.",
+    heading: "أعِد تعيين كلمة مرورك",
+    intro: "تلقّينا طلبًا لإعادة تعيين كلمة المرور لحسابك على NoteSpark. اختر كلمة مرور جديدة عبر الزر أدناه.",
+    button: "إعادة تعيين كلمة المرور",
+    expiry: "صلاحية هذا الرابط ساعة واحدة، ويمكن استخدامه مرة واحدة فقط.",
+    ignore: "إذا لم تطلب ذلك، يمكنك تجاهل هذه الرسالة. لن تتغيّر كلمة مرورك.",
+  },
+};
+
+export function passwordResetEmail(language: Language, firstName: string, link: string): RenderedEmail {
+  const lang = language in passwordResetCopy ? language : "en";
+  const copy = passwordResetCopy[lang];
+  return renderEmail({
+    language: lang,
+    subject: copy.subject,
+    preheader: copy.preheader,
+    heading: copy.heading,
+    greeting: greeting[lang](firstName),
+    blocks: [{ type: "paragraph", text: copy.intro }],
+    button: { label: copy.button, url: link },
+    linkFallback: linkFallback[lang],
+    notes: [copy.expiry, copy.ignore],
+    footer: [tagline[lang]],
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Password changed confirmation, sent after a successful reset
+
+const passwordChangedCopy: Record<
+  Language,
+  {
+    subject: string;
+    preheader: string;
+    heading: string;
+    intro: string;
+    warningTitle: string;
+    warning: string;
+    button: string;
+    reason: string;
+  }
+> = {
+  en: {
+    subject: "Your NoteSpark password was changed",
+    preheader: "Your password was just changed. If this wasn't you, act now.",
+    heading: "Your password was changed",
+    intro:
+      "The password for your NoteSpark account was just changed. You have been logged out everywhere, so log in again with your new password.",
+    warningTitle: "Wasn't you?",
+    warning: "If this wasn't you, reset your password again.",
+    button: "Log in to NoteSpark",
+    reason: "You're receiving this email because the password for your NoteSpark account was changed.",
+  },
+  fr: {
+    subject: "Votre mot de passe NoteSpark a été modifié",
+    preheader: "Votre mot de passe vient d’être modifié. Si ce n’était pas vous, agissez maintenant.",
+    heading: "Votre mot de passe a été modifié",
+    intro: `Le mot de passe de votre compte NoteSpark vient d’être modifié. Vous avez été déconnecté partout${NBSP}: connectez-vous de nouveau avec votre nouveau mot de passe.`,
+    warningTitle: `Ce n’était pas vous${NBSP}?`,
+    warning: "Si ce n’était pas vous, réinitialisez de nouveau votre mot de passe.",
+    button: "Se connecter à NoteSpark",
+    reason: "Vous recevez cet e-mail parce que le mot de passe de votre compte NoteSpark a été modifié.",
+  },
+  ar: {
+    subject: "تم تغيير كلمة مرورك على NoteSpark",
+    preheader: "تم تغيير كلمة مرورك للتو. إذا لم تكن أنت، فتصرّف الآن.",
+    heading: "تم تغيير كلمة مرورك",
+    intro:
+      "تم تغيير كلمة المرور لحسابك على NoteSpark للتو. تم تسجيل خروجك من جميع الأجهزة، لذا سجّل الدخول مجددًا بكلمة مرورك الجديدة.",
+    warningTitle: "لم تكن أنت؟",
+    warning: "إذا لم تكن أنت، فأعِد تعيين كلمة مرورك مرة أخرى.",
+    button: "تسجيل الدخول إلى NoteSpark",
+    reason: "تصلك هذه الرسالة لأن كلمة المرور لحسابك على NoteSpark قد تغيّرت.",
+  },
+};
+
+export function passwordChangedEmail(language: Language, firstName: string, appUrl: string): RenderedEmail {
+  const lang = language in passwordChangedCopy ? language : "en";
+  const copy = passwordChangedCopy[lang];
+  return renderEmail({
+    language: lang,
+    subject: copy.subject,
+    preheader: copy.preheader,
+    heading: copy.heading,
+    greeting: greeting[lang](firstName),
+    blocks: [
+      { type: "paragraph", text: copy.intro },
+      { type: "tip", title: copy.warningTitle, text: copy.warning },
+    ],
+    button: { label: copy.button, url: appUrl },
+    linkFallback: linkFallback[lang],
+    footer: [copy.reason, tagline[lang]],
+  });
+}
+
 // Every template, for the preview script and tests.
 export const emailTemplates = {
   verification: verificationEmail,
   welcome: welcomeEmail,
+  passwordReset: passwordResetEmail,
+  passwordChanged: passwordChangedEmail,
 } as const;
