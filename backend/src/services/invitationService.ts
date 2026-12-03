@@ -14,6 +14,15 @@ import type {
 } from "../types/invitationTypes";
 import { invitationEmail } from "../templates/emailTemplates";
 import { HttpError } from "../utils/errorUtils";
+import {
+  notifyInvitationAccepted,
+  notifyInvitationDeclined,
+  notifyInvitationReceived,
+  notifySafely,
+  resolveInvitationNotifications,
+} from "./notificationService";
+import type { InvitationNotice } from "./notificationService";
+import type { MyInvitation } from "../types/notificationTypes";
 import type { CreateInvitationInput } from "../validators/invitationValidator";
 import { FORBIDDEN, TEAM_NOT_FOUND, findTeamInWorkspace, lockWorkspaceAccess } from "./accessService";
 import { sendEmail } from "./emailService";
@@ -195,7 +204,7 @@ export async function createInvitations(
     toSend.map((r) => r.email),
     input.language,
   );
-  return Promise.all(
+  const results = await Promise.all(
     created.results.map(async (result): Promise<InvitationResult> => {
       if (!("token" in result)) return result;
       const { invitation, token } = result;
@@ -212,6 +221,22 @@ export async function createInvitations(
       return { email: result.email, status, invitation: toSummary(invitation), link };
     }),
   );
+  // People who already have an account also see it in the app.
+  await notifySafely(() =>
+    notifyInvitationReceived(toSend.map((r) => invitationNotice(access.workspaceId, access.userId, r.invitation))),
+  );
+  return results;
+}
+
+function invitationNotice(workspaceId: number, invitedById: number, invitation: SelectedInvitation): InvitationNotice {
+  return {
+    invitationId: invitation.id,
+    email: invitation.email,
+    workspaceId,
+    invitedById,
+    workspaceRole: invitation.workspaceRole,
+    team: invitation.team && invitation.teamRole ? { name: invitation.team.name, role: invitation.teamRole } : null,
+  };
 }
 
 // Pending invitations, newest first; those past their expiry are marked expired.
@@ -265,6 +290,8 @@ export async function resendInvitation(
     workspaceRole: invitation.workspaceRole,
     team: invitation.team && invitation.teamRole ? { name: invitation.team.name, role: invitation.teamRole } : null,
   });
+  // Refreshes the in-app notification (one per invitation, unread again).
+  await notifySafely(() => notifyInvitationReceived([invitationNotice(access.workspaceId, access.userId, invitation)]));
   return { status, invitation: toSummary(invitation), link };
 }
 
@@ -277,6 +304,7 @@ export async function cancelInvitation(access: WorkspaceAccess, invitationId: nu
     await pendingInvitation(tx, fresh, invitationId);
     await tx.invitation.update({ where: { id: invitationId }, data: { status: "cancelled" } });
   });
+  await notifySafely(() => resolveInvitationNotifications([invitationId]));
 }
 
 // ---------------------------------------------------------------------------
@@ -288,6 +316,7 @@ const tokenSelect = {
   status: true,
   expiresAt: true,
   workspaceId: true,
+  invitedById: true,
   workspaceRole: true,
   teamId: true,
   teamRole: true,
@@ -304,6 +333,13 @@ async function findUsable(token: string, db: Prisma.TransactionClient = prisma, 
   if (lock) await db.$queryRaw`SELECT id FROM invitations WHERE token_hash = ${tokenHash} FOR UPDATE`;
   const invitation = await db.invitation.findUnique({ where: { tokenHash }, select: tokenSelect });
   if (!invitation) throw new HttpError(400, TOKEN_INVALID, "TOKEN_INVALID");
+  return assertUsable(invitation);
+}
+
+type UsableInvitation = Prisma.InvitationGetPayload<{ select: typeof tokenSelect }>;
+
+// The same answers for the link and for the in-app (by id) flow.
+function assertUsable(invitation: UsableInvitation): UsableInvitation {
   if (invitation.status === "cancelled") throw new HttpError(410, INVITATION_CANCELLED, "INVITATION_CANCELLED");
   if (invitation.status === "accepted") throw new HttpError(409, INVITATION_ACCEPTED, "INVITATION_ACCEPTED");
   if (invitation.status === "declined") throw new HttpError(409, INVITATION_DECLINED, "INVITATION_DECLINED");
@@ -328,53 +364,150 @@ function assertInvitee(user: AuthUser, invitedEmail: string) {
   if (!canRespondToInvitation(user.email, invitedEmail)) throw new HttpError(403, WRONG_ACCOUNT, "WRONG_ACCOUNT");
 }
 
-// The logged-in (and so verified) user, if the invitation is theirs. One transaction: the
-// workspace membership, the team membership (if the team still exists) and the accepted status.
-// Joining is not limited: the 10-workspace limit is about owning workspaces.
-export async function acceptInvitation(user: AuthUser, token: string): Promise<AcceptedInvitation> {
-  return prisma.$transaction(async (tx) => {
-    const invitation = await findUsable(token, tx, true);
-    assertInvitee(user, invitation.email);
-    // Serialises with member changes in the same workspace.
-    await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${invitation.workspaceId} FOR UPDATE`;
+// The invitation must be the caller's (their email). One transaction: the workspace membership,
+// the team membership (if the team still exists) and the accepted status. Joining is not
+// limited: the 10-workspace limit is about owning workspaces.
+async function acceptLocked(
+  tx: Prisma.TransactionClient,
+  user: AuthUser,
+  invitation: UsableInvitation,
+): Promise<AcceptedInvitation> {
+  // Serialises with member changes in the same workspace.
+  await tx.$queryRaw`SELECT id FROM workspaces WHERE id = ${invitation.workspaceId} FOR UPDATE`;
 
-    const existing = await tx.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId: user.id } },
-      select: { userId: true },
-    });
-    const teamRemoved = invitation.teamRole !== null && invitation.teamId === null;
-    if (!existing) {
-      await tx.workspaceMember.create({
-        data: { workspaceId: invitation.workspaceId, userId: user.id, role: invitation.workspaceRole },
-      });
-      if (invitation.teamId && invitation.teamRole) {
-        await tx.teamMember.upsert({
-          where: { teamId_userId: { teamId: invitation.teamId, userId: user.id } },
-          create: { teamId: invitation.teamId, userId: user.id, role: invitation.teamRole },
-          update: {},
-        });
-      }
-    }
-    await tx.invitation.update({
-      where: { id: invitation.id },
-      data: { status: "accepted", acceptedAt: new Date() },
-    });
-    const membership = await tx.workspaceMember.findUniqueOrThrow({
-      where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId: user.id } },
-      select: { role: true, isOwner: true, workspace: { select: workspaceSelect } },
-    });
-    return {
-      workspace: { ...toWorkspace(membership.workspace), role: membership.role, isOwner: membership.isOwner },
-      alreadyMember: !!existing,
-      teamRemoved: !existing && teamRemoved,
-    };
+  const existing = await tx.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId: user.id } },
+    select: { userId: true },
   });
+  const teamRemoved = invitation.teamRole !== null && invitation.teamId === null;
+  if (!existing) {
+    await tx.workspaceMember.create({
+      data: { workspaceId: invitation.workspaceId, userId: user.id, role: invitation.workspaceRole },
+    });
+    if (invitation.teamId && invitation.teamRole) {
+      await tx.teamMember.upsert({
+        where: { teamId_userId: { teamId: invitation.teamId, userId: user.id } },
+        create: { teamId: invitation.teamId, userId: user.id, role: invitation.teamRole },
+        update: {},
+      });
+    }
+  }
+  await tx.invitation.update({
+    where: { id: invitation.id },
+    data: { status: "accepted", acceptedAt: new Date() },
+  });
+  const membership = await tx.workspaceMember.findUniqueOrThrow({
+    where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId: user.id } },
+    select: { role: true, isOwner: true, workspace: { select: workspaceSelect } },
+  });
+  return {
+    workspace: { ...toWorkspace(membership.workspace), role: membership.role, isOwner: membership.isOwner },
+    alreadyMember: !!existing,
+    teamRemoved: !existing && teamRemoved,
+  };
+}
+
+// After an accept: the bell notification goes, the inviter and the admins are told.
+async function afterAccept(user: AuthUser, invitation: UsableInvitation, result: AcceptedInvitation) {
+  await notifySafely(() =>
+    notifyInvitationAccepted({
+      invitationId: invitation.id,
+      workspaceId: invitation.workspaceId,
+      invitedById: invitation.invitedById,
+      userId: user.id,
+      joined: !result.alreadyMember,
+    }),
+  );
+  return result;
+}
+
+// From the emailed link (the token is the proof), for the logged-in invitee.
+export async function acceptInvitation(user: AuthUser, token: string): Promise<AcceptedInvitation> {
+  const { invitation, result } = await prisma.$transaction(async (tx) => {
+    const found = await findUsable(token, tx, true);
+    assertInvitee(user, found.email);
+    return { invitation: found, result: await acceptLocked(tx, user, found) };
+  });
+  return afterAccept(user, invitation, result);
+}
+
+// From the bell: the invitation id, for the user it was sent to.
+export async function acceptInvitationById(user: AuthUser, invitationId: number): Promise<AcceptedInvitation> {
+  const { invitation, result } = await prisma.$transaction(async (tx) => {
+    const found = await findUsableById(tx, user, invitationId);
+    return { invitation: found, result: await acceptLocked(tx, user, found) };
+  });
+  return afterAccept(user, invitation, result);
+}
+
+// Locks the invitation, then the same checks as the link. Someone else's invitation (another
+// email) gets the same 404 as a missing one.
+async function findUsableById(tx: Prisma.TransactionClient, user: AuthUser, invitationId: number) {
+  await tx.$queryRaw`SELECT id FROM invitations WHERE id = ${invitationId} FOR UPDATE`;
+  const invitation = await tx.invitation.findUnique({ where: { id: invitationId }, select: tokenSelect });
+  if (!invitation || !canRespondToInvitation(user.email, invitation.email)) {
+    throw new HttpError(404, INVITATION_NOT_FOUND);
+  }
+  return assertUsable(invitation);
+}
+
+// The caller's pending, unexpired invitations (matched by their email), newest first.
+export async function listMyInvitations(user: AuthUser): Promise<MyInvitation[]> {
+  const invitations = await prisma.invitation.findMany({
+    where: { email: user.email.trim().toLowerCase(), status: "pending", expiresAt: { gt: new Date() } },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: {
+      id: true,
+      workspaceId: true,
+      workspaceRole: true,
+      teamRole: true,
+      expiresAt: true,
+      team: { select: { name: true } },
+      workspace: { select: { name: true } },
+      invitedBy: { select: { firstName: true } },
+    },
+  });
+  return invitations.map((i) => ({
+    id: i.id,
+    workspaceId: i.workspaceId,
+    workspaceName: i.workspace.name,
+    inviterFirstName: i.invitedBy.firstName,
+    workspaceRole: i.workspaceRole,
+    team: i.team && i.teamRole ? { name: i.team.name, role: i.teamRole } : null,
+    expiresAt: i.expiresAt,
+  }));
+}
+
+async function declineLocked(tx: Prisma.TransactionClient, invitation: UsableInvitation) {
+  await tx.invitation.update({ where: { id: invitation.id }, data: { status: "declined" } });
+}
+
+async function afterDecline(user: AuthUser, invitation: UsableInvitation) {
+  await notifySafely(() =>
+    notifyInvitationDeclined({
+      invitationId: invitation.id,
+      workspaceId: invitation.workspaceId,
+      invitedById: invitation.invitedById,
+      userId: user.id,
+    }),
+  );
 }
 
 export async function declineInvitation(user: AuthUser, token: string): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const invitation = await findUsable(token, tx, true);
-    assertInvitee(user, invitation.email);
-    await tx.invitation.update({ where: { id: invitation.id }, data: { status: "declined" } });
+  const invitation = await prisma.$transaction(async (tx) => {
+    const found = await findUsable(token, tx, true);
+    assertInvitee(user, found.email);
+    await declineLocked(tx, found);
+    return found;
   });
+  await afterDecline(user, invitation);
+}
+
+export async function declineInvitationById(user: AuthUser, invitationId: number): Promise<void> {
+  const invitation = await prisma.$transaction(async (tx) => {
+    const found = await findUsableById(tx, user, invitationId);
+    await declineLocked(tx, found);
+    return found;
+  });
+  await afterDecline(user, invitation);
 }

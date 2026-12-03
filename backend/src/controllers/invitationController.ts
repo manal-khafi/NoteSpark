@@ -5,10 +5,13 @@ import {
   INVITATION_NOT_FOUND,
   TOKEN_INVALID,
   acceptInvitation,
+  acceptInvitationById,
   cancelInvitation,
   createInvitations,
   declineInvitation,
+  declineInvitationById,
   listInvitations,
+  listMyInvitations,
   previewInvitation,
   resendInvitation,
 } from "../services/invitationService";
@@ -58,3 +61,18 @@ export async function postDecline(req: Request, res: Response) {
   await declineInvitation(sessionUser(req), req.body.token);
   res.status(204).end();
 }
+
+// From the bell. Someone else's invitation gets the same 404 as a missing one.
+export async function getMyInvitations(req: Request, res: Response) {
+  res.json({ invitations: await listMyInvitations(sessionUser(req)) });
+}
+
+export async function postAcceptById(req: Request, res: Response) {
+  res.json(await acceptInvitationById(sessionUser(req), invitationId(req)));
+}
+
+export async function postDeclineById(req: Request, res: Response) {
+  await declineInvitationById(sessionUser(req), invitationId(req));
+  res.status(204).end();
+}
+

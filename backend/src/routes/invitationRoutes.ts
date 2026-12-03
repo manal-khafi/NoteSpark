@@ -2,9 +2,12 @@ import { Router } from "express";
 import {
   deleteInvitation,
   getInvitations,
+  getMyInvitations,
   getPreview,
   postAccept,
+  postAcceptById,
   postDecline,
+  postDeclineById,
   postInvitations,
   postResend,
 } from "../controllers/invitationController";
@@ -41,3 +44,8 @@ export const invitationRoutes = Router();
 invitationRoutes.get("/preview", invitationPreviewLimiter, getPreview);
 invitationRoutes.post("/accept", invitationResponseLimiter, requireAuth, validateBody(invitationTokenSchema), postAccept);
 invitationRoutes.post("/decline", invitationResponseLimiter, requireAuth, validateBody(invitationTokenSchema), postDecline);
+
+// From the bell: the logged-in user's own pending invitations, answered by id.
+invitationRoutes.get("/mine", requireAuth, getMyInvitations);
+invitationRoutes.post("/:invitationId/accept", invitationResponseLimiter, requireAuth, postAcceptById);
+invitationRoutes.post("/:invitationId/decline", invitationResponseLimiter, requireAuth, postDeclineById);

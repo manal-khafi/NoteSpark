@@ -3,6 +3,7 @@ import { canDeleteWorkspace, canUpdateWorkspace } from "../policies/accessPolici
 import type { WorkspaceAccess } from "../types/accessTypes";
 import type { WorkspaceDetails, WorkspaceSummary } from "../types/workspaceTypes";
 import { HttpError } from "../utils/errorUtils";
+import { notifySafely, removeWorkspaceNotifications } from "./notificationService";
 import type { CreateWorkspaceInput, UpdateWorkspaceInput } from "../validators/workspaceValidator";
 import { FORBIDDEN, WORKSPACE_NOT_FOUND, getAccessSummary } from "./accessService";
 
@@ -132,4 +133,6 @@ export async function deleteWorkspace(access: WorkspaceAccess, confirmName: stri
     });
     if (deleted.count !== 1) throw new HttpError(409, "The workspace changed. Please try again.");
   });
+  // Its notifications would point nowhere.
+  await notifySafely(() => removeWorkspaceNotifications(access.workspaceId));
 }

@@ -14,6 +14,17 @@ import type { TeamMemberSummary, TeamSummary } from "../types/teamTypes";
 import { HttpError } from "../utils/errorUtils";
 import { FORBIDDEN, TEAM_NOT_FOUND, findTeamInWorkspace, lockWorkspaceAccess } from "./accessService";
 import { MEMBER_DEACTIVATED } from "./memberService";
+import {
+  notifyAddedToTeam,
+  notifyRemovedFromTeam,
+  notifySafely,
+  notifyTeamDeleted,
+  notifyTeamRoleChanged,
+} from "./notificationService";
+
+async function teamName(tx: Prisma.TransactionClient, teamId: number): Promise<string> {
+  return (await tx.team.findUniqueOrThrow({ where: { id: teamId }, select: { name: true } })).name;
+}
 
 export const PERSONAL_NO_TEAMS = "Your Personal space has no teams.";
 export const TEAM_NAME_TAKEN = "A team with this name already exists in this workspace.";
@@ -104,17 +115,21 @@ export async function renameTeam(access: WorkspaceAccess, teamId: number, name: 
 // Notes shared with the team go back to private (and lose the team) first, then the team and
 // its memberships are deleted. Notes of other teams are not touched.
 export async function deleteTeam(access: WorkspaceAccess, teamId: number): Promise<{ notesMadePrivate: number }> {
-  return prisma.$transaction(async (tx) => {
+  const deleted = await prisma.$transaction(async (tx) => {
     const fresh = await lockWorkspaceAccess(tx, access);
     const team = await teamOr404(tx, fresh, teamId);
     assertCanManageTeams(fresh);
+    const name = await teamName(tx, team.id);
+    const members = await tx.teamMember.findMany({ where: { teamId: team.id }, select: { userId: true } });
     const notes = await tx.note.updateMany({
       where: { teamId: team.id, workspaceId: fresh.workspaceId },
       data: { visibility: "private", teamId: null },
     });
     await tx.team.delete({ where: { id: team.id } });
-    return { notesMadePrivate: notes.count };
+    return { teamName: name, memberIds: members.map((m) => m.userId), notesMadePrivate: notes.count };
   });
+  await notifySafely(() => notifyTeamDeleted(access, deleted));
+  return { notesMadePrivate: deleted.notesMadePrivate };
 }
 
 // Any member of the workspace can see who is in a team. Leads first, then by name.
@@ -154,7 +169,7 @@ async function findTeamMember(tx: Prisma.TransactionClient, teamId: number, user
 // Workspace admins, or a lead of this team (plain members only). The person must already be a
 // member of the workspace.
 export async function addTeamMember(access: WorkspaceAccess, teamId: number, userId: number, role: TeamRole) {
-  return prisma.$transaction(async (tx) => {
+  const { result, team } = await prisma.$transaction(async (tx) => {
     const fresh = await lockWorkspaceAccess(tx, access);
     const team = await teamOr404(tx, fresh, teamId);
     if (fresh.type === "personal") throw new HttpError(403, PERSONAL_NO_TEAMS);
@@ -173,30 +188,43 @@ export async function addTeamMember(access: WorkspaceAccess, teamId: number, use
       data: { teamId: team.id, userId, role },
       select: { userId: true, role: true },
     });
-    return { id: created.userId, role: created.role };
+    return {
+      result: { id: created.userId, role: created.role },
+      team: { teamId: team.id, teamName: await teamName(tx, team.id) },
+    };
   });
+  await notifySafely(() => notifyAddedToTeam(access, team, userId, role));
+  return result;
 }
 
 // Workspace admins only.
 export async function changeTeamMemberRole(access: WorkspaceAccess, teamId: number, userId: number, role: TeamRole) {
-  return prisma.$transaction(async (tx) => {
+  const { result, team, previousRole } = await prisma.$transaction(async (tx) => {
     const fresh = await lockWorkspaceAccess(tx, access);
     const team = await teamOr404(tx, fresh, teamId);
     if (fresh.type === "personal") throw new HttpError(403, PERSONAL_NO_TEAMS);
     if (!canChangeTeamMemberRole(fresh)) throw new HttpError(403, FORBIDDEN);
-    if (!(await findTeamMember(tx, team.id, userId))) throw new HttpError(404, TEAM_MEMBER_NOT_FOUND);
+    const target = await findTeamMember(tx, team.id, userId);
+    if (!target) throw new HttpError(404, TEAM_MEMBER_NOT_FOUND);
     const updated = await tx.teamMember.update({
       where: { teamId_userId: { teamId: team.id, userId } },
       data: { role },
       select: { userId: true, role: true },
     });
-    return { id: updated.userId, role: updated.role };
+    return {
+      result: { id: updated.userId, role: updated.role },
+      team: { teamId: team.id, teamName: await teamName(tx, team.id) },
+      previousRole: target.role,
+    };
   });
+  // Only when the role really changed.
+  if (previousRole !== role) await notifySafely(() => notifyTeamRoleChanged(access, team, userId, role));
+  return result;
 }
 
 // Workspace admins; a lead for plain members of their team; anyone for themselves.
 export async function removeTeamMember(access: WorkspaceAccess, teamId: number, userId: number): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  const team = await prisma.$transaction(async (tx) => {
     const fresh = await lockWorkspaceAccess(tx, access);
     const team = await teamOr404(tx, fresh, teamId);
     if (fresh.type === "personal") throw new HttpError(403, PERSONAL_NO_TEAMS);
@@ -206,5 +234,8 @@ export async function removeTeamMember(access: WorkspaceAccess, teamId: number, 
       throw new HttpError(403, FORBIDDEN);
     }
     await tx.teamMember.delete({ where: { teamId_userId: { teamId: team.id, userId } } });
+    return { teamId: team.id, teamName: await teamName(tx, team.id) };
   });
+  // Someone leaving a team themselves is not told about it.
+  await notifySafely(() => notifyRemovedFromTeam(access, team, userId));
 }

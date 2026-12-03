@@ -13,6 +13,12 @@ import type { MemberResource, WorkspaceAccess } from "../types/accessTypes";
 import type { MemberSummary } from "../types/memberTypes";
 import { HttpError } from "../utils/errorUtils";
 import { FORBIDDEN, lockWorkspaceAccess } from "./accessService";
+import {
+  notifyOwnershipTransferred,
+  notifyRemovedFromWorkspace,
+  notifyRoleChanged,
+  notifySafely,
+} from "./notificationService";
 import { MAX_OWNED_TEAM_WORKSPACES } from "./workspaceService";
 
 export const MEMBER_NOT_FOUND = "Member not found.";
@@ -124,15 +130,18 @@ async function assertCanActOnMember(
 }
 
 export async function changeMemberRole(access: WorkspaceAccess, userId: number, role: WorkspaceRole) {
-  return prisma.$transaction(async (tx) => {
-    await assertCanActOnMember(tx, access, userId, SELF_ROLE_CHANGE, canChangeMemberRole);
+  const { result, previousRole } = await prisma.$transaction(async (tx) => {
+    const member = await assertCanActOnMember(tx, access, userId, SELF_ROLE_CHANGE, canChangeMemberRole);
     const updated = await tx.workspaceMember.update({
       where: { workspaceId_userId: { workspaceId: access.workspaceId, userId } },
       data: { role },
       select: { userId: true, role: true, isOwner: true },
     });
-    return { id: updated.userId, role: updated.role, isOwner: updated.isOwner };
+    return { result: { id: updated.userId, role: updated.role, isOwner: updated.isOwner }, previousRole: member.role };
   });
+  // Only when the role really changed.
+  if (previousRole !== role) await notifySafely(() => notifyRoleChanged(access, userId, role));
+  return result;
 }
 
 export async function removeMember(access: WorkspaceAccess, userId: number): Promise<void> {
@@ -140,6 +149,7 @@ export async function removeMember(access: WorkspaceAccess, userId: number): Pro
     await assertCanActOnMember(tx, access, userId, SELF_REMOVE, canRemoveMember);
     await removeMembership(tx, access.workspaceId, userId);
   });
+  await notifySafely(() => notifyRemovedFromWorkspace(access, userId));
 }
 
 // Any member except the owner (409: transfer first). A personal workspace cannot be left.
@@ -199,4 +209,5 @@ export async function transferOwnership(
       data: { isOwner: true, role: "admin" },
     });
   });
+  await notifySafely(() => notifyOwnershipTransferred(access, targetId));
 }

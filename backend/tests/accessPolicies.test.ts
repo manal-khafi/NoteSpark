@@ -23,6 +23,9 @@ import {
   canDeactivateAccount,
   canReactivateAccount,
   canReceiveNewWork,
+  canNotifyAbout,
+  canSeeNotification,
+  notificationRecipients,
   deactivationBlockers,
   canShareNoteWithTeam,
   canTransferOwnership,
@@ -358,6 +361,24 @@ describe("account policies (Settings)", () => {
   it("a deactivated account gets no new work, and can't be a task assignee", () => {
     expect(canReceiveNewWork({ isActive: true })).toBe(true);
     expect(canReceiveNewWork({ isActive: false })).toBe(false);
+  });
+});
+
+describe("notification policies", () => {
+  it("only team workspaces produce notifications", () => {
+    expect(canNotifyAbout("team")).toBe(true);
+    expect(canNotifyAbout("personal")).toBe(false);
+  });
+
+  it("recipients: each person once, never the actor", () => {
+    expect(notificationRecipients([1, 2, 2, 3], 2)).toEqual([1, 3]);
+    expect(notificationRecipients([5], 5)).toEqual([]);
+    expect(notificationRecipients([5, 6], null)).toEqual([5, 6]);
+  });
+
+  it("a notification is visible to its user only", () => {
+    expect(canSeeNotification(7, { userId: 7 })).toBe(true);
+    expect(canSeeNotification(8, { userId: 7 })).toBe(false);
   });
 });
 

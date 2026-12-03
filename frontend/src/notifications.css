@@ -1,0 +1,275 @@
+/* The bell, its panel and the real Notifications list (NotificationCenter.tsx). Logical
+   properties keep it right in Arabic (RTL). Palette: yellow and orange accents, navy text. */
+
+.notification-bell .bell-button {
+  position: relative;
+}
+.bell-badge {
+  position: absolute;
+  inset-inline-end: -2px;
+  top: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: #fb8500;
+  color: white;
+  border: 2px solid white;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+  font-style: normal;
+}
+.notification-popover {
+  position: absolute;
+  top: calc(100% + 14px);
+  inset-inline-end: -8px;
+  width: 380px;
+  max-height: min(560px, calc(100vh - 110px));
+  display: flex;
+  flex-direction: column;
+  background: white;
+  border: 1px solid #e5eaf0;
+  border-radius: 12px;
+  box-shadow: 0 12px 44px #0230472b;
+  z-index: 60;
+  color: #023047;
+  text-align: start;
+}
+.notification-popover:focus {
+  outline: none;
+}
+.notification-popover:focus-visible {
+  outline: 2px solid #ffb703;
+}
+.notification-sheet-backdrop {
+  display: none;
+}
+.notification-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 12px 18px;
+  padding-inline: 18px 10px;
+  border-bottom: 1px solid #e8eef2;
+}
+.notification-popover-head h2 {
+  font-size: 14px;
+}
+.notification-popover-head > div {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.notification-popover-head .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10px;
+}
+.notification-popover-body {
+  overflow-y: auto;
+  flex: 1;
+}
+.notification-popover-all {
+  padding: 13px;
+  border-top: 1px solid #e8eef2;
+  font-size: 11px;
+  font-weight: 600;
+  color: #023047;
+  border-radius: 0 0 12px 12px;
+}
+.notification-popover-all:hover {
+  background: #fff8ee;
+}
+.server-notifications {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.server-notification {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #e8eef2;
+}
+.server-notification:last-child {
+  border-bottom: 0;
+}
+.server-notification:hover {
+  background: #fff2d6;
+}
+.server-notification.unread {
+  background: #fff8ee;
+  box-shadow: inset 3px 0 #fb8500;
+}
+[dir="rtl"] .server-notification.unread {
+  box-shadow: inset -3px 0 #fb8500;
+}
+.server-notification-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  padding: 20px 26px;
+  padding-inline-end: 48px;
+  text-align: start;
+  color: #023047;
+}
+.compact .server-notification-main {
+  padding: 14px 16px;
+  padding-inline-end: 42px;
+  gap: 12px;
+}
+.compact .notification-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+}
+.notification-icon.invite,
+.notification-icon.role {
+  background: #fff0b8;
+}
+.notification-icon.leave {
+  background: #ecf2f5;
+}
+.server-notification-text {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.server-notification-text strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 650;
+}
+.server-notification-text strong i {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  background: #fb8500;
+  border-radius: 50%;
+}
+.server-notification-text > span {
+  font-size: 11px;
+  color: #5d7684;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.server-notification-text time {
+  color: #94a7b2;
+  font-size: 9px;
+}
+.server-notification-dismiss {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 10px;
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  color: #a1afb7;
+}
+.server-notification-dismiss:hover,
+.server-notification-dismiss:focus-visible {
+  background: #ffe3c2;
+  color: #023047;
+}
+.server-notification-actions {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 26px 18px;
+  padding-inline-start: 82px;
+}
+.compact .server-notification-actions {
+  padding: 0 16px 14px;
+  padding-inline-start: 62px;
+}
+.server-notification-actions .button {
+  padding: 7px 14px;
+  font-size: 10px;
+}
+.server-notification-error {
+  flex-basis: 100%;
+  color: #c2410c;
+  font-size: 10px;
+  margin-top: 4px;
+}
+.server-notifications-state {
+  padding: 26px;
+  color: #7b929f;
+  font-size: 11px;
+}
+.server-notifications-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 24px;
+}
+.server-notifications-empty strong {
+  font-size: 13px;
+}
+.server-notifications-empty > span:last-child {
+  font-size: 11px;
+  color: #7b929f;
+}
+.server-notifications-more {
+  display: block;
+  margin: 14px auto;
+}
+.hub-incoming:focus {
+  outline: none;
+}
+.hub-incoming-actions {
+  display: flex;
+  gap: 8px;
+}
+.hub-incoming-empty {
+  padding-top: 18px;
+  display: block;
+}
+
+/* Mobile: a full-width sheet over a dimmed page. */
+@media (max-width: 650px) {
+  .notification-bell {
+    position: static;
+  }
+  .notification-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #02304759;
+    z-index: 59;
+  }
+  .notification-popover {
+    position: fixed;
+    inset: auto 0 0 0;
+    top: auto;
+    width: 100%;
+    max-height: 85vh;
+    border-radius: 16px 16px 0 0;
+  }
+  .notification-popover-all {
+    border-radius: 0;
+  }
+  .hub-incoming-row {
+    flex-wrap: wrap;
+  }
+  .hub-incoming-actions {
+    flex-basis: 100%;
+    padding-inline-start: 44px;
+  }
+}
