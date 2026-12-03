@@ -177,6 +177,12 @@ type Hub = {
   retryLanguage: () => void;
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
+  // Switches to a server workspace (if the user is in it) and opens a page there after the
+  // app remounts, for example "Workspace" from a notification. Returns false if not a member.
+  openWorkspacePage: (workspaceId: number, page: string) => boolean;
+  // The page to open once after such a switch; the app reads it on mount, then clears it.
+  pendingPage: string;
+  clearPendingPage: () => void;
   updateSpace: (fn: (space: Space) => Space) => void;
   // Each returns "" on success, or a translation key for the error.
   createWorkspace: (name: string, description: string) => Promise<string>;
@@ -230,6 +236,7 @@ export default function WorkspaceHub({
   const [languageStatus, setLanguageStatus] = useState<Hub["languageStatus"]>("idle");
   const [languageAttempt, setLanguageAttempt] = useState(0);
   const [authNotice, setAuthNotice] = useState("");
+  const [pendingPage, setPendingPage] = useState("");
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
   // True when the user is logged in through the API (session cookie), not a demo account.
@@ -811,6 +818,15 @@ export default function WorkspaceHub({
     resetToken: resetPasswordToken,
     signInWithGoogle,
     switchSpace,
+    openWorkspacePage: (workspaceId, page) => {
+      const target = spaces.find((s) => s.serverId === workspaceId);
+      if (!target) return false;
+      setPendingPage(page);
+      if (target.id !== space.id) switchSpace(target.id);
+      return true;
+    },
+    pendingPage,
+    clearPendingPage: () => setPendingPage(""),
     updateSpace,
     workspaceOptions,
     serverSession,

@@ -2,6 +2,9 @@ import "dotenv/config";
 
 async function main() {
   const { app } = await import("./app");
+  // Deletes read notifications older than 90 days, now and then every 24 hours.
+  const { scheduleNotificationCleanup } = await import("./services/notificationService");
+  scheduleNotificationCleanup();
   const port = Number(process.env.PORT) || 4000;
   app.listen(port, () => console.log(`API on http://localhost:${port}`));
 }

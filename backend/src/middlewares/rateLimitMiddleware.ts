@@ -173,3 +173,24 @@ function reactivationLimiter() {
 }
 export const reactivateLimiter = reactivationLimiter();
 export const googleReactivateLimiter = reactivationLimiter();
+
+// ---------------------------------------------------------------------------
+// Notifications (after requireAuth, so per user)
+
+// The app polls the unread count every 30 seconds per open tab; 60 reads a minute leaves room
+// for several tabs and opening the list.
+function perUserMinuteLimiter(limit: number) {
+  return rateLimit({
+    windowMs: 60 * 1000,
+    limit,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: skipUnlessTested,
+    keyGenerator: (req) => `user:${req.user?.id ?? 0}`,
+    handler: (_req, res) => {
+      res.status(429).json({ message: "Too many requests. Please wait a moment and try again." });
+    },
+  });
+}
+export const notificationReadLimiter = perUserMinuteLimiter(60);
+export const notificationWriteLimiter = perUserMinuteLimiter(60);

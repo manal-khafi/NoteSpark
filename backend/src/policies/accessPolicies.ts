@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@prisma/client";
+import type { WorkspaceRole, WorkspaceType } from "@prisma/client";
 import type {
   AccountStatus,
   MemberResource,
@@ -237,3 +237,22 @@ export function canDeactivateAccount(owned: OwnedWorkspace[]): boolean {
 export function canReactivateAccount(account: { isActive: boolean; deactivatedBy: "user" | "admin" | null }): boolean {
   return !account.isActive && account.deactivatedBy !== "admin";
 }
+
+// ---------------------------------------------------------------------------
+// Notifications
+
+// Personal workspaces never produce notifications (they have no other people).
+export function canNotifyAbout(workspaceType: WorkspaceType): boolean {
+  return workspaceType === "team";
+}
+
+// Who gets a notification for an event: each person once, never the person who did it.
+export function notificationRecipients(userIds: number[], actorId: number | null): number[] {
+  return [...new Set(userIds)].filter((id) => id !== actorId);
+}
+
+// A notification belongs to one user: anyone else gets the same 404 as for a missing one.
+export function canSeeNotification(userId: number, notification: { userId: number }): boolean {
+  return notification.userId === userId;
+}
+

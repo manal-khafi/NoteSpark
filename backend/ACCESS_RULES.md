@@ -86,6 +86,8 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
 | Preview (`GET /api/invitations/preview?token=`) | — | anyone with a valid token, no login | | |
 | Accept (`POST /api/invitations/accept`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
 | Decline (`POST /api/invitations/decline`) | `canRespondToInvitation` | the logged-in account whose email was invited | | |
+| My pending invitations (`GET /api/invitations/mine`) | — | the logged-in user's own pending, unexpired invitations (matched by email): workspace, inviter first name, roles, team, expiry; no tokens or hashes | | |
+| Accept / decline from the bell (`POST /api/invitations/:invitationId/accept`, `/decline`) | `canRespondToInvitation` | the logged-in account whose email was invited; anyone else gets 404 `Invitation not found.` | | |
 
 - **Creating:** 1 to 10 addresses per request, trimmed, lowercased and deduplicated. A Team
   Lead needs a team; the team must belong to this workspace (404 `Team not found.`). Each
@@ -109,6 +111,9 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
   workspace only (`teamRemoved: true`). If the workspace was deleted, its invitations are gone
   and the link is invalid. Joining has no limit (the 10-workspace limit is about owning).
 - **Declining** has the same checks and sets the status to declined.
+- **By id (from the bell):** the same transaction and the same answers as the link (410
+  `TOKEN_EXPIRED` / `INVITATION_CANCELLED`, 409 `INVITATION_ACCEPTED` / `INVITATION_DECLINED`),
+  except that an invitation for another email is 404, exactly like a missing one.
 - An invitation id of another workspace is 404 `Invitation not found.`
 
 ### Creating, editing and deleting workspaces
@@ -215,6 +220,43 @@ Every route needs a session (`requireAuth`) and only ever acts on the session's 
   never reveals that an account exists. Reactivation sets `isActive` true and clears
   `deactivatedAt` and `deactivatedBy`.
 
+## Notifications (`/api/notifications`, the logged-in user's own only)
+
+| Action | Rules | Rate limit |
+| --- | --- | --- |
+| List (`GET /api/notifications?unreadOnly=&limit=&cursor=`) | Newest first; `limit` 1 to 50 (default 20); `cursor` is the last id of the previous page; returns `nextCursor` | 60 per minute per user |
+| Unread count (`GET /api/notifications/unread-count`) | `{ count }` | 60 per minute per user |
+| Mark one read (`POST /api/notifications/:id/read`) | `canSeeNotification`; someone else's id is 404 `Notification not found.`, like a missing one | 60 per minute per user |
+| Mark all read (`POST /api/notifications/read-all`) | The caller's unread ones only | 60 per minute per user |
+| Dismiss (`DELETE /api/notifications/:id`) | `canSeeNotification`; same 404 | 60 per minute per user |
+
+Types (stored as a type plus a JSON payload of ids and names; the app translates them):
+
+| Type | Who gets it | When |
+| --- | --- | --- |
+| `INVITATION_RECEIVED` | the invitee, only if the address already has an active account | an invitation is created or resent (a resend refreshes the same one) |
+| `INVITATION_ACCEPTED` / `INVITATION_DECLINED` | the inviter, if still a member | the invitation is accepted / declined |
+| `MEMBER_JOINED` | the workspace admins, except the person who joined and the inviter | someone joins through an invitation |
+| `ROLE_CHANGED` | the member | their workspace role changes |
+| `TEAM_ROLE_CHANGED` | the member | their team role changes |
+| `ADDED_TO_TEAM` / `REMOVED_FROM_TEAM` | the member | someone else adds or removes them |
+| `REMOVED_FROM_WORKSPACE` | the member | an admin removes them |
+| `OWNERSHIP_TRANSFERRED` | the new owner | the owner transfers ownership |
+| `TEAM_DELETED` | the team's members (with how many notes became private) | an admin deletes the team |
+| `TASK_ASSIGNED` / `TASK_DUE_SOON` | reserved for the tasks module | see `NOTIFICATIONS.md` |
+
+- **Never** to the person who did the action (`notificationRecipients`), never from a Personal
+  workspace (`canNotifyAbout`), and each person gets one notification per event.
+- Created **after** the action's transaction. A failure never makes the action fail: it is
+  caught and logged with one generic line (no ids, names or addresses).
+- Payloads hold ids, names, roles and counts only: anything that looks like an email address,
+  a token or a link is refused.
+- `INVITATION_RECEIVED` goes away when the invitation is accepted, declined or cancelled, and
+  is pruned when it expires or its workspace is deleted (checked when the list or the count is
+  read). Deleting a workspace deletes its notifications.
+- **Cleanup:** read notifications older than 90 days are deleted at startup and every 24 hours.
+  Unread ones are kept.
+
 ## Errors
 
 | Situation | Response |
@@ -254,6 +296,9 @@ Every route needs a session (`requireAuth`) and only ever acts on the session's 
 | Logging in to a deactivated account (right credentials only) | 403 `ACCOUNT_DEACTIVATED` (+ `canReactivate`) |
 | Reactivating an account an administrator deactivated | 403 `ACCOUNT_DEACTIVATED_BY_ADMIN` |
 | Reactivating with Google using an old Google sign-in | 401 `GOOGLE_REAUTH_REQUIRED` |
+| Someone else's notification, or a missing one | 404 `Notification not found.` |
+| Answering someone else's invitation by id | 404 `Invitation not found.` |
+| Invalid notification list query (`limit` over 50, bad cursor...) | 400 |
 | Too many attempts | 429 |
 
 The assignee is only looked up for callers allowed to assign to others; anyone else gets the 403,

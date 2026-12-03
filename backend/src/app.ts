@@ -8,6 +8,7 @@ import { accessRoutes } from "./routes/accessRoutes";
 import { authRoutes } from "./routes/authRoutes";
 import { invitationRoutes, workspaceInvitationRoutes } from "./routes/invitationRoutes";
 import { memberRoutes } from "./routes/memberRoutes";
+import { notificationRoutes } from "./routes/notificationRoutes";
 import { teamRoutes } from "./routes/teamRoutes";
 import { userRoutes } from "./routes/userRoutes";
 import { workspaceRoutes } from "./routes/workspaceRoutes";
@@ -28,6 +29,7 @@ app.use("/api/workspaces", workspaceRoutes, accessRoutes);
 app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes);
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

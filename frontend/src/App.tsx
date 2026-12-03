@@ -7,6 +7,7 @@ import { canViewNote } from "./workspaceAccess";
 import WorkspacePeople from "./WorkspacePeople";
 import WorkspaceInvitations from "./WorkspaceInvitations";
 import { ServerInvitation } from "./InvitationPage";
+import { NotificationBell, ServerNotificationsPage, useNotificationFeed } from "./NotificationCenter";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -612,6 +613,18 @@ function WorkspaceApp() {
   const [auditSearch, setAuditSearch] = useState("");
   const [auditType, setAuditType] = useState("All actions");
   const { permissions } = hub;
+  // Real accounts: notifications from the server (the demo keeps its demo notifications).
+  const feed = useNotificationFeed(hub.serverSession);
+  const [focusInvitations, setFocusInvitations] = useState(false);
+  // A page asked for before a workspace switch (from a notification), once it is allowed.
+  const { pendingPage, clearPendingPage } = hub;
+  useEffect(() => {
+    if (!pendingPage) return;
+    if (pendingPage === "Workspace" && !permissions.people) return;
+    setPage(pendingPage);
+    setSelectedNote(null);
+    clearPendingPage();
+  }, [pendingPage, permissions.people, clearPendingPage]);
   useEffect(() => {
     if (
       (page === "Workspace" && !permissions.people) ||
@@ -649,6 +662,7 @@ function WorkspaceApp() {
   };
   const navigate = (next: string) => {
     setPage(next);
+    setFocusInvitations(false);
     setSelectedNote(null);
     setDrawer(false);
     setSearch("");
@@ -717,8 +731,9 @@ function WorkspaceApp() {
   );
   const openTasks = tasks.filter((t) => !t.done && (role !== "Member" || t.assignee === user.name));
   const doneTasks = tasks.filter((t) => t.done);
-  const unread =
-    notices.filter((n) => !n.read).length +
+  const unread = hub.serverSession
+    ? feed.count
+    : notices.filter((n) => !n.read).length +
     hub.invitations.filter(
       (i) => i.email === user.email && i.status === "pending" && i.expires > Date.now(),
     ).length;
@@ -1036,14 +1051,29 @@ function WorkspaceApp() {
               </span>
             </span>
             <span className="topbar-divider" />
-            <button
-              className="icon-button bell-button"
-              aria-label={tr("Notifications, {p0} unread", { p0: unread })}
-              onClick={() => navigate("Notifications")}
-            >
-              <Icon name="bell" size={20} />
-              {unread > 0 && <span />}
-            </button>
+            {hub.serverSession ? (
+              <NotificationBell
+                feed={feed}
+                onNotify={notify}
+                onShowAll={() => {
+                  setFocusInvitations(false);
+                  navigate("Notifications");
+                }}
+                onInvitations={() => {
+                  navigate("Notifications");
+                  setFocusInvitations(true);
+                }}
+              />
+            ) : (
+              <button
+                className="icon-button bell-button"
+                aria-label={tr("Notifications, {p0} unread", { p0: unread })}
+                onClick={() => navigate("Notifications")}
+              >
+                <Icon name="bell" size={20} />
+                {unread > 0 && <span />}
+              </button>
+            )}
             <div className="dropdown-parent">
               <button
                 className="avatar profile-avatar"
@@ -1195,7 +1225,8 @@ function WorkspaceApp() {
                 {page === "Notifications" && (
                   <Button
                     onClick={() => {
-                      setNotices((ns) => ns.map((n) => ({ ...n, read: true })));
+                      if (hub.serverSession) void feed.readAll();
+                      else setNotices((ns) => ns.map((n) => ({ ...n, read: true })));
                       notify("You’re all caught up");
                     }}
                   >
@@ -1728,8 +1759,11 @@ function WorkspaceApp() {
                   </div>
                 </>
               )}
-              {page === "Notifications" && <InvitationNotifications />}
-              {page === "Notifications" && (
+              {page === "Notifications" && hub.serverSession && (
+                <ServerNotificationsPage feed={feed} onNotify={notify} focusInvitations={focusInvitations} />
+              )}
+              {page === "Notifications" && !hub.serverSession && <InvitationNotifications />}
+              {page === "Notifications" && !hub.serverSession && (
                 <div className="panel notifications-panel">
                   <div className="notification-header">
                     <h2>
