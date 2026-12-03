@@ -50,6 +50,12 @@ function signInWithGoogle(credential: unknown, extra: Record<string, unknown> = 
   return request(app).post("/api/auth/google").send({ credential, ...extra });
 }
 
+// The account events written for a user, oldest first (audit log).
+async function auditOf(userId: number) {
+  const rows = await prisma.auditLog.findMany({ where: { userId }, orderBy: { id: "asc" } });
+  return rows.map((r) => ({ action: r.action, workspaceId: r.workspaceId, metadata: r.metadata }));
+}
+
 function sessionCookie(res: request.Response) {
   const cookies = ([] as string[]).concat(res.headers["set-cookie"] ?? []);
   return cookies.find((c) => c.startsWith("notespark_session="));
@@ -82,6 +88,8 @@ afterAll(async () => {
   await prisma.workspace.deleteMany({
     where: { type: "personal", members: { some: { userId: { in: userIds }, isOwner: true } } },
   });
+  // Audit entries keep their actor (RESTRICT): only these users' entries go first.
+  await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.$disconnect();
 });
@@ -110,6 +118,9 @@ describe("POST /api/auth/google", () => {
     expect(user.avatarUrl).toBe("https://lh3.googleusercontent.com/a/test-picture");
     expect(user.memberships).toHaveLength(1);
     expect(user.memberships[0]).toMatchObject({ role: "admin", isOwner: true });
+    expect(await auditOf(user.id)).toEqual([
+      { action: "USER_REGISTERED", workspaceId: null, metadata: expect.objectContaining({ method: "google", verified: true }) },
+    ]);
     expect(user.memberships[0].workspace).toMatchObject({ name: "Personal", type: "personal" });
   });
 
@@ -170,6 +181,8 @@ describe("POST /api/auth/google", () => {
     const res = await signInWithGoogle(credential);
     expect(res.status).toBe(200);
     expect(res.body.user).toMatchObject({ id: before.id, firstName: "Pat" });
+    expect((await auditOf(before.id)).map((e) => e.action)).toEqual(["USER_REGISTERED", "GOOGLE_LINKED", "EMAIL_VERIFIED"]);
+    expect((await auditOf(before.id))[1].metadata).toMatchObject({ googleOnly: true });
 
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(user.googleId).toBe(fakeTokens.get(credential)?.sub);
@@ -206,6 +219,9 @@ describe("POST /api/auth/google", () => {
     const user = await prisma.user.findUniqueOrThrow({ where: { email } });
     expect(user.googleId).toBe(fakeTokens.get(credential)?.sub);
     expect(user.passwordHash).toBe(before.passwordHash);
+    // Linked once; signing in again with the same Google account writes nothing more.
+    expect((await signInWithGoogle(credential)).status).toBe(200);
+    expect((await auditOf(before.id)).map((e) => e.action)).toEqual(["USER_REGISTERED", "GOOGLE_LINKED"]);
     expect(user.emailVerifiedAt).toEqual(verifiedAt);
 
     // Both sign-in methods work.

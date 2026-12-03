@@ -8,6 +8,7 @@ import * as authService from "./services/authService";
 import * as userService from "./services/userService";
 import type { Language } from "./types/authTypes";
 import type { BlockingWorkspace, UserProfile } from "./types/userTypes";
+import { AccountActivity } from "./ActivityLog";
 
 // Settings for a real account (server session): profile, password, language and deactivation.
 // Every change goes through /api/users/me; the email address is read-only.
@@ -461,6 +462,7 @@ function AccountSection({ profile }: { profile: UserProfile }) {
         <h2>{t("Your account, your choice.")}</h2>
         <p>{t("You stay in control of your place in NoteSpark.")}</p>
       </div>
+      <AccountActivity />
       {blockers && <OwnershipBlockers blockers={blockers} />}
       <div className="settings-danger-zone">
         <span className="eyebrow">{t("DANGER ZONE")}</span>

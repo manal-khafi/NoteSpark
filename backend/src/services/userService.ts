@@ -7,6 +7,7 @@ import { passwordUpdatedEmail } from "../templates/emailTemplates";
 import type { BlockingWorkspace, UserProfile } from "../types/userTypes";
 import { HttpError } from "../utils/errorUtils";
 import type { ChangePasswordInput, DeactivateInput, UpdateProfileInput } from "../validators/userValidator";
+import { record } from "./auditService";
 import { SALT_ROUNDS, createSessionForUser, passwordMatches } from "./authService";
 import { sendEmail } from "./emailService";
 
@@ -86,6 +87,7 @@ export async function changePassword(userId: number, input: ChangePasswordInput)
     });
     if (changed.count !== 1) throw new HttpError(409, PASSWORD_CHANGED_ELSEWHERE);
     await tx.passwordResetToken.deleteMany({ where: { userId, usedAt: null } });
+    await record({ actorId: userId, action: "PASSWORD_CHANGED", entityType: "user", entityId: userId }, tx);
   });
   void sendPasswordUpdatedEmailInBackground(user);
   return createSessionForUser(userId);
@@ -151,5 +153,6 @@ export async function deactivateAccount(userId: number, input: DeactivateInput):
       where: { id: userId },
       data: { isActive: false, deactivatedAt: new Date(), deactivatedBy: "user" },
     });
+    await record({ actorId: userId, action: "ACCOUNT_DEACTIVATED", entityType: "user", entityId: userId }, tx);
   });
 }

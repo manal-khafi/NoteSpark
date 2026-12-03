@@ -94,8 +94,14 @@ export function canManageWorkspaceSettings(access: WorkspaceAccess): boolean {
   return isAdmin(access);
 }
 
+// The Activity log: admins of a team workspace (a Personal workspace has none).
 export function canViewAuditLog(access: WorkspaceAccess): boolean {
-  return isAdmin(access);
+  return isAdmin(access) && isTeamWorkspace(access);
+}
+
+// Account events (no workspace) are only ever shown to the user they belong to.
+export function canViewAccountActivity(userId: number, entry: { userId: number; workspaceId: number | null }): boolean {
+  return entry.workspaceId === null && entry.userId === userId;
 }
 
 // Renaming or editing the description: admins of a team workspace. A personal workspace keeps

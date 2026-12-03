@@ -139,6 +139,8 @@ beforeAll(async () => {
 afterAll(async () => {
   // Deleting the workspaces also deletes their members, teams and notes (cascade).
   await prisma.workspace.deleteMany({ where: { id: { in: workspaceIds } } });
+  // Audit entries keep their actor (RESTRICT): only these users' entries go first.
+  await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.$disconnect();
 });

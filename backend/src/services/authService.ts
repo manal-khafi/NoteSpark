@@ -8,6 +8,7 @@ import { googleClient } from "../lib/googleClient";
 import { prisma } from "../lib/prismaClient";
 import type { AuthUser, AuthWorkspace, SessionPayload } from "../types/authTypes";
 import { HttpError } from "../utils/errorUtils";
+import { record } from "./auditService";
 import { sendVerificationEmail } from "./emailVerificationService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
 import { canReactivateAccount } from "../policies/accessPolicies";
@@ -119,14 +120,17 @@ export async function registerUser(input: RegisterInput): Promise<AuthUser> {
   const passwordHash = await bcrypt.hash(input.password, SALT_ROUNDS);
   let user: AuthUser;
   try {
-    user = await createUserWithPersonalWorkspace({
-      firstName: input.firstName,
-      lastName: input.lastName,
-      email: input.email,
-      passwordHash,
-      preferredLanguage: input.language ?? "en",
-      emailVerifiedAt: null,
-    });
+    user = await createUserWithPersonalWorkspace(
+      {
+        firstName: input.firstName,
+        lastName: input.lastName,
+        email: input.email,
+        passwordHash,
+        preferredLanguage: input.language ?? "en",
+        emailVerifiedAt: null,
+      },
+      "password",
+    );
   } catch (error) {
     // Two registrations with the same email at the same moment.
     if (isUniqueViolation(error)) {
@@ -138,8 +142,9 @@ export async function registerUser(input: RegisterInput): Promise<AuthUser> {
   return user;
 }
 
-// Creates the user, their Personal workspace and their owner membership in one transaction.
-function createUserWithPersonalWorkspace(data: Prisma.UserCreateInput): Promise<AuthUser> {
+// Creates the user, their Personal workspace and their owner membership in one transaction,
+// with the USER_REGISTERED entry.
+function createUserWithPersonalWorkspace(data: Prisma.UserCreateInput, method: "password" | "google"): Promise<AuthUser> {
   return prisma.$transaction(async (tx) => {
     const user = await tx.user.create({ data, select: authUserSelect });
     await tx.workspace.create({
@@ -149,6 +154,16 @@ function createUserWithPersonalWorkspace(data: Prisma.UserCreateInput): Promise<
         members: { create: { userId: user.id, role: "admin", isOwner: true } },
       },
     });
+    await record(
+      {
+        actorId: user.id,
+        action: "USER_REGISTERED",
+        entityType: "user",
+        entityId: user.id,
+        metadata: { method, verified: !!user.emailVerifiedAt },
+      },
+      tx,
+    );
     return user;
   });
 }
@@ -188,15 +203,24 @@ export async function reactivateWithPassword(input: ReactivateInput): Promise<Au
     throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
   }
   if (!user.emailVerifiedAt) throw new HttpError(403, NOT_VERIFIED, "EMAIL_NOT_VERIFIED");
-  return reactivate(user.id);
+  return reactivate(user.id, "password");
 }
 
 // Sets the account active again and clears who deactivated it and when. Only an account the
 // user deactivated themselves changes (checked again in the update).
-async function reactivate(userId: number): Promise<AuthUser> {
-  await prisma.user.updateMany({
-    where: { id: userId, isActive: false, NOT: { deactivatedBy: "admin" } },
-    data: { isActive: true, deactivatedAt: null, deactivatedBy: null },
+async function reactivate(userId: number, method: "password" | "google"): Promise<AuthUser> {
+  await prisma.$transaction(async (tx) => {
+    const reactivated = await tx.user.updateMany({
+      where: { id: userId, isActive: false, NOT: { deactivatedBy: "admin" } },
+      data: { isActive: true, deactivatedAt: null, deactivatedBy: null },
+    });
+    // Only when the account was really deactivated.
+    if (reactivated.count === 1) {
+      await record(
+        { actorId: userId, action: "ACCOUNT_REACTIVATED", entityType: "user", entityId: userId, metadata: { method } },
+        tx,
+      );
+    }
   });
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
@@ -265,7 +289,7 @@ export async function reactivateWithGoogle(input: GoogleInput): Promise<AuthUser
     if (!canReactivateAccount(account)) {
       throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
     }
-    await reactivate(account.id);
+    await reactivate(account.id, "google");
   }
   return loginWithGoogleProfile(google, input.language);
 }
@@ -281,10 +305,17 @@ async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInp
   if (linked) {
     const user = activeUser(linked);
     if (user.emailVerifiedAt) return user;
-    return prisma.user.update({
-      where: { id: user.id },
-      data: { emailVerifiedAt: now },
-      select: authUserSelect,
+    return prisma.$transaction(async (tx) => {
+      const verified = await tx.user.update({
+        where: { id: user.id },
+        data: { emailVerifiedAt: now },
+        select: authUserSelect,
+      });
+      await record(
+        { actorId: user.id, action: "EMAIL_VERIFIED", entityType: "user", entityId: user.id, metadata: { method: "google" } },
+        tx,
+      );
+      return verified;
     });
   }
 
@@ -315,6 +346,28 @@ async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInp
         },
       });
       if (claimed.count !== 1) throw new HttpError(409, GOOGLE_FAILED);
+      await record(
+        {
+          actorId: sameEmail.id,
+          action: "GOOGLE_LINKED",
+          entityType: "user",
+          entityId: sameEmail.id,
+          metadata: { googleOnly: becomesVerified },
+        },
+        tx,
+      );
+      if (becomesVerified) {
+        await record(
+          {
+            actorId: sameEmail.id,
+            action: "EMAIL_VERIFIED",
+            entityType: "user",
+            entityId: sameEmail.id,
+            metadata: { method: "google" },
+          },
+          tx,
+        );
+      }
       return tx.user.findUniqueOrThrow({ where: { id: sameEmail.id }, select: authUserSelect });
     });
     if (becomesVerified) void sendWelcomeEmailInBackground(linkedUser);
@@ -325,15 +378,18 @@ async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInp
   //    so they get the welcome email straight away (not on linking or later logins).
   const emailPrefix = google.email.split("@")[0];
   try {
-    const user = await createUserWithPersonalWorkspace({
-      firstName: (google.givenName?.trim() || emailPrefix).slice(0, 100),
-      lastName: (google.familyName?.trim() || "").slice(0, 100),
-      email: google.email,
-      googleId: google.googleId,
-      avatarUrl: google.picture || null,
-      preferredLanguage: language ?? "en",
-      emailVerifiedAt: now,
-    });
+    const user = await createUserWithPersonalWorkspace(
+      {
+        firstName: (google.givenName?.trim() || emailPrefix).slice(0, 100),
+        lastName: (google.familyName?.trim() || "").slice(0, 100),
+        email: google.email,
+        googleId: google.googleId,
+        avatarUrl: google.picture || null,
+        preferredLanguage: language ?? "en",
+        emailVerifiedAt: now,
+      },
+      "google",
+    );
     void sendWelcomeEmailInBackground(user);
     return user;
   } catch (error) {

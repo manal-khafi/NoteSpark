@@ -3,6 +3,7 @@ import { canDeleteWorkspace, canUpdateWorkspace } from "../policies/accessPolici
 import type { WorkspaceAccess } from "../types/accessTypes";
 import type { WorkspaceDetails, WorkspaceSummary } from "../types/workspaceTypes";
 import { HttpError } from "../utils/errorUtils";
+import { record } from "./auditService";
 import { notifySafely, removeWorkspaceNotifications } from "./notificationService";
 import type { CreateWorkspaceInput, UpdateWorkspaceInput } from "../validators/workspaceValidator";
 import { FORBIDDEN, WORKSPACE_NOT_FOUND, getAccessSummary } from "./accessService";
@@ -68,6 +69,17 @@ export async function createTeamWorkspace(userId: number, input: CreateWorkspace
       },
       select: workspaceSelect,
     });
+    await record(
+      {
+        workspaceId: workspace.id,
+        actorId: userId,
+        action: "WORKSPACE_CREATED",
+        entityType: "workspace",
+        entityId: workspace.id,
+        metadata: { workspaceName: workspace.name },
+      },
+      tx,
+    );
     return { ...toWorkspace(workspace), role: "admin" as const, isOwner: true };
   });
 }
@@ -95,13 +107,39 @@ export function assertCanDeleteWorkspace(access: WorkspaceAccess): void {
 
 export async function updateWorkspace(access: WorkspaceAccess, input: UpdateWorkspaceInput) {
   assertCanUpdateWorkspace(access);
-  const workspace = await prisma.workspace.update({
-    where: { id: access.workspaceId },
-    data: {
-      ...(input.name !== undefined ? { name: input.name } : {}),
-      ...(input.description !== undefined ? { description: input.description } : {}),
-    },
-    select: workspaceSelect,
+  const workspace = await prisma.$transaction(async (tx) => {
+    const before = await tx.workspace.findUniqueOrThrow({
+      where: { id: access.workspaceId },
+      select: { name: true, description: true },
+    });
+    const updated = await tx.workspace.update({
+      where: { id: access.workspaceId },
+      data: {
+        ...(input.name !== undefined ? { name: input.name } : {}),
+        ...(input.description !== undefined ? { description: input.description } : {}),
+      },
+      select: workspaceSelect,
+    });
+    // Only what really changed. The description's text is never logged.
+    const renamed = before.name !== updated.name;
+    const descriptionChanged = before.description !== updated.description;
+    if (renamed || descriptionChanged) {
+      await record(
+        {
+          workspaceId: access.workspaceId,
+          actorId: access.userId,
+          action: "WORKSPACE_UPDATED",
+          entityType: "workspace",
+          entityId: access.workspaceId,
+          metadata: {
+            ...(renamed ? { fromName: before.name, toName: updated.name } : {}),
+            descriptionChanged,
+          },
+        },
+        tx,
+      );
+    }
+    return updated;
   });
   return { ...toWorkspace(workspace), role: access.role, isOwner: access.isOwner };
 }
@@ -132,6 +170,19 @@ export async function deleteWorkspace(access: WorkspaceAccess, confirmName: stri
       },
     });
     if (deleted.count !== 1) throw new HttpError(409, "The workspace changed. Please try again.");
+    // The workspace's own entries go with it (cascade). This one is kept without a workspace,
+    // so the deletion itself stays on record (it is not shown in any screen).
+    await record(
+      {
+        workspaceId: null,
+        actorId: access.userId,
+        action: "WORKSPACE_DELETED",
+        entityType: "workspace",
+        entityId: access.workspaceId,
+        metadata: { workspaceName: workspace.name },
+      },
+      tx,
+    );
   });
   // Its notifications would point nowhere.
   await notifySafely(() => removeWorkspaceNotifications(access.workspaceId));

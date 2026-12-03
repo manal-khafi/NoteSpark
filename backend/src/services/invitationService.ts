@@ -14,6 +14,7 @@ import type {
 } from "../types/invitationTypes";
 import { invitationEmail } from "../templates/emailTemplates";
 import { HttpError } from "../utils/errorUtils";
+import { record } from "./auditService";
 import {
   notifyInvitationAccepted,
   notifyInvitationDeclined,
@@ -187,6 +188,18 @@ export async function createInvitations(
         },
         select: summarySelect,
       });
+      // The invited address is kept: the admins already see it in the invitations list.
+      await record(
+        {
+          workspaceId: fresh.workspaceId,
+          actorId: fresh.userId,
+          action: "INVITATION_CREATED",
+          entityType: "invitation",
+          entityId: invitation.id,
+          metadata: invitationMetadata(invitation),
+        },
+        tx,
+      );
       results.push({ email, token, invitation });
     }
     const workspace = await tx.workspace.findUniqueOrThrow({
@@ -226,6 +239,22 @@ export async function createInvitations(
     notifyInvitationReceived(toSend.map((r) => invitationNotice(access.workspaceId, access.userId, r.invitation))),
   );
   return results;
+}
+
+function invitationMetadata(invitation: {
+  id: number;
+  email: string;
+  workspaceRole: WorkspaceRole;
+  teamRole: TeamRole | null;
+  team: { name: string } | null;
+}) {
+  return {
+    invitationId: invitation.id,
+    email: invitation.email,
+    role: invitation.workspaceRole,
+    teamName: invitation.team?.name ?? null,
+    teamRole: invitation.team ? invitation.teamRole : null,
+  };
 }
 
 function invitationNotice(workspaceId: number, invitedById: number, invitation: SelectedInvitation): InvitationNotice {
@@ -277,6 +306,17 @@ export async function resendInvitation(
       select: { ...summarySelect, workspace: { select: { name: true } } },
     });
     const { workspace, ...rest } = updated;
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "INVITATION_RESENT",
+        entityType: "invitation",
+        entityId: invitationId,
+        metadata: invitationMetadata(rest),
+      },
+      tx,
+    );
     return { invitation: rest, workspaceName: workspace.name };
   });
   const link = invitationLink(token);
@@ -302,7 +342,22 @@ export async function cancelInvitation(access: WorkspaceAccess, invitationId: nu
     const fresh = await lockWorkspaceAccess(tx, access);
     assertCanInvite(fresh);
     await pendingInvitation(tx, fresh, invitationId);
-    await tx.invitation.update({ where: { id: invitationId }, data: { status: "cancelled" } });
+    const cancelled = await tx.invitation.update({
+      where: { id: invitationId },
+      data: { status: "cancelled" },
+      select: { id: true, email: true, workspaceRole: true, teamRole: true, team: { select: { name: true } } },
+    });
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "INVITATION_CANCELLED",
+        entityType: "invitation",
+        entityId: invitationId,
+        metadata: invitationMetadata(cancelled),
+      },
+      tx,
+    );
   });
   await notifySafely(() => resolveInvitationNotifications([invitationId]));
 }
@@ -396,6 +451,37 @@ async function acceptLocked(
     where: { id: invitation.id },
     data: { status: "accepted", acceptedAt: new Date() },
   });
+  const metadata = invitationMetadata({ ...invitation, team: invitation.teamId ? invitation.team : null });
+  await record(
+    {
+      workspaceId: invitation.workspaceId,
+      actorId: user.id,
+      action: "INVITATION_ACCEPTED",
+      entityType: "invitation",
+      entityId: invitation.id,
+      metadata: { ...metadata, alreadyMember: !!existing },
+    },
+    tx,
+  );
+  // Someone who was already a member did not join anything.
+  if (!existing) {
+    await record(
+      {
+        workspaceId: invitation.workspaceId,
+        actorId: user.id,
+        action: "MEMBER_JOINED",
+        entityType: "member",
+        entityId: user.id,
+        metadata: {
+          invitationId: invitation.id,
+          role: invitation.workspaceRole,
+          teamName: invitation.teamId && invitation.team ? invitation.team.name : null,
+          teamRole: invitation.teamId ? invitation.teamRole : null,
+        },
+      },
+      tx,
+    );
+  }
   const membership = await tx.workspaceMember.findUniqueOrThrow({
     where: { workspaceId_userId: { workspaceId: invitation.workspaceId, userId: user.id } },
     select: { role: true, isOwner: true, workspace: { select: workspaceSelect } },
@@ -478,8 +564,19 @@ export async function listMyInvitations(user: AuthUser): Promise<MyInvitation[]>
   }));
 }
 
-async function declineLocked(tx: Prisma.TransactionClient, invitation: UsableInvitation) {
+async function declineLocked(tx: Prisma.TransactionClient, user: AuthUser, invitation: UsableInvitation) {
   await tx.invitation.update({ where: { id: invitation.id }, data: { status: "declined" } });
+  await record(
+    {
+      workspaceId: invitation.workspaceId,
+      actorId: user.id,
+      action: "INVITATION_DECLINED",
+      entityType: "invitation",
+      entityId: invitation.id,
+      metadata: invitationMetadata({ ...invitation, team: invitation.teamId ? invitation.team : null }),
+    },
+    tx,
+  );
 }
 
 async function afterDecline(user: AuthUser, invitation: UsableInvitation) {
@@ -497,7 +594,7 @@ export async function declineInvitation(user: AuthUser, token: string): Promise<
   const invitation = await prisma.$transaction(async (tx) => {
     const found = await findUsable(token, tx, true);
     assertInvitee(user, found.email);
-    await declineLocked(tx, found);
+    await declineLocked(tx, user, found);
     return found;
   });
   await afterDecline(user, invitation);
@@ -506,7 +603,7 @@ export async function declineInvitation(user: AuthUser, token: string): Promise<
 export async function declineInvitationById(user: AuthUser, invitationId: number): Promise<void> {
   const invitation = await prisma.$transaction(async (tx) => {
     const found = await findUsableById(tx, user, invitationId);
-    await declineLocked(tx, found);
+    await declineLocked(tx, user, found);
     return found;
   });
   await afterDecline(user, invitation);

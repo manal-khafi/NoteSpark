@@ -5,6 +5,9 @@ async function main() {
   // Deletes read notifications older than 90 days, now and then every 24 hours.
   const { scheduleNotificationCleanup } = await import("./services/notificationService");
   scheduleNotificationCleanup();
+  // Deletes audit log entries older than 365 days, now and then every 24 hours.
+  const { scheduleAuditCleanup } = await import("./services/auditService");
+  scheduleAuditCleanup();
   const port = Number(process.env.PORT) || 4000;
   app.listen(port, () => console.log(`API on http://localhost:${port}`));
 }

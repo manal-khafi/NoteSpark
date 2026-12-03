@@ -6,6 +6,7 @@ import { verificationEmail } from "../templates/emailTemplates";
 import { HttpError } from "../utils/errorUtils";
 import { sendEmail } from "./emailService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
+import { record as recordAudit } from "./auditService";
 
 const TOKEN_BYTES = 32;
 export const VERIFICATION_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
@@ -93,6 +94,10 @@ export async function verifyEmailToken(token: string): Promise<void> {
     });
     // Only when emailVerifiedAt went from null to set (not if Google verified it meanwhile).
     if (verified.count !== 1) return null;
+    await recordAudit(
+      { actorId: record.userId, action: "EMAIL_VERIFIED", entityType: "user", entityId: record.userId, metadata: { method: "link" } },
+      tx,
+    );
     return tx.user.findUnique({
       where: { id: record.userId },
       select: { email: true, firstName: true, preferredLanguage: true },
