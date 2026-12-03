@@ -9,6 +9,7 @@ import { authRoutes } from "./routes/authRoutes";
 import { invitationRoutes, workspaceInvitationRoutes } from "./routes/invitationRoutes";
 import { memberRoutes } from "./routes/memberRoutes";
 import { teamRoutes } from "./routes/teamRoutes";
+import { userRoutes } from "./routes/userRoutes";
 import { workspaceRoutes } from "./routes/workspaceRoutes";
 
 export const app = express();
@@ -26,6 +27,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", workspaceRoutes, accessRoutes);
 app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes);
 app.use("/api/invitations", invitationRoutes);
+app.use("/api/users", userRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

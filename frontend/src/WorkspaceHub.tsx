@@ -13,6 +13,8 @@ import * as workspaceService from "./services/workspaceService";
 import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
 import { resetPasswordToken } from "./resetPasswordLink";
+import { openedFromForgotPasswordLink } from "./forgotPasswordLink";
+import * as userService from "./services/userService";
 import { forgetInvitationToken, initialInvitationToken } from "./invitationLink";
 
 export type DemoUser = {
@@ -30,7 +32,9 @@ export type AuthCandidate = DemoUser & {
 // Result of a login or register attempt from the auth screens.
 export type AuthOutcome = {
   error?: string;
-  code?: string; // e.g. EMAIL_NOT_VERIFIED
+  code?: string; // e.g. EMAIL_NOT_VERIFIED, ACCOUNT_DEACTIVATED
+  // With ACCOUNT_DEACTIVATED: false when an administrator deactivated the account.
+  canReactivate?: boolean;
   verificationSentTo?: string; // set after register: the "Check your email" screen follows
 };
 type Member = DemoUser & { role: "Admin" | "Member"; active: boolean };
@@ -160,6 +164,17 @@ type Hub = {
   verifyToken: string | null;
   resetToken: string | null;
   signInWithGoogle: (credential: string) => Promise<string>;
+  // Like signInWithGoogle, with the error code (for a deactivated account on the login screen).
+  signInWithGoogleOutcome: (credential: string) => Promise<AuthOutcome>;
+  // Reactivates an account the user deactivated, then logs in. Returns "" or an error key.
+  reactivate: (input: { email: string; password: string } | { credential: string }) => Promise<string>;
+  // After the account was deactivated in Settings: back to the login screen with a message.
+  finishDeactivation: () => void;
+  // A message for the login screen (for example after deactivating).
+  authNotice: string;
+  // Saving the interface language to the account (server sessions only).
+  languageStatus: "idle" | "saving" | "saved" | "error";
+  retryLanguage: () => void;
   signOut: () => Promise<void>;
   switchSpace: (id: string) => void;
   updateSpace: (fn: (space: Space) => Space) => void;
@@ -208,8 +223,13 @@ export default function WorkspaceHub({
   seedTasks: Task[];
   seedNotices: Notice[];
 }) {
-  const { language } = useI18n();
+  const { language, setLanguage } = useI18n();
   const [user, setUser] = useState<DemoUser>(ALEX);
+  // The language saved on the account; a different interface language is saved to it.
+  const savedLanguage = useRef<string | null>(null);
+  const [languageStatus, setLanguageStatus] = useState<Hub["languageStatus"]>("idle");
+  const [languageAttempt, setLanguageAttempt] = useState(0);
+  const [authNotice, setAuthNotice] = useState("");
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
   // True when the user is logged in through the API (session cookie), not a demo account.
@@ -556,6 +576,11 @@ export default function WorkspaceHub({
     if (pendingId) setInviteId(pendingId);
   };
   const startServerSession = async (serverUser: AuthUser, password?: string) => {
+    // The account's saved language wins at login and on reload.
+    savedLanguage.current = serverUser.preferredLanguage;
+    setLanguageStatus("idle");
+    if (serverUser.preferredLanguage !== language) setLanguage(serverUser.preferredLanguage);
+    setAuthNotice("");
     const name = `${serverUser.firstName} ${serverUser.lastName}`.trim();
     const photo = serverUser.avatarUrl || "";
     const workspaces = await workspaceService.listWorkspaces();
@@ -587,6 +612,13 @@ export default function WorkspaceHub({
     // Opened from a verification link: show that screen instead of resuming a session.
     if (verifyEmailToken !== null) {
       setAuth("VerifyEmail");
+      setSignedIn(false);
+      setSessionChecked(true);
+      return;
+    }
+    // Opened from the "password changed" email: show the Forgot password screen.
+    if (openedFromForgotPasswordLink) {
+      setAuth("Forgot");
       setSignedIn(false);
       setSessionChecked(true);
       return;
@@ -637,20 +669,58 @@ export default function WorkspaceHub({
       return {};
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
+      const deactivated = authService.deactivatedAccount(error);
       return {
         error: authService.authErrorMessage(error),
         ...(typeof code === "string" ? { code } : {}),
+        ...(deactivated ? { canReactivate: deactivated.canReactivate } : {}),
       };
     }
   };
-  const signInWithGoogle = async (credential: string) => {
+  const signInWithGoogleOutcome = async (credential: string): Promise<AuthOutcome> => {
     try {
       await startServerSession(await authService.loginWithGoogle(credential, language));
-      return "";
+      return {};
     } catch (error) {
-      return authService.googleErrorMessage(error);
+      const deactivated = authService.deactivatedAccount(error);
+      return {
+        error: authService.googleErrorMessage(error),
+        ...(deactivated ? { code: "ACCOUNT_DEACTIVATED", canReactivate: deactivated.canReactivate } : {}),
+      };
     }
   };
+  const signInWithGoogle = async (credential: string) => (await signInWithGoogleOutcome(credential)).error ?? "";
+  const reactivate: Hub["reactivate"] = async (input) => {
+    try {
+      const reactivated =
+        "credential" in input
+          ? await authService.reactivateWithGoogle(input.credential, language)
+          : await authService.reactivate(input);
+      await startServerSession(reactivated, "password" in input ? input.password : undefined);
+      setNotice("Welcome back! Your account is active again.");
+      return "";
+    } catch (error) {
+      return authService.reactivateErrorMessage(error);
+    }
+  };
+  // Saves a new interface language to the account (from Settings or the language menu).
+  useEffect(() => {
+    if (!serverSession || savedLanguage.current === null || language === savedLanguage.current) return;
+    let cancelled = false;
+    setLanguageStatus("saving");
+    userService
+      .updateProfile({ preferredLanguage: language })
+      .then(() => {
+        savedLanguage.current = language;
+        if (!cancelled) setLanguageStatus("saved");
+      })
+      .catch(() => {
+        if (!cancelled) setLanguageStatus("error");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [language, serverSession, languageAttempt]);
   const updateSpace = (fn: (s: Space) => Space) =>
     setSpaces((all) => all.map((s) => (s.id === space.id ? fn(s) : s)));
   const ctx: Hub = {
@@ -678,6 +748,10 @@ export default function WorkspaceHub({
         setServerSession(false);
         setServerUserId(null);
         setAccess(null);
+        savedLanguage.current = null;
+        setLanguageStatus("idle");
+        // A message for this user (such as "Welcome back") is not shown to the next one.
+        setNotice("");
         workspaceService.forgetWorkspace();
         setSpaces((all) => all.filter((s) => s.serverId === undefined));
         setUser(ALEX);
@@ -720,6 +794,18 @@ export default function WorkspaceHub({
       setNotice(message);
     },
     signInWithGoogleCredential: signInWithGoogle,
+    signInWithGoogleOutcome,
+    reactivate,
+    authNotice,
+    languageStatus,
+    retryLanguage: () => setLanguageAttempt((n) => n + 1),
+    finishDeactivation: () => {
+      void ctx.signOut().then(() =>
+        setAuthNotice(
+          "Your account is deactivated. Your data is kept: log in again any time to reactivate it.",
+        ),
+      );
+    },
     authenticate,
     verifyToken: verifyEmailToken,
     resetToken: resetPasswordToken,

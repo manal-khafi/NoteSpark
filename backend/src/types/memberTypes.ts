@@ -11,5 +11,7 @@ export type MemberSummary = {
   isOwner: boolean;
   joinedAt: Date;
   teams: { id: number; name: string; role: TeamRole }[];
+  // true when the account is deactivated: the membership stays, shown with a badge.
+  deactivated: boolean;
   email?: string;
 };

@@ -11,6 +11,7 @@ const urls = {
   welcome: "https://app.notespark.test/",
   passwordReset: "http://localhost:5173/reset-password?token=abc_DEF-123&x=1",
   passwordChanged: "https://app.notespark.test/",
+  passwordUpdated: "https://app.notespark.test/forgot-password",
 };
 const cases = (Object.keys(emailTemplates) as (keyof typeof emailTemplates)[]).flatMap((name) =>
   languages.map((language) => [name, language] as const),
@@ -213,3 +214,24 @@ describe("invitation email content", () => {
     expect(invitationEmail("ar", { ...base, team: null }, url).text).toContain("قبول الدعوة");
   });
 });
+
+describe("password updated (Settings) email content", () => {
+  const url = "https://app.notespark.test/forgot-password";
+
+  it("says this device stays logged in and links to the forgot-password page", () => {
+    const en = emailTemplates.passwordUpdated("en", "Alex", url);
+    expect(en.subject).toBe("Your NoteSpark password was changed");
+    expect(en.text).toContain("If this wasn't you, reset your password now.");
+    expect(en.text).toContain("Every other device has been logged out.");
+    expect(en.text).toContain("Reset my password");
+    expect(en.text).toContain(url);
+  });
+
+  it("is translated, and right-to-left in Arabic", () => {
+    expect(emailTemplates.passwordUpdated("fr", "Alex", url).text).toContain("Réinitialiser mon mot de passe");
+    const ar = emailTemplates.passwordUpdated("ar", "Alex", url);
+    expect(ar.text).toContain("إعادة تعيين كلمة المرور");
+    expect(ar.html).toContain('dir="rtl"');
+  });
+});
+

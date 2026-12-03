@@ -9,7 +9,7 @@ const email = z
 
 const language = z.enum(["en", "fr", "ar"], { error: "Choose English, French or Arabic." }).optional();
 
-const password = z
+export const password = z
   .string({ error: "Use a password that meets all the requirements." })
   .min(8, "Use a password that meets all the requirements.")
   .regex(/[A-Z]/, "Use a password that meets all the requirements.")
@@ -45,6 +45,9 @@ export const loginSchema = z.object({
   email,
   password: z.string({ error: "Enter your password." }).min(1, "Enter your password.").max(1024),
 });
+
+// Same fields as login: the account's email and password.
+export const reactivateSchema = loginSchema;
 
 export const googleSchema = z.object({
   credential: z
@@ -86,6 +89,7 @@ export const resetPasswordSchema = z
 
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type ReactivateInput = z.infer<typeof reactivateSchema>;
 export type GoogleInput = z.infer<typeof googleSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 export type ResendVerificationInput = z.infer<typeof resendVerificationSchema>;

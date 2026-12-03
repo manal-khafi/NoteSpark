@@ -953,3 +953,26 @@
   width: 100%;
   min-width: 0;
 }
+
+/* A deactivated member in member and team lists. */
+.type-label.red {
+  background: #fdecea;
+  color: #a53a2a;
+}
+
+/* Login: a deactivated account, with the reactivate action. */
+.auth-flow .auth-deactivated {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px solid #f3c9bd;
+  border-radius: 10px;
+  background: #fff6f3;
+  color: #023047;
+}
+.auth-flow .auth-deactivated p {
+  margin: 0;
+  font-size: 13px;
+}

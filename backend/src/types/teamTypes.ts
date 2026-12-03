@@ -17,5 +17,7 @@ export type TeamMemberSummary = {
   avatarUrl: string | null;
   role: TeamRole;
   joinedAt: Date;
+  // true when the account is deactivated (the team place stays).
+  deactivated: boolean;
   email?: string;
 };

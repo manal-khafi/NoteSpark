@@ -292,7 +292,11 @@ describe("POST /api/auth/google", () => {
 
     const linked = await signInWithGoogle(googleToken({ email: linkedEmail, sub }));
     expect(linked.status).toBe(403);
-    expect(linked.body).toEqual({ message: "This account is deactivated." });
+    expect(linked.body).toEqual({
+      message: "This account is deactivated.",
+      code: "ACCOUNT_DEACTIVATED",
+      canReactivate: true,
+    });
     expect(sessionCookie(linked)).toBeUndefined();
 
     const passwordEmail = uniqueEmail();
@@ -473,3 +477,54 @@ describe("password login on a Google-only account", () => {
     expect(compare).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("POST /api/auth/google/reactivate", () => {
+  const reactivate = (credential: string) => request(app).post("/api/auth/google/reactivate").send({ credential });
+  const now = () => Math.floor(Date.now() / 1000);
+
+  it("reactivates an account the user deactivated, after a fresh Google sign-in", async () => {
+    const email = uniqueEmail();
+    const sub = `google-${randomUUID()}`;
+    await signInWithGoogle(googleToken({ email, sub }));
+    await prisma.user.update({
+      where: { email },
+      data: { isActive: false, deactivatedAt: new Date(), deactivatedBy: "user" },
+    });
+
+    const refused = await signInWithGoogle(googleToken({ email, sub, iat: now() }));
+    expect(refused.status).toBe(403);
+    expect(refused.body.code).toBe("ACCOUNT_DEACTIVATED");
+
+    // A Google token that is not recent is not enough.
+    const stale = await reactivate(googleToken({ email, sub, iat: now() - 3600 }));
+    expect(stale.status).toBe(401);
+    expect(stale.body.code).toBe("GOOGLE_REAUTH_REQUIRED");
+    expect((await prisma.user.findUniqueOrThrow({ where: { email } })).isActive).toBe(false);
+
+    const res = await reactivate(googleToken({ email, sub, iat: now() }));
+    expect(res.status).toBe(200);
+    expect(sessionCookie(res)).toBeDefined();
+    const saved = await prisma.user.findUniqueOrThrow({ where: { email } });
+    expect(saved).toMatchObject({ isActive: true, deactivatedAt: null, deactivatedBy: null, googleId: sub });
+  });
+
+  it("does not reactivate an account an administrator deactivated", async () => {
+    const email = uniqueEmail();
+    const sub = `google-${randomUUID()}`;
+    await signInWithGoogle(googleToken({ email, sub }));
+    await prisma.user.update({
+      where: { email },
+      data: { isActive: false, deactivatedAt: new Date(), deactivatedBy: "admin" },
+    });
+    const res = await reactivate(googleToken({ email, sub, iat: now() }));
+    expect(res.status).toBe(403);
+    expect(res.body.code).toBe("ACCOUNT_DEACTIVATED_BY_ADMIN");
+    expect(sessionCookie(res)).toBeUndefined();
+  });
+
+  it("refuses a credential Google does not accept", async () => {
+    const res = await reactivate("not-a-google-token");
+    expect(res.status).toBe(401);
+  });
+});
+

@@ -10,18 +10,36 @@ import type { AuthUser, AuthWorkspace, SessionPayload } from "../types/authTypes
 import { HttpError } from "../utils/errorUtils";
 import { sendVerificationEmail } from "./emailVerificationService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
-import type { GoogleInput, LoginInput, RegisterInput } from "../validators/authValidator";
+import { canReactivateAccount } from "../policies/accessPolicies";
+import type { GoogleInput, LoginInput, ReactivateInput, RegisterInput } from "../validators/authValidator";
 
 export const SALT_ROUNDS = 12;
 const INVALID_LOGIN = "Incorrect email or password. Please try again.";
 const DEACTIVATED = "This account is deactivated.";
+const DEACTIVATED_BY_ADMIN = "This account was deactivated by an administrator. Contact them to restore access.";
+const GOOGLE_AGAIN = "Please continue with Google again to confirm it’s you.";
+// A Google sign-in used to reactivate an account must be this recent.
+const GOOGLE_REACTIVATION_MAX_AGE_MS = 10 * 60 * 1000;
 const GOOGLE_FAILED = "Google sign-in failed. Please try again.";
 const NOT_VERIFIED = "Please verify your email address before logging in.";
 
 // Compared against when the email is unknown, so both cases take about as long.
 const DUMMY_HASH = bcrypt.hashSync(randomUUID(), SALT_ROUNDS);
 
-const authUserSelect = {
+// True only when there is a hash and the password matches it. Without a hash it still runs a
+// comparison, so accounts with and without a password take about as long.
+export async function passwordMatches(password: string, passwordHash: string | null | undefined): Promise<boolean> {
+  const valid = await bcrypt.compare(password, passwordHash ?? DUMMY_HASH);
+  return valid && !!passwordHash;
+}
+
+// Sent only after the credentials were checked, so it never reveals that an account exists.
+// canReactivate is false when an administrator deactivated the account.
+function deactivatedError(deactivatedBy: "user" | "admin" | null): HttpError {
+  return new HttpError(403, DEACTIVATED, "ACCOUNT_DEACTIVATED", { canReactivate: deactivatedBy !== "admin" });
+}
+
+export const authUserSelect = {
   id: true,
   firstName: true,
   lastName: true,
@@ -142,20 +160,57 @@ function isUniqueViolation(error: unknown) {
 export async function loginUser(input: LoginInput): Promise<AuthUser> {
   const user = await prisma.user.findUnique({
     where: { email: input.email },
-    select: { ...authUserSelect, passwordHash: true, isActive: true },
+    select: { ...authUserSelect, passwordHash: true, isActive: true, deactivatedBy: true },
   });
-  const valid = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !user.passwordHash || !valid) throw new HttpError(401, INVALID_LOGIN);
-  if (!user.isActive) throw new HttpError(403, DEACTIVATED);
+  if (!(await passwordMatches(input.password, user?.passwordHash)) || !user) {
+    throw new HttpError(401, INVALID_LOGIN);
+  }
   // Only reached with the right password, so it does not reveal which emails exist.
+  if (!user.isActive) throw deactivatedError(user.deactivatedBy);
   if (!user.emailVerifiedAt) throw new HttpError(403, NOT_VERIFIED, "EMAIL_NOT_VERIFIED");
 
-  const { passwordHash: _hash, isActive: _active, ...authUser } = user;
+  const { passwordHash: _hash, isActive: _active, deactivatedBy: _by, ...authUser } = user;
+  return authUser;
+}
+
+// Same checks as login, for an account the user deactivated themselves: the right password
+// reactivates it and logs in. Wrong credentials get the login error, so nothing is revealed.
+// An account that is already active simply logs in.
+export async function reactivateWithPassword(input: ReactivateInput): Promise<AuthUser> {
+  const user = await prisma.user.findUnique({
+    where: { email: input.email },
+    select: { id: true, passwordHash: true, isActive: true, deactivatedBy: true, emailVerifiedAt: true },
+  });
+  if (!(await passwordMatches(input.password, user?.passwordHash)) || !user) {
+    throw new HttpError(401, INVALID_LOGIN);
+  }
+  if (!user.isActive && !canReactivateAccount(user)) {
+    throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
+  }
+  if (!user.emailVerifiedAt) throw new HttpError(403, NOT_VERIFIED, "EMAIL_NOT_VERIFIED");
+  return reactivate(user.id);
+}
+
+// Sets the account active again and clears who deactivated it and when. Only an account the
+// user deactivated themselves changes (checked again in the update).
+async function reactivate(userId: number): Promise<AuthUser> {
+  await prisma.user.updateMany({
+    where: { id: userId, isActive: false, NOT: { deactivatedBy: "admin" } },
+    data: { isActive: true, deactivatedAt: null, deactivatedBy: null },
+  });
+  const user = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { ...authUserSelect, isActive: true, deactivatedBy: true },
+  });
+  if (!user.isActive) throw deactivatedError(user.deactivatedBy);
+  const { isActive: _active, deactivatedBy: _by, ...authUser } = user;
   return authUser;
 }
 
 type GoogleProfile = {
   googleId: string;
+  // When Google issued the ID token (ms), if it says.
+  issuedAt?: number;
   email: string;
   givenName?: string;
   familyName?: string;
@@ -181,6 +236,7 @@ async function verifyGoogleCredential(credential: string): Promise<GoogleProfile
   }
   return {
     googleId: payload.sub,
+    issuedAt: typeof payload.iat === "number" ? payload.iat * 1000 : undefined,
     email: payload.email.trim().toLowerCase(),
     givenName: payload.given_name,
     familyName: payload.family_name,
@@ -189,8 +245,33 @@ async function verifyGoogleCredential(credential: string): Promise<GoogleProfile
 }
 
 export async function loginWithGoogle(input: GoogleInput): Promise<AuthUser> {
+  return loginWithGoogleProfile(await verifyGoogleCredential(input.credential), input.language);
+}
+
+// Reactivates an account the user deactivated themselves, after a fresh Google sign-in (an ID
+// token issued in the last 10 minutes, verified with Google again here), then logs in exactly
+// like loginWithGoogle. The account is the one linked to this Google account or, if none is,
+// the one with the same (Google-verified) email address, which then gets linked as usual.
+export async function reactivateWithGoogle(input: GoogleInput): Promise<AuthUser> {
   const google = await verifyGoogleCredential(input.credential);
-  const select = { ...authUserSelect, isActive: true } satisfies Prisma.UserSelect;
+  if (!google.issuedAt || Date.now() - google.issuedAt > GOOGLE_REACTIVATION_MAX_AGE_MS) {
+    throw new HttpError(401, GOOGLE_AGAIN, "GOOGLE_REAUTH_REQUIRED");
+  }
+  const select = { id: true, isActive: true, deactivatedBy: true } satisfies Prisma.UserSelect;
+  const account =
+    (await prisma.user.findUnique({ where: { googleId: google.googleId }, select })) ??
+    (await prisma.user.findFirst({ where: { email: google.email, googleId: null }, select }));
+  if (account && !account.isActive) {
+    if (!canReactivateAccount(account)) {
+      throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
+    }
+    await reactivate(account.id);
+  }
+  return loginWithGoogleProfile(google, input.language);
+}
+
+async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInput["language"]): Promise<AuthUser> {
+  const select = { ...authUserSelect, isActive: true, deactivatedBy: true } satisfies Prisma.UserSelect;
 
   // Google has verified the address (email_verified is checked above).
   const now = new Date();
@@ -220,7 +301,7 @@ export async function loginWithGoogle(input: GoogleInput): Promise<AuthUser> {
   if (sameEmail) {
     // Already linked to another Google account: refuse, and keep the stored link.
     if (sameEmail.googleId) throw new HttpError(401, GOOGLE_FAILED);
-    if (!sameEmail.isActive) throw new HttpError(403, DEACTIVATED);
+    if (!sameEmail.isActive) throw deactivatedError(sameEmail.deactivatedBy);
     const becomesVerified = !sameEmail.emailVerifiedAt;
     const linkedUser = await prisma.$transaction(async (tx) => {
       // Only one sign-in can link the account (and send the welcome email), even if two
@@ -250,7 +331,7 @@ export async function loginWithGoogle(input: GoogleInput): Promise<AuthUser> {
       email: google.email,
       googleId: google.googleId,
       avatarUrl: google.picture || null,
-      preferredLanguage: input.language ?? "en",
+      preferredLanguage: language ?? "en",
       emailVerifiedAt: now,
     });
     void sendWelcomeEmailInBackground(user);
@@ -262,9 +343,11 @@ export async function loginWithGoogle(input: GoogleInput): Promise<AuthUser> {
   }
 }
 
-function activeUser<T extends AuthUser & { isActive: boolean }>(user: T): AuthUser {
-  if (!user.isActive) throw new HttpError(403, DEACTIVATED);
-  const { isActive: _active, ...authUser } = user;
+function activeUser<T extends AuthUser & { isActive: boolean; deactivatedBy: "user" | "admin" | null }>(
+  user: T,
+): AuthUser {
+  if (!user.isActive) throw deactivatedError(user.deactivatedBy);
+  const { isActive: _active, deactivatedBy: _by, ...authUser } = user;
   return authUser;
 }
 

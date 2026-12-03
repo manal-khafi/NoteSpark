@@ -898,7 +898,9 @@ function WorkspaceApp() {
             onComplete={(account) => {
               return hub.authenticate(account);
             }}
-            onGoogleCredential={hub.signInWithGoogle}
+            onGoogleCredential={hub.signInWithGoogleOutcome}
+            onReactivate={hub.reactivate}
+            notice={hub.authNotice}
             onExplore={() => setAuthMode(null)}
           />
         </div>

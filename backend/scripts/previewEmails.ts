@@ -15,6 +15,7 @@ const sampleUrls = {
   welcome: "http://localhost:5173/",
   passwordReset: "http://localhost:5173/reset-password?token=PREVIEW-ONLY-NOT-A-REAL-TOKEN",
   passwordChanged: "http://localhost:5173/",
+  passwordUpdated: "http://localhost:5173/forgot-password",
 } satisfies Record<keyof typeof emailTemplates, string>;
 
 rmSync(outDir, { recursive: true, force: true });

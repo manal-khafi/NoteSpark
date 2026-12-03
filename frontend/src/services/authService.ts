@@ -48,6 +48,18 @@ export async function loginWithGoogle(credential: string, language: Language): P
   return data.user;
 }
 
+// An account the user deactivated: the right email and password reactivate it and log in.
+export async function reactivate(input: LoginInput): Promise<AuthUser> {
+  const { data } = await api.post<{ user: AuthUser }>("/auth/reactivate", input);
+  return data.user;
+}
+
+// Same with a fresh Google sign-in (the credential from Google's button, a few minutes old at most).
+export async function reactivateWithGoogle(credential: string, language: Language): Promise<AuthUser> {
+  const { data } = await api.post<{ user: AuthUser }>("/auth/google/reactivate", { credential, language });
+  return data.user;
+}
+
 export async function logout(): Promise<void> {
   await api.post("/auth/logout");
 }
@@ -98,6 +110,25 @@ export function resendErrorMessage(error: unknown): string {
   if (!status) return "We couldn’t reach the server. Check your connection and try again.";
   if (status === 429) return "Too many requests. Please wait a few minutes and try again.";
   if (status === 400) return "Enter a valid email address.";
+  return "Something went wrong. Please try again.";
+}
+
+// True when a login (password or Google) found a deactivated account. canReactivate is false
+// when an administrator deactivated it.
+export function deactivatedAccount(error: unknown): { canReactivate: boolean } | null {
+  const { code, details } = (error ?? {}) as Partial<ApiError>;
+  if (code !== "ACCOUNT_DEACTIVATED") return null;
+  return { canReactivate: details?.canReactivate !== false };
+}
+
+export function reactivateErrorMessage(error: unknown): string {
+  const { status, code } = (error ?? {}) as Partial<ApiError>;
+  if (!status) return "We couldn’t reach the server. Check your connection and try again.";
+  if (status === 429) return "Too many attempts. Please wait a few minutes and try again.";
+  if (code === "ACCOUNT_DEACTIVATED_BY_ADMIN")
+    return "This account was deactivated by an administrator. Contact them to restore access.";
+  if (code === "GOOGLE_REAUTH_REQUIRED") return "Please continue with Google again to confirm it’s you.";
+  if (status === 401) return "Incorrect email or password. Please try again.";
   return "Something went wrong. Please try again.";
 }
 

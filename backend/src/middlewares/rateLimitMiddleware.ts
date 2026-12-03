@@ -132,3 +132,44 @@ function invitationTokenLimiter() {
 }
 export const invitationPreviewLimiter = invitationTokenLimiter();
 export const invitationResponseLimiter = invitationTokenLimiter();
+
+// ---------------------------------------------------------------------------
+// Settings and reactivation
+
+// Off in tests, like every limiter, except for a request that asks for it with this header,
+// so the tests can check these limits. Has no effect outside tests.
+export const TEST_RATE_LIMIT_HEADER = "x-test-rate-limit";
+const skipUnlessTested = (req: Request) => envConfig.isTest && req.get(TEST_RATE_LIMIT_HEADER) !== "on";
+
+// Checks the current password: 5 per 15 minutes per user (after requireAuth).
+function perUserPasswordLimiter() {
+  return rateLimit({
+    windowMs: WINDOW_MS,
+    limit: 5,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: skipUnlessTested,
+    keyGenerator: (req) => `user:${req.user?.id ?? 0}`,
+    handler: (_req, res) => {
+      res.status(429).json({ message: "Too many attempts. Please wait a few minutes and try again." });
+    },
+  });
+}
+export const changePasswordLimiter = perUserPasswordLimiter();
+export const deactivateLimiter = perUserPasswordLimiter();
+
+// Reactivating an account: like login, 10 per 15 minutes per IP.
+function reactivationLimiter() {
+  return rateLimit({
+    windowMs: WINDOW_MS,
+    limit: 10,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    skip: skipUnlessTested,
+    handler: (_req, res) => {
+      res.status(429).json({ message: "Too many attempts. Please wait a few minutes and try again." });
+    },
+  });
+}
+export const reactivateLimiter = reactivationLimiter();
+export const googleReactivateLimiter = reactivationLimiter();

@@ -1,13 +1,15 @@
 import type { Request, Response } from "express";
-import { prisma } from "../lib/prismaClient";
 import { SESSION_COOKIE, SESSION_MAX_AGE_MS, sessionCookieOptions } from "../config/authConfig";
 import {
   createSessionForUser,
   listWorkspaces,
   loginUser,
   loginWithGoogle,
+  reactivateWithGoogle,
+  reactivateWithPassword,
   registerUser,
 } from "../services/authService";
+import { getProfile } from "../services/userService";
 import {
   RESEND_MESSAGE,
   resendVerificationInBackground,
@@ -70,6 +72,18 @@ export async function google(req: Request, res: Response) {
   res.json({ user });
 }
 
+export async function reactivate(req: Request, res: Response) {
+  const user = await reactivateWithPassword(req.body);
+  await startSession(res, user);
+  res.json({ user });
+}
+
+export async function reactivateGoogle(req: Request, res: Response) {
+  const user = await reactivateWithGoogle(req.body);
+  await startSession(res, user);
+  res.json({ user });
+}
+
 export function logout(_req: Request, res: Response) {
   res.clearCookie(SESSION_COOKIE, sessionCookieOptions);
   res.status(204).end();
@@ -77,14 +91,9 @@ export function logout(_req: Request, res: Response) {
 
 export async function me(req: Request, res: Response) {
   if (!req.user) throw new HttpError(401, "Please log in to continue.");
-  // hasPassword lets the app ask for the password only where one exists (Google-only accounts
-  // have none). The hash itself is never sent.
-  const { passwordHash } = await prisma.user.findUniqueOrThrow({
-    where: { id: req.user.id },
-    select: { passwordHash: true },
-  });
+  // The same profile as GET /api/users/me (hasPassword, hasGoogle; never a hash or token).
   res.json({
-    user: { ...req.user, hasPassword: passwordHash !== null },
+    user: await getProfile(req.user.id),
     workspaces: await listWorkspaces(req.user.id),
   });
 }

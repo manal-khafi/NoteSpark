@@ -165,10 +165,16 @@ export default function AuthFlow({
   invitedEmail = "",
   verifyToken = null,
   resetToken = null,
+  notice = "",
+  onReactivate,
 }: {
   initialMode: string;
   onComplete: (account: AuthCandidate) => Promise<AuthOutcome>;
-  onGoogleCredential: (credential: string) => Promise<string>;
+  onGoogleCredential: (credential: string) => Promise<AuthOutcome>;
+  // Reactivates a deactivated account (the user's own choice), then logs in. "" or an error key.
+  onReactivate: (input: { email: string; password: string } | { credential: string }) => Promise<string>;
+  // A message for the login screen, such as "Your account is deactivated".
+  notice?: string;
   onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
@@ -187,8 +193,17 @@ export default function AuthFlow({
           : "Invalid"
         : initialMode === "Register"
           ? "Register"
-          : "Login",
+          : initialMode === "Forgot"
+            ? "Forgot"
+            : "Login",
   );
+  // Set when a login (password or Google) found a deactivated account. Kept in memory only:
+  // the password stays in its field, the Google credential is a few minutes old at most.
+  const [deactivated, setDeactivated] = useState<
+    { canReactivate: boolean; credential?: string } | null
+  >(null);
+  const [reactivating, setReactivating] = useState(false);
+  const [reactivateError, setReactivateError] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState(invitedEmail);
@@ -248,6 +263,8 @@ export default function AuthFlow({
     setGoogleError("");
     setLoginError("");
     setNotVerified(false);
+    setDeactivated(null);
+    setReactivateError("");
     setResendStatus("");
     setResendError("");
     setResetStatus("");
@@ -372,8 +389,14 @@ export default function AuthFlow({
       setGoogleLoading(true);
       setGoogleError("");
       setLoginError("");
-      const error = await onGoogleCredential(credential);
-      setGoogleError(error);
+      setDeactivated(null);
+      setReactivateError("");
+      const outcome = await onGoogleCredential(credential);
+      if (outcome.code === "ACCOUNT_DEACTIVATED") {
+        setDeactivated({ canReactivate: outcome.canReactivate !== false, credential });
+      } else {
+        setGoogleError(outcome.error ?? "");
+      }
       setGoogleLoading(false);
     },
     [onGoogleCredential],
@@ -449,7 +472,10 @@ export default function AuthFlow({
           startResendTimer();
           return;
         }
-        setLoginError(result.error ?? "");
+        const isDeactivated = result.code === "ACCOUNT_DEACTIVATED";
+        setLoginError(isDeactivated ? "" : (result.error ?? ""));
+        setDeactivated(isDeactivated ? { canReactivate: result.canReactivate !== false } : null);
+        setReactivateError("");
         setNotVerified(result.code === "EMAIL_NOT_VERIFIED");
         setResendStatus("");
         setResendError("");
@@ -471,10 +497,49 @@ export default function AuthFlow({
         {tr(titles[screen])}
       </h1>
       <p>{tr(descriptions[screen], screen === "VerifySent" ? { email } : {})}</p>
+      {notice && screen === "Login" && !deactivated && (
+        <p className="settings-success" role="status">
+          {tr(notice)}
+        </p>
+      )}
       {loginError && (
         <p className="settings-error" role="alert">
           {tr(loginError)}
         </p>
+      )}
+      {(screen === "Login" || screen === "Register") && deactivated && (
+        <div className="auth-deactivated" role="alert">
+          <strong>{tr("This account is deactivated.")}</strong>
+          {deactivated.canReactivate ? (
+            <>
+              <p>{tr("Your notes, tasks and workspaces were kept. Reactivate your account to pick up where you left off.")}</p>
+              <button
+                type="button"
+                className="button primary"
+                disabled={reactivating}
+                onClick={async () => {
+                  setReactivating(true);
+                  setReactivateError("");
+                  const error = await onReactivate(
+                    deactivated.credential ? { credential: deactivated.credential } : { email, password },
+                  );
+                  setReactivating(false);
+                  if (error) setReactivateError(error);
+                }}
+              >
+                {reactivating && <span className="auth-spinner" aria-hidden="true" />}
+                {reactivating ? tr("Reactivating...") : tr("Reactivate my account")}
+              </button>
+              {reactivateError && (
+                <p className="settings-error" role="alert">
+                  {tr(reactivateError)}
+                </p>
+              )}
+            </>
+          ) : (
+            <p>{tr("This account was deactivated by an administrator. Contact them to restore access.")}</p>
+          )}
+        </div>
       )}
       {screen === "Login" && notVerified && (
         <div className="auth-verify-resend">

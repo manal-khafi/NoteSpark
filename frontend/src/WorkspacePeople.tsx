@@ -41,6 +41,11 @@ function RoleBadge({ member }: { member: Pick<Member, "role" | "isOwner"> }) {
   );
 }
 
+// A deactivated account keeps its membership; this badge says why they no longer take part.
+function DeactivatedBadge({ person }: { person: { deactivated?: boolean } }) {
+  return person.deactivated ? <span className="type-label red">{tr("Deactivated")}</span> : null;
+}
+
 function TeamRoleBadge({ role }: { role: TeamRole }) {
   return role === "lead" ? (
     <span className="type-label purple">{tr("Team Lead")}</span>
@@ -255,6 +260,7 @@ function MembersSection({
                   tr("No teams")}
               </small>
             </div>
+            <DeactivatedBadge person={m} />
             <RoleBadge member={m} />
             {editable && (
               <>
@@ -361,7 +367,8 @@ function MembershipDangerZone({
   const ids = { danger: useId() };
   const [dialog, setDialog] = useState<"leave" | "transfer" | null>(null);
   const isOwner = hub.access?.isOwner ?? false;
-  const candidates = members.filter((m) => m.id !== hub.userId);
+  // A deactivated account can't become the owner.
+  const candidates = members.filter((m) => m.id !== hub.userId && !m.deactivated);
   return (
     <section className="panel hub-danger-zone" aria-labelledby={ids.danger}>
       <h2 id={ids.danger}>{tr("Your membership")}</h2>
@@ -851,7 +858,8 @@ function TeamPanel({
   const [error, setError] = useState("");
   const [removing, setRemoving] = useState<TeamMember | null>(null);
   const list = teamMembers.items;
-  const available = members.filter((m) => !list?.some((t) => t.id === m.id));
+  // Deactivated accounts can't be added to a team.
+  const available = members.filter((m) => !m.deactivated && !list?.some((t) => t.id === m.id));
   const run = async (action: () => Promise<void>, message: string) => {
     setBusy(true);
     setError("");
@@ -895,6 +903,7 @@ function TeamPanel({
               </strong>
               {m.email && <span>{m.email}</span>}
             </div>
+            <DeactivatedBadge person={m} />
             <TeamRoleBadge role={m.role} />
             {isAdmin && (
               <select
