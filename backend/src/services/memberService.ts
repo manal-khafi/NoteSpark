@@ -13,6 +13,7 @@ import type { MemberResource, WorkspaceAccess } from "../types/accessTypes";
 import type { MemberSummary } from "../types/memberTypes";
 import { HttpError } from "../utils/errorUtils";
 import { FORBIDDEN, lockWorkspaceAccess } from "./accessService";
+import { record } from "./auditService";
 import {
   notifyOwnershipTransferred,
   notifyRemovedFromWorkspace,
@@ -137,6 +138,20 @@ export async function changeMemberRole(access: WorkspaceAccess, userId: number, 
       data: { role },
       select: { userId: true, role: true, isOwner: true },
     });
+    if (member.role !== role) {
+      await record(
+        {
+          workspaceId: access.workspaceId,
+          actorId: access.userId,
+          action: "MEMBER_ROLE_CHANGED",
+          entityType: "member",
+          entityId: userId,
+          targetUserId: userId,
+          metadata: { fromRole: member.role, toRole: role },
+        },
+        tx,
+      );
+    }
     return { result: { id: updated.userId, role: updated.role, isOwner: updated.isOwner }, previousRole: member.role };
   });
   // Only when the role really changed.
@@ -146,8 +161,20 @@ export async function changeMemberRole(access: WorkspaceAccess, userId: number, 
 
 export async function removeMember(access: WorkspaceAccess, userId: number): Promise<void> {
   await prisma.$transaction(async (tx) => {
-    await assertCanActOnMember(tx, access, userId, SELF_REMOVE, canRemoveMember);
+    const member = await assertCanActOnMember(tx, access, userId, SELF_REMOVE, canRemoveMember);
     await removeMembership(tx, access.workspaceId, userId);
+    await record(
+      {
+        workspaceId: access.workspaceId,
+        actorId: access.userId,
+        action: "MEMBER_REMOVED",
+        entityType: "member",
+        entityId: userId,
+        targetUserId: userId,
+        metadata: { role: member.role },
+      },
+      tx,
+    );
   });
   await notifySafely(() => notifyRemovedFromWorkspace(access, userId));
 }
@@ -160,6 +187,17 @@ export async function leaveWorkspace(access: WorkspaceAccess): Promise<void> {
     if (fresh.isOwner) throw new HttpError(409, OWNER_MUST_TRANSFER, "OWNER_MUST_TRANSFER");
     if (!canLeaveWorkspace(fresh)) throw new HttpError(403, FORBIDDEN);
     await removeMembership(tx, fresh.workspaceId, fresh.userId);
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "MEMBER_LEFT",
+        entityType: "member",
+        entityId: fresh.userId,
+        metadata: { role: fresh.role },
+      },
+      tx,
+    );
   });
 }
 
@@ -208,6 +246,19 @@ export async function transferOwnership(
       where: { workspaceId_userId: { workspaceId: fresh.workspaceId, userId: targetId } },
       data: { isOwner: true, role: "admin" },
     });
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "OWNERSHIP_TRANSFERRED",
+        entityType: "member",
+        entityId: targetId,
+        targetUserId: targetId,
+        // The new owner becomes an admin if they were a member.
+        metadata: { previousRole: target.role },
+      },
+      tx,
+    );
   });
   await notifySafely(() => notifyOwnershipTransferred(access, targetId));
 }

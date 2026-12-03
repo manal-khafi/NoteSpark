@@ -317,16 +317,18 @@ model Notification {
 
 model AuditLog {
   id          Int      @id @default(autoincrement())
-  userId      Int      @map("user_id")
-  workspaceId Int      @map("workspace_id")
+  userId      Int      @map("user_id") // the actor
+  workspaceId Int?     @map("workspace_id") // null = account event
   action      String
   entityType  String   @map("entity_type")
   entityId    Int?     @map("entity_id")
+  metadata    Json     @default("{}") // ids, names, snapshots
   createdAt   DateTime @default(now()) @map("created_at")
 
-  user      User      @relation(fields: [userId], references: [id])
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id])
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
   @@map("audit_logs")
 }

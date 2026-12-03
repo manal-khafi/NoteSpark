@@ -8,6 +8,7 @@ import WorkspacePeople from "./WorkspacePeople";
 import WorkspaceInvitations from "./WorkspaceInvitations";
 import { ServerInvitation } from "./InvitationPage";
 import { NotificationBell, ServerNotificationsPage, useNotificationFeed } from "./NotificationCenter";
+import { WorkspaceActivity } from "./ActivityLog";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -628,10 +629,10 @@ function WorkspaceApp() {
   useEffect(() => {
     if (
       (page === "Workspace" && !permissions.people) ||
-      (page === "Audit Log" && !permissions.auditLog)
+      (page === "Audit Log" && (!permissions.auditLog || hub.serverSession))
     )
       setPage("Dashboard");
-  }, [permissions.people, permissions.auditLog, page]);
+  }, [permissions.people, permissions.auditLog, page, hub.serverSession]);
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(""), 4000);
@@ -961,7 +962,8 @@ function WorkspaceApp() {
             <nav>
               {[
                 { name: "Workspace", icon: "users", show: permissions.people },
-                { name: "Audit Log", icon: "history", show: permissions.auditLog },
+                // Real accounts see the Activity section on the Workspace page instead.
+                { name: "Audit Log", icon: "history", show: permissions.auditLog && !hub.serverSession },
               ]
                 .filter((item) => item.show)
                 .map((item) => (
@@ -1818,6 +1820,11 @@ function WorkspaceApp() {
                       <WorkspacePeople key={hub.space.serverId} onNotify={notify} />
                     ) : undefined
                   }
+                  activityPanel={
+                    hub.serverSession && hub.space.serverId !== undefined ? (
+                      <WorkspaceActivity key={hub.space.serverId} workspaceId={hub.space.serverId} />
+                    ) : undefined
+                  }
                   invitationsPanel={
                     hub.serverSession && hub.space.serverId !== undefined ? (
                       <WorkspaceInvitations key={hub.space.serverId} onNotify={notify} />
@@ -1825,7 +1832,7 @@ function WorkspaceApp() {
                   }
                 />
               )}
-              {page === "Audit Log" && permissions.auditLog && (
+              {page === "Audit Log" && permissions.auditLog && !hub.serverSession && (
                 <>
                   <div className="page-toolbar">
                     <div className="search-field">

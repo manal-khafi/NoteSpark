@@ -126,6 +126,8 @@ afterEach(() => {
 afterAll(async () => {
   // Reset and verification tokens are deleted with their user (onDelete: Cascade).
   // These users have no workspaces.
+  // Audit entries keep their actor (RESTRICT): only these users' entries go first.
+  await prisma.auditLog.deleteMany({ where: { user: { email: { in: createdEmails } } } });
   await prisma.user.deleteMany({ where: { email: { in: createdEmails } } });
   await prisma.$disconnect();
 });

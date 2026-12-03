@@ -29,7 +29,7 @@ be renamed, edited or deleted.
 | Manage teams | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Invite people | ❌ | ❌ | ✅ | ✅ | ❌ |
 | Workspace settings | ❌ | ❌ | ✅ | ✅ | ✅ owner |
-| View the audit log | ❌ | ❌ | ✅ | ✅ | ✅ owner |
+| View the activity log (`GET /:workspaceId/audit-logs`, `canViewAuditLog`) | ❌ 403 | ❌ 403 | ✅ | ✅ | ❌ 404 (no activity log) |
 | Create a workspace (`POST /api/workspaces`) | any logged-in user: always a **team** workspace, the caller becomes owner and admin | | | | ❌ never personal |
 | List workspaces (`GET /api/workspaces`) | the caller's own memberships only | | | | ✅ listed first |
 | View a workspace (`GET /:workspaceId`) | ✅ | ✅ | ✅ | ✅ | ✅ owner |
@@ -256,6 +256,48 @@ Types (stored as a type plus a JSON payload of ids and names; the app translates
   read). Deleting a workspace deletes its notifications.
 - **Cleanup:** read notifications older than 90 days are deleted at startup and every 24 hours.
   Unread ones are kept.
+
+## Activity log (audit log)
+
+An append-only record of who did what. See `AUDIT_LOG.md` for how to record a new action.
+
+| Action | Rules | Rate limit |
+| --- | --- | --- |
+| Workspace activity (`GET /api/workspaces/:workspaceId/audit-logs?action=&actorId=&from=&to=&limit=&cursor=`) | `canViewAuditLog`: admins of a **team** workspace. Member 403, non-member 404, Personal workspace 404. Only this workspace's entries, never account events. Newest first; `limit` 1 to 50 (default 20); `cursor` is the last id of the previous page; `action` is one action name or a category (`workspace`, `members`, `teams`, `invitations`); `from` / `to` are ISO dates. | 60 per minute per user |
+| My account activity (`GET /api/users/me/activity?limit=&cursor=`) | `canViewAccountActivity`: the caller's own account events only (no workspace). Same pagination. | 60 per minute per user |
+| Change or delete an entry | No route and no service method. Entries go only through the 365-day cleanup, or with their workspace (database cascade). | — |
+
+Each entry returns only `id`, `action`, `actor` (`id`, name snapshot), `target` (`type`, `id`,
+name snapshot), `metadata` and `createdAt`.
+
+Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
+
+| Category | Actions | Recorded when |
+| --- | --- | --- |
+| workspace | `WORKSPACE_CREATED`, `WORKSPACE_UPDATED`, `WORKSPACE_DELETED`, `OWNERSHIP_TRANSFERRED` | creating; renaming or changing the description (only if something changed; the description's text is never stored); deleting (kept without a workspace, see below); transferring ownership |
+| members | `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT`, `MEMBER_ROLE_CHANGED` | joining through an invitation (not if already a member); an admin removing someone; leaving; a role change (not the same role again) |
+| teams | `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`, `TEAM_MEMBER_ADDED`, `TEAM_MEMBER_REMOVED`, `TEAM_ROLE_CHANGED` | the team actions (a rename to the same name or the same team role writes nothing; leaving a team yourself is recorded) |
+| invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |
+| account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account |
+| notes, tasks, tags | `NOTE_*`, `TASK_*`, `TAG_*` | reserved for the notes and tasks module |
+
+- **Same transaction:** every entry is written inside the action's own transaction, so the
+  action and its entry can't disagree. If the entry can't be written, the action is rolled
+  back (500) and one generic line is logged (no names, addresses or ids).
+- **Privacy:** metadata holds ids, names, roles, counts and flags only. Values that look like
+  an email address, a link or `token=` are refused, and so are keys about passwords, hashes,
+  tokens, links, URLs, IP addresses, user agents or content. The one exception: invitation
+  events keep the invited address under `email` (admins already see it in the invitations
+  list). Names typed by people have addresses and links replaced by `…` before the check, so
+  a name can never block an action. No IP addresses, user agents, passwords, tokens or note
+  content are stored.
+- **Snapshots:** the actor's and target's display names are stored with the entry, so it stays
+  readable after a rename, a removal or a deactivation.
+- **A deleted workspace:** its entries are deleted with it (`ON DELETE CASCADE`). The
+  `WORKSPACE_DELETED` entry is written without a workspace so the deletion itself stays on
+  record; no screen shows it.
+- **Retention:** entries older than 365 days are deleted at startup and every 24 hours.
+- Failed logins are not recorded (the rate limits cover them).
 
 ## Errors
 

@@ -62,6 +62,8 @@ afterAll(async () => {
   await prisma.workspace.deleteMany({
     where: { type: "personal", members: { some: { userId: { in: userIds }, isOwner: true } } },
   });
+  // Audit entries keep their actor (RESTRICT): only these users' entries go first.
+  await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
   await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   await prisma.$disconnect();
 });

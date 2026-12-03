@@ -194,3 +194,5 @@ function perUserMinuteLimiter(limit: number) {
 }
 export const notificationReadLimiter = perUserMinuteLimiter(60);
 export const notificationWriteLimiter = perUserMinuteLimiter(60);
+// The Activity log and account activity: 60 reads a minute per user.
+export const auditReadLimiter = perUserMinuteLimiter(60);

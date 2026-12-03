@@ -6,6 +6,7 @@ import { envConfig } from "./config/envConfig";
 import { errorHandler, notFoundHandler } from "./middlewares/errorMiddleware";
 import { accessRoutes } from "./routes/accessRoutes";
 import { authRoutes } from "./routes/authRoutes";
+import { auditRoutes } from "./routes/auditRoutes";
 import { invitationRoutes, workspaceInvitationRoutes } from "./routes/invitationRoutes";
 import { memberRoutes } from "./routes/memberRoutes";
 import { notificationRoutes } from "./routes/notificationRoutes";
@@ -26,7 +27,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", workspaceRoutes, accessRoutes);
-app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes);
+app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes, auditRoutes);
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);

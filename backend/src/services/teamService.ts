@@ -13,6 +13,7 @@ import type { WorkspaceAccess } from "../types/accessTypes";
 import type { TeamMemberSummary, TeamSummary } from "../types/teamTypes";
 import { HttpError } from "../utils/errorUtils";
 import { FORBIDDEN, TEAM_NOT_FOUND, findTeamInWorkspace, lockWorkspaceAccess } from "./accessService";
+import { record } from "./auditService";
 import { MEMBER_DEACTIVATED } from "./memberService";
 import {
   notifyAddedToTeam,
@@ -89,6 +90,17 @@ export async function createTeam(access: WorkspaceAccess, name: string) {
         data: { workspaceId: fresh.workspaceId, name },
         select: { id: true, name: true, createdAt: true },
       });
+      await record(
+        {
+          workspaceId: fresh.workspaceId,
+          actorId: fresh.userId,
+          action: "TEAM_CREATED",
+          entityType: "team",
+          entityId: team.id,
+          metadata: { teamId: team.id, teamName: team.name },
+        },
+        tx,
+      );
       return { ...team, memberCount: 0, myRole: null };
     });
   } catch (error) {
@@ -104,7 +116,22 @@ export async function renameTeam(access: WorkspaceAccess, teamId: number, name: 
       const team = await teamOr404(tx, fresh, teamId);
       assertCanManageTeams(fresh);
       await assertNameFree(tx, fresh.workspaceId, name, team.id);
-      return tx.team.update({ where: { id: team.id }, data: { name }, select: { id: true, name: true } });
+      const before = await teamName(tx, team.id);
+      const updated = await tx.team.update({ where: { id: team.id }, data: { name }, select: { id: true, name: true } });
+      if (before !== updated.name) {
+        await record(
+          {
+            workspaceId: fresh.workspaceId,
+            actorId: fresh.userId,
+            action: "TEAM_UPDATED",
+            entityType: "team",
+            entityId: team.id,
+            metadata: { teamId: team.id, fromName: before, toName: updated.name, teamName: updated.name },
+          },
+          tx,
+        );
+      }
+      return updated;
     });
   } catch (error) {
     if (isUniqueViolation(error)) throw new HttpError(409, TEAM_NAME_TAKEN, "TEAM_NAME_TAKEN");
@@ -126,6 +153,17 @@ export async function deleteTeam(access: WorkspaceAccess, teamId: number): Promi
       data: { visibility: "private", teamId: null },
     });
     await tx.team.delete({ where: { id: team.id } });
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "TEAM_DELETED",
+        entityType: "team",
+        entityId: team.id,
+        metadata: { teamId: team.id, teamName: name, memberCount: members.length, notesMadePrivate: notes.count },
+      },
+      tx,
+    );
     return { teamName: name, memberIds: members.map((m) => m.userId), notesMadePrivate: notes.count };
   });
   await notifySafely(() => notifyTeamDeleted(access, deleted));
@@ -188,10 +226,20 @@ export async function addTeamMember(access: WorkspaceAccess, teamId: number, use
       data: { teamId: team.id, userId, role },
       select: { userId: true, role: true },
     });
-    return {
-      result: { id: created.userId, role: created.role },
-      team: { teamId: team.id, teamName: await teamName(tx, team.id) },
-    };
+    const added = { teamId: team.id, teamName: await teamName(tx, team.id) };
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "TEAM_MEMBER_ADDED",
+        entityType: "team",
+        entityId: team.id,
+        targetUserId: userId,
+        metadata: { ...added, role },
+      },
+      tx,
+    );
+    return { result: { id: created.userId, role: created.role }, team: added };
   });
   await notifySafely(() => notifyAddedToTeam(access, team, userId, role));
   return result;
@@ -211,11 +259,22 @@ export async function changeTeamMemberRole(access: WorkspaceAccess, teamId: numb
       data: { role },
       select: { userId: true, role: true },
     });
-    return {
-      result: { id: updated.userId, role: updated.role },
-      team: { teamId: team.id, teamName: await teamName(tx, team.id) },
-      previousRole: target.role,
-    };
+    const changed = { teamId: team.id, teamName: await teamName(tx, team.id) };
+    if (target.role !== role) {
+      await record(
+        {
+          workspaceId: fresh.workspaceId,
+          actorId: fresh.userId,
+          action: "TEAM_ROLE_CHANGED",
+          entityType: "team",
+          entityId: team.id,
+          targetUserId: userId,
+          metadata: { ...changed, fromRole: target.role, toRole: role },
+        },
+        tx,
+      );
+    }
+    return { result: { id: updated.userId, role: updated.role }, team: changed, previousRole: target.role };
   });
   // Only when the role really changed.
   if (previousRole !== role) await notifySafely(() => notifyTeamRoleChanged(access, team, userId, role));
@@ -234,7 +293,21 @@ export async function removeTeamMember(access: WorkspaceAccess, teamId: number, 
       throw new HttpError(403, FORBIDDEN);
     }
     await tx.teamMember.delete({ where: { teamId_userId: { teamId: team.id, userId } } });
-    return { teamId: team.id, teamName: await teamName(tx, team.id) };
+    const removed = { teamId: team.id, teamName: await teamName(tx, team.id) };
+    // Leaving a team yourself is recorded too (actor and target are the same person).
+    await record(
+      {
+        workspaceId: fresh.workspaceId,
+        actorId: fresh.userId,
+        action: "TEAM_MEMBER_REMOVED",
+        entityType: "team",
+        entityId: team.id,
+        targetUserId: userId,
+        metadata: { ...removed, self: userId === fresh.userId },
+      },
+      tx,
+    );
+    return removed;
   });
   // Someone leaving a team themselves is not told about it.
   await notifySafely(() => notifyRemovedFromTeam(access, team, userId));

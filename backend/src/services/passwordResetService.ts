@@ -9,6 +9,7 @@ import { SALT_ROUNDS } from "./authService";
 import { sendEmail } from "./emailService";
 import { hashToken } from "./emailVerificationService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
+import { record as recordAudit } from "./auditService";
 
 const TOKEN_BYTES = 32;
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
@@ -123,6 +124,22 @@ export async function resetPasswordWithToken(token: string, password: string): P
       data: { passwordHash },
       select: { email: true, firstName: true, preferredLanguage: true },
     });
+    await recordAudit(
+      { actorId: record.userId, action: "PASSWORD_RESET", entityType: "user", entityId: record.userId },
+      tx,
+    );
+    if (verified.count === 1) {
+      await recordAudit(
+        {
+          actorId: record.userId,
+          action: "EMAIL_VERIFIED",
+          entityType: "user",
+          entityId: record.userId,
+          metadata: { method: "passwordReset" },
+        },
+        tx,
+      );
+    }
     return { user: updated, newlyVerified: verified.count === 1 };
   });
   void sendPasswordChangedEmailInBackground(user);

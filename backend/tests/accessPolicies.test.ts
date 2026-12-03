@@ -30,6 +30,7 @@ import {
   canShareNoteWithTeam,
   canTransferOwnership,
   canUpdateWorkspace,
+  canViewAccountActivity,
   canViewAuditLog,
   canViewMembers,
 } from "../src/policies/accessPolicies";
@@ -123,6 +124,18 @@ describe("workspace administration", () => {
       expect(policy(leadA)).toBe(false);
       expect(policy(plainMember)).toBe(false);
     }
+  });
+
+  it("the activity log: admins of a team workspace only, never in a Personal space", () => {
+    expect(canViewAuditLog(access({ type: "personal", role: "admin", isOwner: true }))).toBe(false);
+    expect(canViewAuditLog(admin)).toBe(true);
+    expect(canViewAuditLog(plainMember)).toBe(false);
+  });
+
+  it("account activity: the user's own account events only", () => {
+    expect(canViewAccountActivity(7, { userId: 7, workspaceId: null })).toBe(true);
+    expect(canViewAccountActivity(8, { userId: 7, workspaceId: null })).toBe(false);
+    expect(canViewAccountActivity(7, { userId: 7, workspaceId: 3 })).toBe(false);
   });
 
   it("gives no member, team or invitation permissions in a personal workspace", () => {

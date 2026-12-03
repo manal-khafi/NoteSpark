@@ -56,6 +56,8 @@ export function createFixtures(prefix: string) {
 
   async function cleanup() {
     await prisma.workspace.deleteMany({ where: { members: { some: { userId: { in: userIds } } } } });
+    // Audit entries keep their actor (RESTRICT): only these users' entries go first.
+    await prisma.auditLog.deleteMany({ where: { userId: { in: userIds } } });
     await prisma.user.deleteMany({ where: { id: { in: userIds } } });
   }
 

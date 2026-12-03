@@ -1855,6 +1855,7 @@ export function WorkspaceAdmin({
   onTags,
   people,
   invitationsPanel,
+  activityPanel,
 }: {
   onNotify: (text: string) => void;
   onTags: () => void;
@@ -1862,6 +1863,8 @@ export function WorkspaceAdmin({
   people?: ReactNode;
   // The real invitations section (server sessions, admins).
   invitationsPanel?: ReactNode;
+  // The Activity section (server sessions, admins of a team workspace).
+  activityPanel?: ReactNode;
 }) {
   const hub = useWorkspace();
   const { space, user, updateSpace, invitations, setInvitations } = hub;
@@ -2014,6 +2017,7 @@ export function WorkspaceAdmin({
       </>
       )}
       {real && hub.permissions.invite && invitationsPanel}
+      {real && hub.permissions.auditLog && activityPanel}
       {/* The demo keeps its simulated invitations. */}
       {!real && (
       <>
