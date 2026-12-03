@@ -140,6 +140,7 @@ export async function assertNotePolicy(
 
 export const ASSIGNEE_NOT_MEMBER = "Choose a member of this workspace.";
 export const ASSIGNEE_CANNOT_READ = "Choose someone who can access this note.";
+export const ASSIGNEE_DEACTIVATED = "This member’s account is deactivated. Choose someone else.";
 
 // Assigning a task (new or existing) to assigneeId; null means unassigned. Same rules as
 // canAssignTask, with clear errors:
@@ -160,7 +161,9 @@ export async function assertCanAssignTask(
 
   const assigneeAccess = await loadWorkspaceAccess(assigneeId, access.workspaceId);
   if (!assigneeAccess) throw new HttpError(400, ASSIGNEE_NOT_MEMBER);
-  if (!canBeTaskAssignee(note, { userId: assigneeId, access: assigneeAccess })) {
+  const assigneeAccount = await prisma.user.findUniqueOrThrow({ where: { id: assigneeId }, select: { isActive: true } });
+  if (!assigneeAccount.isActive) throw new HttpError(400, ASSIGNEE_DEACTIVATED, "MEMBER_DEACTIVATED");
+  if (!canBeTaskAssignee(note, { userId: assigneeId, access: assigneeAccess, isActive: assigneeAccount.isActive })) {
     throw new HttpError(400, ASSIGNEE_CANNOT_READ);
   }
   return note;

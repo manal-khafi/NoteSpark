@@ -69,7 +69,7 @@ describe("GET /members", () => {
     });
     expect(list.every((m) => !("email" in m))).toBe(true);
     expect(Object.keys(list[0]).sort()).toEqual(
-      ["avatarUrl", "firstName", "id", "isOwner", "joinedAt", "lastName", "role", "teams"].sort(),
+      ["avatarUrl", "deactivated", "firstName", "id", "isOwner", "joinedAt", "lastName", "role", "teams"].sort(),
     );
 
     const asAdmin = await call(admin).get(`${base}/members`);

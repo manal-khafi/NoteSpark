@@ -9,6 +9,9 @@ export type AuthUser = {
   emailVerifiedAt: string | null;
   // From GET /auth/me only: false for Google-only accounts, which have no password.
   hasPassword?: boolean;
+  // From GET /auth/me only.
+  hasGoogle?: boolean;
+  emailVerified?: boolean;
 };
 
 export type Language = "en" | "fr" | "ar";

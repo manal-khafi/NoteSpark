@@ -7,11 +7,13 @@ import {
   canManageTeamMembers,
   canManageTeams,
   canRemoveTeamMember,
+  canReceiveNewWork,
 } from "../policies/accessPolicies";
 import type { WorkspaceAccess } from "../types/accessTypes";
 import type { TeamMemberSummary, TeamSummary } from "../types/teamTypes";
 import { HttpError } from "../utils/errorUtils";
 import { FORBIDDEN, TEAM_NOT_FOUND, findTeamInWorkspace, lockWorkspaceAccess } from "./accessService";
+import { MEMBER_DEACTIVATED } from "./memberService";
 
 export const PERSONAL_NO_TEAMS = "Your Personal space has no teams.";
 export const TEAM_NAME_TAKEN = "A team with this name already exists in this workspace.";
@@ -125,7 +127,9 @@ export async function listTeamMembers(access: WorkspaceAccess, teamId: number): 
     select: {
       role: true,
       joinedAt: true,
-      user: { select: { id: true, firstName: true, lastName: true, avatarUrl: true, email: withEmail } },
+      user: {
+        select: { id: true, firstName: true, lastName: true, avatarUrl: true, isActive: true, email: withEmail },
+      },
     },
   });
   return rows.map(({ role, joinedAt, user }) => ({
@@ -135,6 +139,7 @@ export async function listTeamMembers(access: WorkspaceAccess, teamId: number): 
     avatarUrl: user.avatarUrl,
     role,
     joinedAt,
+    deactivated: !user.isActive,
     ...(withEmail && user.email ? { email: user.email } : {}),
   }));
 }
@@ -158,9 +163,10 @@ export async function addTeamMember(access: WorkspaceAccess, teamId: number, use
 
     const member = await tx.workspaceMember.findUnique({
       where: { workspaceId_userId: { workspaceId: fresh.workspaceId, userId } },
-      select: { userId: true },
+      select: { userId: true, user: { select: { isActive: true } } },
     });
     if (!member) throw new HttpError(400, NOT_WORKSPACE_MEMBER);
+    if (!canReceiveNewWork(member.user)) throw new HttpError(400, MEMBER_DEACTIVATED, "MEMBER_DEACTIVATED");
     if (await findTeamMember(tx, team.id, userId)) throw new HttpError(409, ALREADY_IN_TEAM, "ALREADY_IN_TEAM");
 
     const created = await tx.teamMember.create({

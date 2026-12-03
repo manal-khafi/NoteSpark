@@ -5,10 +5,14 @@ export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ message: "Not found." });
 };
 
-// Every error response is { message } (plus { code } when set). No stack traces or database details.
+// Every error response is { message } (plus { code } and any details when set). No stack traces or database details.
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
-    res.status(err.status).json(err.code ? { message: err.message, code: err.code } : { message: err.message });
+    res.status(err.status).json({
+      ...err.details,
+      message: err.message,
+      ...(err.code ? { code: err.code } : {}),
+    });
     return;
   }
   // Malformed JSON or an oversized body from express.json().

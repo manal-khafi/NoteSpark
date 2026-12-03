@@ -17,5 +17,7 @@ export type TeamMember = {
   avatarUrl: string | null;
   role: TeamRole;
   joinedAt: string;
+  // A deactivated account keeps its place; shown with a badge, never offered for new work.
+  deactivated: boolean;
   email?: string;
 };

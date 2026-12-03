@@ -20,6 +20,10 @@ import {
   canRemoveMember,
   canRemoveTeamMember,
   canRespondToInvitation,
+  canDeactivateAccount,
+  canReactivateAccount,
+  canReceiveNewWork,
+  deactivationBlockers,
   canShareNoteWithTeam,
   canTransferOwnership,
   canUpdateWorkspace,
@@ -332,3 +336,28 @@ describe("tasks", () => {
     expect(canCompleteTask(memberB, task(note({ workspaceId: OTHER_WS }), memberB.userId))).toBe(false);
   });
 });
+
+describe("account policies (Settings)", () => {
+  const ws = (id: number, type: "personal" | "team", memberCount: number) => ({ id, name: `W${id}`, type, memberCount });
+
+  it("deactivation is blocked only by owned team workspaces with other members", () => {
+    const owned = [ws(1, "personal", 1), ws(2, "team", 1), ws(3, "team", 2), ws(4, "team", 5)];
+    expect(deactivationBlockers(owned).map((w) => w.id)).toEqual([3, 4]);
+    expect(canDeactivateAccount(owned)).toBe(false);
+    expect(canDeactivateAccount([ws(1, "personal", 1), ws(2, "team", 1)])).toBe(true);
+    expect(canDeactivateAccount([])).toBe(true);
+  });
+
+  it("only a self-deactivated account can be reactivated by its owner", () => {
+    expect(canReactivateAccount({ isActive: false, deactivatedBy: "user" })).toBe(true);
+    expect(canReactivateAccount({ isActive: false, deactivatedBy: null })).toBe(true);
+    expect(canReactivateAccount({ isActive: false, deactivatedBy: "admin" })).toBe(false);
+    expect(canReactivateAccount({ isActive: true, deactivatedBy: null })).toBe(false);
+  });
+
+  it("a deactivated account gets no new work, and can't be a task assignee", () => {
+    expect(canReceiveNewWork({ isActive: true })).toBe(true);
+    expect(canReceiveNewWork({ isActive: false })).toBe(false);
+  });
+});
+

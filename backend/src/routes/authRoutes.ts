@@ -4,6 +4,8 @@ import {
   google,
   login,
   logout,
+  reactivate,
+  reactivateGoogle,
   me,
   register,
   resendVerification,
@@ -15,7 +17,9 @@ import {
   forgotPasswordEmailLimiter,
   forgotPasswordIpLimiter,
   googleLimiter,
+  googleReactivateLimiter,
   loginLimiter,
+  reactivateLimiter,
   registerLimiter,
   resendEmailLimiter,
   resendIpLimiter,
@@ -27,6 +31,7 @@ import {
   forgotPasswordSchema,
   googleSchema,
   loginSchema,
+  reactivateSchema,
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
@@ -38,6 +43,9 @@ export const authRoutes = Router();
 authRoutes.post("/register", registerLimiter, validateBody(registerSchema), register);
 authRoutes.post("/login", loginLimiter, validateBody(loginSchema), login);
 authRoutes.post("/google", googleLimiter, validateBody(googleSchema), google);
+// An account the user deactivated: the right credentials reactivate it and log in.
+authRoutes.post("/reactivate", reactivateLimiter, validateBody(reactivateSchema), reactivate);
+authRoutes.post("/google/reactivate", googleReactivateLimiter, validateBody(googleSchema), reactivateGoogle);
 authRoutes.post("/verify-email", verifyEmailLimiter, validateBody(verifyEmailSchema), verifyEmail);
 // Validated first, so the per-email limit counts the normalized address.
 authRoutes.post(

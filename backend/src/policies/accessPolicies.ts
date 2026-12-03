@@ -1,7 +1,9 @@
 import type { WorkspaceRole } from "@prisma/client";
 import type {
+  AccountStatus,
   MemberResource,
   NoteResource,
+  OwnedWorkspace,
   TaskAssignee,
   TaskResource,
   TeamMemberResource,
@@ -189,6 +191,7 @@ export function canAssignTaskToOthers(access: WorkspaceAccess, note: NoteResourc
 // a member of the note's team, or a workspace admin; for a private note, only its owner).
 export function canBeTaskAssignee(note: NoteResource, assignee: TaskAssignee): boolean {
   if (!assignee.access || assignee.access.userId !== assignee.userId) return false;
+  if (assignee.isActive === false) return false;
   return canReadNote(assignee.access, note);
 }
 
@@ -209,4 +212,28 @@ export function canCompleteTask(access: WorkspaceAccess, task: TaskResource): bo
   if (!inWorkspace(access, task.note)) return false;
   if (task.assignedToId === access.userId || ownsNote(access, task.note)) return true;
   return isAdmin(access) && canReadNote(access, task.note);
+}
+
+// ---------------------------------------------------------------------------
+// Accounts (Settings)
+
+// A deactivated account keeps its memberships, but can't be added to a team, be given a task or
+// receive ownership of a workspace.
+export function canReceiveNewWork(account: AccountStatus): boolean {
+  return account.isActive;
+}
+
+// Team workspaces that stop the user from deactivating their account: the ones they own that
+// still have other members (active or deactivated). Their Personal space never blocks.
+export function deactivationBlockers<T extends OwnedWorkspace>(owned: T[]): T[] {
+  return owned.filter((workspace) => workspace.type === "team" && workspace.memberCount > 1);
+}
+
+export function canDeactivateAccount(owned: OwnedWorkspace[]): boolean {
+  return deactivationBlockers(owned).length === 0;
+}
+
+// Only an account the user deactivated themselves can be reactivated by its owner.
+export function canReactivateAccount(account: { isActive: boolean; deactivatedBy: "user" | "admin" | null }): boolean {
+  return !account.isActive && account.deactivatedBy !== "admin";
 }

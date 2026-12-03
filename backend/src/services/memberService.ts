@@ -2,6 +2,7 @@ import type { Prisma, WorkspaceRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prismaClient";
 import {
+  canReceiveNewWork,
   canChangeMemberRole,
   canLeaveWorkspace,
   canRemoveMember,
@@ -25,6 +26,7 @@ export const INCORRECT_PASSWORD = "The password is incorrect. Please try again."
 export const TRANSFER_TO_SELF = "Choose another member to become the owner.";
 export const TARGET_OWNS_TOO_MANY = "This member already owns 10 team workspaces and can’t own another one.";
 export const OWNERSHIP_CHANGED = "The workspace changed. Please try again.";
+export const MEMBER_DEACTIVATED = "This member’s account is deactivated.";
 
 const isAdmin = (access: WorkspaceAccess) => access.role === "admin";
 
@@ -51,6 +53,7 @@ export async function listMembers(access: WorkspaceAccess): Promise<MemberSummar
           firstName: true,
           lastName: true,
           avatarUrl: true,
+          isActive: true,
           email: withEmail,
           teamMemberships: {
             where: { team: { workspaceId: access.workspaceId } },
@@ -70,6 +73,7 @@ export async function listMembers(access: WorkspaceAccess): Promise<MemberSummar
     isOwner,
     joinedAt,
     teams: user.teamMemberships.map(({ role: teamRole, team }) => ({ ...team, role: teamRole })),
+    deactivated: !user.isActive,
     // Only selected (and only returned) for workspace admins.
     ...(withEmail && user.email ? { email: user.email } : {}),
   }));
@@ -174,6 +178,8 @@ export async function transferOwnership(
     if (targetId === fresh.userId) throw new HttpError(400, TRANSFER_TO_SELF);
     const target = await findMember(tx, fresh.workspaceId, targetId);
     if (!target) throw new HttpError(404, MEMBER_NOT_FOUND);
+    const targetAccount = await tx.user.findUniqueOrThrow({ where: { id: targetId }, select: { isActive: true } });
+    if (!canReceiveNewWork(targetAccount)) throw new HttpError(400, MEMBER_DEACTIVATED, "MEMBER_DEACTIVATED");
 
     // The 10-workspace limit applies to the new owner too.
     const owned = await tx.workspaceMember.count({

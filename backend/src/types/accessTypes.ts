@@ -61,7 +61,15 @@ export type MemberResource = {
 export type TaskAssignee = {
   userId: number;
   access: WorkspaceAccess | null;
+  // false for a deactivated account, which keeps its memberships but can't be given new work.
+  isActive?: boolean;
 };
+
+// An account that someone wants to give a team place or a task to.
+export type AccountStatus = { isActive: boolean };
+
+// A team workspace the user owns, with how many members it has (the owner included).
+export type OwnedWorkspace = { id: number; name: string; type: "personal" | "team"; memberCount: number };
 
 // Returned by GET /api/workspaces/:workspaceId/access.
 export type AccessSummary = {

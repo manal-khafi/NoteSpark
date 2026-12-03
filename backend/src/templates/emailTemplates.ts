@@ -339,6 +339,81 @@ export function passwordChangedEmail(language: Language, firstName: string, appU
 }
 
 // ---------------------------------------------------------------------------
+// Password changed from Settings (the user stays logged in on the device they used)
+
+const passwordUpdatedCopy: Record<
+  Language,
+  {
+    subject: string;
+    preheader: string;
+    heading: string;
+    intro: string;
+    sessions: string;
+    warningTitle: string;
+    warning: string;
+    button: string;
+    reason: string;
+  }
+> = {
+  en: {
+    subject: "Your NoteSpark password was changed",
+    preheader: "Your password was just changed in Settings. If this wasn't you, reset it now.",
+    heading: "Your password was changed",
+    intro: "The password for your NoteSpark account was just changed from your account settings.",
+    sessions:
+      "You're still logged in on the device where you changed it. Every other device has been logged out.",
+    warningTitle: "Wasn't you?",
+    warning: "If this wasn't you, reset your password now.",
+    button: "Reset my password",
+    reason: "You're receiving this email because the password for your NoteSpark account was changed.",
+  },
+  fr: {
+    subject: "Votre mot de passe NoteSpark a été modifié",
+    preheader: "Votre mot de passe vient d’être modifié dans les paramètres. Si ce n’était pas vous, réinitialisez-le maintenant.",
+    heading: "Votre mot de passe a été modifié",
+    intro: "Le mot de passe de votre compte NoteSpark vient d’être modifié depuis les paramètres de votre compte.",
+    sessions:
+      "Vous restez connecté sur l’appareil utilisé pour ce changement. Tous les autres appareils ont été déconnectés.",
+    warningTitle: `Ce n’était pas vous${NBSP}?`,
+    warning: "Si ce n’était pas vous, réinitialisez votre mot de passe maintenant.",
+    button: "Réinitialiser mon mot de passe",
+    reason: "Vous recevez cet e-mail parce que le mot de passe de votre compte NoteSpark a été modifié.",
+  },
+  ar: {
+    subject: "تم تغيير كلمة مرورك على NoteSpark",
+    preheader: "تم تغيير كلمة مرورك للتو من الإعدادات. إذا لم تكن أنت، فأعِد تعيينها الآن.",
+    heading: "تم تغيير كلمة مرورك",
+    intro: "تم تغيير كلمة المرور لحسابك على NoteSpark للتو من إعدادات حسابك.",
+    sessions: "ما زلت مسجّل الدخول على الجهاز الذي استخدمته لتغييرها. تم تسجيل الخروج من جميع الأجهزة الأخرى.",
+    warningTitle: "لم تكن أنت؟",
+    warning: "إذا لم تكن أنت، فأعِد تعيين كلمة مرورك الآن.",
+    button: "إعادة تعيين كلمة المرور",
+    reason: "تصلك هذه الرسالة لأن كلمة المرور لحسابك على NoteSpark قد تغيّرت.",
+  },
+};
+
+// The button goes to the forgot-password page (no token in it).
+export function passwordUpdatedEmail(language: Language, firstName: string, forgotPasswordUrl: string): RenderedEmail {
+  const lang = language in passwordUpdatedCopy ? language : "en";
+  const copy = passwordUpdatedCopy[lang];
+  return renderEmail({
+    language: lang,
+    subject: copy.subject,
+    preheader: copy.preheader,
+    heading: copy.heading,
+    greeting: greeting[lang](firstName),
+    blocks: [
+      { type: "paragraph", text: copy.intro },
+      { type: "paragraph", text: copy.sessions },
+      { type: "tip", title: copy.warningTitle, text: copy.warning },
+    ],
+    button: { label: copy.button, url: forgotPasswordUrl },
+    linkFallback: linkFallback[lang],
+    footer: [copy.reason, tagline[lang]],
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Invitation to a workspace
 
 export type InvitationEmailDetails = {
@@ -447,4 +522,5 @@ export const emailTemplates = {
   welcome: welcomeEmail,
   passwordReset: passwordResetEmail,
   passwordChanged: passwordChangedEmail,
+  passwordUpdated: passwordUpdatedEmail,
 } as const;

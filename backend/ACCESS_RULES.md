@@ -48,7 +48,8 @@ The owner can never be demoted or removed.
 | Leave (`POST /leave`) | `canLeaveWorkspace` | ✅ | ✅ | ✅ | ❌ 409 `OWNER_MUST_TRANSFER` | ❌ 403 |
 | Transfer ownership (`POST /transfer-ownership`) | `canTransferOwnership` | ❌ | ❌ | ❌ | ✅ to another member | ❌ 403 |
 
-- **Members list:** id, first and last name, avatar, workspace role, `isOwner`, `joinedAt`, and the
+- **Members list:** id, first and last name, avatar, workspace role, `isOwner`, `joinedAt`,
+  `deactivated` (true for a deactivated account, which keeps its membership), and the
   member's teams in this workspace with their team role. The **email is only returned to
   workspace admins**. Ordered owner first, then admins, then members, by name.
 - **Role change:** in one transaction. The owner's role can never change; nobody changes their
@@ -62,7 +63,8 @@ The owner can never be demoted or removed.
   An admin removes themselves with Leave, not Remove (403 on Remove).
 - **Transfer ownership:** in one transaction the target becomes admin and owner, and the previous
   owner stays admin but is no longer owner. The target must be a member of this workspace (404
-  otherwise) and must not already own 10 team workspaces (409 `WORKSPACE_LIMIT`). The owner
+  otherwise), must not be deactivated (400 `MEMBER_DEACTIVATED`) and must not already own 10
+  team workspaces (409 `WORKSPACE_LIMIT`). The owner
   confirms with their password (400 `PASSWORD_INCORRECT`); a Google-only account, which has no
   password, confirms in the dialog only. Rate-limited to 5 per 15 minutes per user.
   `GET /api/auth/me` returns `user.hasPassword` so the app knows whether to ask for it.
@@ -140,7 +142,8 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
 - Team names are 2 to 60 characters (trimmed) and unique inside a workspace, ignoring case
   (409 `TEAM_NAME_TAKEN`). The same name can exist in another workspace.
 - Only people who are already members of the workspace can be added to a team (400
-  `Choose a member of this workspace.`); someone already in the team gets 409 `ALREADY_IN_TEAM`.
+  `Choose a member of this workspace.`); someone already in the team gets 409 `ALREADY_IN_TEAM`;
+  a deactivated account gets 400 `MEMBER_DEACTIVATED` (`canReceiveNewWork`).
 - **Deleting a team**, in one transaction: every note shared with that team goes back to
   `private` (and loses its team), then the team and its memberships are deleted. Notes of other
   teams are not touched, and the people stay in the workspace. The response says how many notes
@@ -178,11 +181,39 @@ note. The assignee and the note's author can always complete their task.
 | Create a task (unassigned) | anyone who can read the note, so always its author |
 | Assign a task to yourself | whenever you can create the task |
 | Assign a task to someone else | workspace admins and the lead of the note's team, on a note they can read |
-| Who can be the assignee | someone who can read the note: its author, a member of the note's team (team notes), or a workspace admin. On a private note, only its author |
+| Who can be the assignee | someone who can read the note: its author, a member of the note's team (team notes), or a workspace admin. On a private note, only its author. Never a deactivated account (400 `MEMBER_DEACTIVATED`) |
 | Complete a task | the assignee, the note's author, or a workspace admin **who can read the note** |
 
 The author of a team note who is not the team lead or an admin can create tasks and take them,
 but cannot assign them to others.
+
+## Settings (`/api/users/me`, the logged-in user only)
+
+Every route needs a session (`requireAuth`) and only ever acts on the session's own user.
+
+| Action | Rules | Rate limit |
+| --- | --- | --- |
+| Read the profile (`GET /api/users/me`) | id, names, email, avatar, language, `emailVerified`, `hasPassword`, `hasGoogle`. Never a hash, Google id or token. `GET /api/auth/me` returns the same user | — |
+| Edit the profile (`PATCH /api/users/me`) | `firstName`, `lastName` (trimmed, 1 to 100 characters) and `preferredLanguage` (en, fr, ar) only. Any other field (email, password, `isActive`, avatar...) is refused with 400 | — |
+| Change the password (`POST /api/users/me/password`) | `currentPassword` must match (400 `INVALID_CURRENT_PASSWORD`, no hints); `newPassword` follows the registration rules and must differ from the current one (400 `SAME_PASSWORD`). A Google-only account gets 400 `NO_PASSWORD_SET` and sets one through the reset email instead | 5 per 15 minutes per user |
+| Deactivate the account (`POST /api/users/me/deactivate`) | `password` for password accounts (400 `PASSWORD_INCORRECT`), `confirmEmail` (their own address) for Google-only accounts (400 `CONFIRM_EMAIL_MISMATCH`). Refused with 409 `OWNERSHIP_TRANSFER_REQUIRED` and the list of `workspaces` while they own a team workspace that has other members (`canDeactivateAccount`) | 5 per 15 minutes per user |
+| Reactivate (`POST /api/auth/reactivate`, no session) | `email` and `password`; wrong credentials get the login error (401). Only accounts the user deactivated themselves (`canReactivateAccount`; otherwise 403 `ACCOUNT_DEACTIVATED_BY_ADMIN`). Logs in | 10 per 15 minutes per IP, like login |
+| Reactivate with Google (`POST /api/auth/google/reactivate`, no session) | A Google ID token issued in the last 10 minutes (401 `GOOGLE_REAUTH_REQUIRED` otherwise), verified with Google again; same rules, then signs in like `POST /api/auth/google` | 10 per 15 minutes per IP |
+
+- **Password change:** the session token carries a fingerprint of the password hash, so every
+  other session stops working. The current device gets a new cookie and stays logged in. Unused
+  reset links are deleted. A "your password was changed" email is sent (in the account's
+  language) with a link to the forgot-password page only.
+- **Deactivation:** sets `isActive` false, `deactivatedAt` now and `deactivatedBy` `user` (the
+  schema stores who deactivated as `user` or `admin`, not an id), and clears the cookie.
+  **Nothing is deleted**: notes, tasks, memberships and team places stay. `requireAuth` only
+  accepts active accounts, so every session stops working, on every route. A deactivated
+  member is shown with a badge in member lists and can't be added to a team, given a task or
+  made owner.
+- **Login of a deactivated account:** 403 `ACCOUNT_DEACTIVATED` with `canReactivate`, **only
+  after the password (or Google) was verified**; wrong credentials get the usual 401, so it
+  never reveals that an account exists. Reactivation sets `isActive` true and clears
+  `deactivatedAt` and `deactivatedBy`.
 
 ## Errors
 
@@ -214,6 +245,16 @@ but cannot assign them to others.
 | Deleting with a `confirmName` that is not exactly the workspace name | 400 `CONFIRM_NAME_MISMATCH` |
 | Assigning a task to someone outside the workspace (by a caller allowed to assign) | 400 `Choose a member of this workspace.` |
 | Assigning a task to a workspace member who cannot read the note (by a caller allowed to assign) | 400 `Choose someone who can access this note.` |
+| Adding a deactivated account to a team, assigning it a task, or making it owner | 400 `MEMBER_DEACTIVATED` |
+| Wrong current password (Settings) | 400 `INVALID_CURRENT_PASSWORD` |
+| New password equal to the current one | 400 `SAME_PASSWORD` |
+| Changing the password of a Google-only account | 400 `NO_PASSWORD_SET` |
+| Deactivating: wrong password / wrong typed email | 400 `PASSWORD_INCORRECT` / `CONFIRM_EMAIL_MISMATCH` |
+| Deactivating while owning a team workspace with other members | 409 `OWNERSHIP_TRANSFER_REQUIRED` (+ `workspaces`) |
+| Logging in to a deactivated account (right credentials only) | 403 `ACCOUNT_DEACTIVATED` (+ `canReactivate`) |
+| Reactivating an account an administrator deactivated | 403 `ACCOUNT_DEACTIVATED_BY_ADMIN` |
+| Reactivating with Google using an old Google sign-in | 401 `GOOGLE_REAUTH_REQUIRED` |
+| Too many attempts | 429 |
 
 The assignee is only looked up for callers allowed to assign to others; anyone else gets the 403,
 whoever they pick, so nobody can use it to find out who is in the workspace.
@@ -225,6 +266,7 @@ whoever they pick, so nobody can use it to find out who is in the workspace.
 - Every lookup of a team or note is limited to the workspace in the route.
 - Access checks log nothing: no tokens, emails, names, note contents, or workspace names and descriptions.
   Invitations log no links, tokens or addresses either (a failed email logs one generic line).
+  Settings logs no passwords, tokens or addresses (a failed security email logs one generic line).
 
 ## Using it in a new route
 
