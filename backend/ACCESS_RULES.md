@@ -188,7 +188,8 @@ and the timestamps always come from the session and the server: a body with `aut
 
 | Action | Allowed | Rate limit |
 | --- | --- | --- |
-| List (`GET /notes`) | any member; **only notes they can read** (`readableNotesWhere`). Filters: `visibility`, `teamId`, `noteType`, `archived` (`false` by default, `true`, `all`), `pinned`, `authorId` (`me` or an id), `createdFrom` / `createdTo`, `tagId` / `tagIds` + `tagMatch` (`any` / `all`, the caller's own tags only, combined with the visibility filter). `sort` `updatedAt` (default) / `createdAt` / `title`, `order`, pinned first; `limit` 1 to 50 (default 20), opaque `cursor`. Each item has the **caller's** tags only | 120 reads per minute per user |
+| List (`GET /notes`) | any member; **only notes they can read** (`readableNotesWhere`). Filters: `visibility`, `teamId`, `noteType`, `archived` (`false` by default, `true`, `all`), `pinned`, `authorId` (`me` or an id), `createdFrom` / `createdTo`, `tagId` / `tagIds` + `tagMatch` (`any` / `all`, the caller's own tags only, combined with the visibility filter). `sort` `updatedAt` (default) / `createdAt` / `title` (or `relevance` with a search), `order`, pinned first; `limit` 1 to 50 (default 20), opaque `cursor`. Each item has the **caller's** tags only; the page has `total` (all matching notes) | 120 reads per minute per user |
+| Search (`GET /notes?q=`) | any member; the text match runs **only on notes that already passed `readableNotesWhere` and the other filters**, so another user's private note never appears (not for admins, not through a bullet, takeaway or tag). Matches title, content, bullets, takeaways and the **caller's own** tag names only; every word, ignoring case and accents. `q` 2 to 100 characters, up to 10 words; `sort=relevance` (default with `q`, 400 without). Not logged, not audited. See NOTES.md, Search | 30 searches per minute per user (separate from reads) |
 | Create (`POST /notes`) | any member, as the author. Private by default; `visibility: team` needs a `teamId` of this workspace (404) that the author is in (403 `NOT_IN_TEAM`). Personal workspace: always private (400 `PERSONAL_NOTES_PRIVATE`) | 60 writes per minute per user |
 | Read (`GET /notes/:noteId`) | `canReadNote`, else 404. With bullets and takeaways in order, the caller's tags, and `permissions` (`edit`, `delete`, `changeVisibility`) | 120 reads |
 | Update (`PATCH /notes/:noteId`) | not readable: 404; readable but not `canEditNote` (team members, team leads): 403. Changing `visibility`: the author only (403 `ONLY_AUTHOR_VISIBILITY`), with the same team rules as create. Stale `expectedUpdatedAt`: 409 `NOTE_CONFLICT` (with the current `updatedAt`), nothing saved. Tags are not changed here (tag routes) | 60 writes |
@@ -386,6 +387,8 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | A team note in a Personal workspace | 400 `PERSONAL_NOTES_PRIVATE` |
 | Saving a note changed since `expectedUpdatedAt` | 409 `NOTE_CONFLICT` (+ `updatedAt`) |
 | A bullet or takeaway id that isn't one of the note's | 400 `ITEM_NOT_FOUND` |
+| A search shorter than 2 or longer than 100 characters, more than 10 words, or `sort=relevance` without `q` | 400 (`Search for 2 to 100 characters.`, `Search for up to 10 words.`, `Sort by relevance needs a search.`) |
+| A cursor from another search, sort or order | 400 `Invalid cursor.` |
 | Someone else's tag, a tag of another workspace, or a missing one | 404 `Tag not found.` |
 | A tag name already used by the caller in this workspace, in any case | 409 `TAG_EXISTS` |
 | A 101st tag in a workspace | 409 `TAG_LIMIT_REACHED` |

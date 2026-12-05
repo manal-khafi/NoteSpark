@@ -26,6 +26,14 @@ export const NOTE_ITEM_MAX = 1_000;
 export const MAX_BULLETS = 200;
 export const MAX_TAKEAWAYS = 50;
 export const NOTE_PAGE_SIZE = 20;
+export const NOTE_SEARCH_MIN = 2;
+export const NOTE_SEARCH_MAX = 100;
+
+// Search results (GET /notes?q=): where a note matched, and plain-text positions to highlight.
+export const SEARCH_FIELDS = ["title", "content", "bullet", "takeaway", "tag"] as const;
+export type SearchField = (typeof SEARCH_FIELDS)[number];
+export type TextRange = { start: number; length: number };
+export type NoteSnippet = { field: "content" | "bullet" | "takeaway"; text: string; start: number; length: number; ranges: TextRange[] };
 
 export type NoteItem = { id: number; content: string; position: number };
 export type NoteAuthor = { id: number; name: string };
@@ -46,11 +54,19 @@ export type NoteListItem = {
   tags: TagRef[];
   createdAt: string;
   updatedAt: string;
+  // Only in search results.
+  matchedIn?: SearchField[];
+  titleMatches?: TextRange[];
+  snippet?: NoteSnippet | null;
 };
 
-export type NotePage = { notes: NoteListItem[]; nextCursor: string | null };
+// total: every note that matches, over all pages.
+export type NotePage = { notes: NoteListItem[]; nextCursor: string | null; total: number };
 
-export type NoteDetail = Omit<NoteListItem, "preview" | "bulletCount" | "takeawayCount"> & {
+export type NoteDetail = Omit<
+  NoteListItem,
+  "preview" | "bulletCount" | "takeawayCount" | "matchedIn" | "titleMatches" | "snippet"
+> & {
   rawContent: string;
   bullets: NoteItem[];
   takeaways: NoteItem[];
@@ -77,26 +93,43 @@ export type NoteChanges = Partial<Omit<NoteInput, "teamId">> & {
   expectedUpdatedAt?: string;
 };
 
-export type NoteSort = "updatedAt" | "createdAt" | "title";
+// "relevance" only applies with a search; without one the list uses "updatedAt".
+export type NoteSort = "relevance" | "updatedAt" | "createdAt" | "title";
 
 export type NoteFilters = {
+  // The search text as typed (searched once it has NOTE_SEARCH_MIN characters).
+  q: string;
   visibility: Visibility | "";
   teamId: number | null;
   noteType: NoteType | "";
   authorId: "me" | number | null;
   archived: "false" | "true" | "all";
+  pinned: "" | "true" | "false";
+  // Days (YYYY-MM-DD), in the user's time zone.
+  createdFrom: string;
+  createdTo: string;
   tagIds: number[];
   tagMatch: "any" | "all";
   sort: NoteSort;
 };
 
 export const DEFAULT_NOTE_FILTERS: NoteFilters = {
+  q: "",
   visibility: "",
   teamId: null,
   noteType: "",
   authorId: null,
   archived: "false",
+  pinned: "",
+  createdFrom: "",
+  createdTo: "",
   tagIds: [],
   tagMatch: "any",
-  sort: "updatedAt",
+  sort: "relevance",
 };
+
+// The search actually sent: spaces collapsed, and nothing below the minimum.
+export function searchText(q: string): string {
+  const text = q.replace(/\s+/g, " ").trim();
+  return Array.from(text).length >= NOTE_SEARCH_MIN ? text : "";
+}

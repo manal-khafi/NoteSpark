@@ -179,13 +179,14 @@ export const googleReactivateLimiter = reactivationLimiter();
 
 // The app polls the unread count every 30 seconds per open tab; 60 reads a minute leaves room
 // for several tabs and opening the list.
-function perUserMinuteLimiter(limit: number) {
+// appliesTo: only requests it returns true for are counted (the others pass through).
+function perUserMinuteLimiter(limit: number, appliesTo?: (req: Request) => boolean) {
   return rateLimit({
     windowMs: 60 * 1000,
     limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
-    skip: skipUnlessTested,
+    skip: (req) => skipUnlessTested(req) || (appliesTo ? !appliesTo(req) : false),
     keyGenerator: (req) => `user:${req.user?.id ?? 0}`,
     handler: (_req, res) => {
       res.status(429).json({ message: "Too many requests. Please wait a moment and try again." });
@@ -198,6 +199,9 @@ export const notificationWriteLimiter = perUserMinuteLimiter(60);
 export const auditReadLimiter = perUserMinuteLimiter(60);
 // Tags: 60 writes a minute per user (create, rename, recolor, delete, tags on a note).
 export const tagWriteLimiter = perUserMinuteLimiter(60);
-// Notes: 120 reads and 60 writes a minute per user.
-export const noteReadLimiter = perUserMinuteLimiter(120);
+// Notes: 120 reads and 60 writes a minute per user. A search (GET /notes with q) counts in its
+// own bucket instead, 30 a minute: it costs more than a plain list.
+const isNoteSearch = (req: Request) => req.query.q !== undefined;
+export const noteReadLimiter = perUserMinuteLimiter(120, (req) => !isNoteSearch(req));
+export const noteSearchLimiter = perUserMinuteLimiter(30, isNoteSearch);
 export const noteWriteLimiter = perUserMinuteLimiter(60);

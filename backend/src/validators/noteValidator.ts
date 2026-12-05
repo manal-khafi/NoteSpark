@@ -5,12 +5,16 @@ import {
   NOTE_CONTENT_MAX,
   NOTE_ITEM_MAX,
   NOTE_PAGE_DEFAULT,
+  NOTE_LIST_SORTS,
   NOTE_PAGE_MAX,
-  NOTE_SORTS,
+  NOTE_SEARCH_MAX,
+  NOTE_SEARCH_MAX_WORDS,
+  NOTE_SEARCH_MIN,
   NOTE_TITLE_MAX,
   NOTE_TYPES,
   VISIBILITIES,
 } from "../types/noteTypes";
+import { foldText } from "../utils/searchText";
 import { tagFilterQuery } from "./tagValidator";
 
 // Plain text only: stored as given (trimmed), never as HTML; the app shows it as text.
@@ -25,6 +29,9 @@ export const TEAM_REQUIRED = "Choose a team to share this note with.";
 export const TEAM_NOT_ALLOWED = "A private note has no team.";
 export const TEAM_NEEDS_VISIBILITY = "Send visibility with teamId.";
 export const NOTE_UPDATE_EMPTY = "Nothing to change.";
+export const SEARCH_LENGTH_ERROR = `Search for ${NOTE_SEARCH_MIN} to ${NOTE_SEARCH_MAX} characters.`;
+export const SEARCH_WORDS_ERROR = `Search for up to ${NOTE_SEARCH_MAX_WORDS} words.`;
+export const RELEVANCE_NEEDS_SEARCH = "Sort by relevance needs a search.";
 
 const chars = (value: string) => Array.from(value).length;
 const noNul = (value: string) => !value.includes("\u0000");
@@ -148,7 +155,16 @@ export const listNotesQuery = z
       tagId: z.string().optional(),
       tagIds: z.string().optional(),
       tagMatch: z.string().optional(),
-      sort: z.enum(NOTE_SORTS, { error: "sort must be updatedAt, createdAt or title." }).default("updatedAt"),
+      // Search text: every word must appear (in the title, the content, a bullet, a takeaway or
+      // one of the caller's tags), ignoring case and accents. Turned into folded words below.
+      q: z
+        .string({ error: SEARCH_LENGTH_ERROR })
+        .transform((value) => value.normalize("NFC").replace(/\s+/g, " ").trim())
+        .refine((value) => chars(value) >= NOTE_SEARCH_MIN && chars(value) <= NOTE_SEARCH_MAX, SEARCH_LENGTH_ERROR)
+        .refine(noNul, SEARCH_LENGTH_ERROR)
+        .optional(),
+      // Default: relevance with a search, updatedAt without.
+      sort: z.enum(NOTE_LIST_SORTS, { error: "sort must be relevance, updatedAt, createdAt or title." }).optional(),
       // Default: newest first for dates, A to Z for titles.
       order: z.enum(["asc", "desc"], { error: "order must be asc or desc." }).optional(),
       limit: z.coerce
@@ -161,13 +177,30 @@ export const listNotesQuery = z
     },
     { error: "Unknown filter." },
   )
-  .transform(({ tagId, tagIds, tagMatch, ...rest }, ctx) => {
+  .transform(({ tagId, tagIds, tagMatch, q, sort: askedSort, ...rest }, ctx) => {
     const tags = tagFilterQuery.safeParse({ tagId, tagIds, tagMatch });
     if (!tags.success) {
       ctx.addIssue({ code: "custom", message: tags.error.issues[0]?.message ?? "Invalid tag filter." });
       return z.NEVER;
     }
-    return { ...rest, order: rest.order ?? (rest.sort === "title" ? "asc" : "desc"), tags: tags.data };
+    // Folded, unique words; a word made only of marks (an Arabic vowel sign) folds to nothing.
+    const words = q ? [...new Set(q.split(" ").map(foldText).filter(Boolean))] : [];
+    if (q && !words.length) {
+      ctx.addIssue({ code: "custom", message: SEARCH_LENGTH_ERROR });
+      return z.NEVER;
+    }
+    if (words.length > NOTE_SEARCH_MAX_WORDS) {
+      ctx.addIssue({ code: "custom", message: SEARCH_WORDS_ERROR });
+      return z.NEVER;
+    }
+    if (askedSort === "relevance" && !q) {
+      ctx.addIssue({ code: "custom", message: RELEVANCE_NEEDS_SEARCH });
+      return z.NEVER;
+    }
+    const sort = askedSort ?? (q ? "relevance" : "updatedAt");
+    // Relevance is always best first.
+    const order = sort === "relevance" ? "desc" : (rest.order ?? (sort === "title" ? "asc" : "desc"));
+    return { ...rest, sort, order, tags: tags.data, search: words.length ? { words } : null };
   });
 
 export type CreateNoteInput = z.infer<typeof createNoteSchema>;

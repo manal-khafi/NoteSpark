@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Visibility } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
@@ -12,15 +13,20 @@ import type { NoteResource, WorkspaceAccess } from "../types/accessTypes";
 import type { AuditAction, AuditMetadata } from "../types/auditTypes";
 import {
   NOTE_PREVIEW_LENGTH,
+  NOTE_SNIPPET_LENGTH,
+  SEARCH_FIELDS,
   type NoteDetail,
   type NoteItem,
   type NoteListItem,
   type NotePage,
   type NotePermissions,
+  type NoteSnippet,
   type NoteSort,
   type SortOrder,
 } from "../types/noteTypes";
+import type { NoteTagSummary } from "../types/tagTypes";
 import { HttpError } from "../utils/errorUtils";
+import { FOLD_FROM, FOLD_TO, containsPattern, findRanges, foldText, makeSnippet } from "../utils/searchText";
 import type { CreateNoteInput, ListNotesQuery, NoteItemInput, UpdateNoteInput } from "../validators/noteValidator";
 import {
   FORBIDDEN,
@@ -330,7 +336,7 @@ export async function duplicateNote(access: WorkspaceAccess, noteId: number, tit
 
 type Cursor = { s: NoteSort; o: SortOrder; p: boolean; v: string; id: number };
 
-function encodeCursor(sort: NoteSort, order: SortOrder, row: ListRow): string {
+function encodeCursor(sort: NoteSort, order: SortOrder, row: Pick<ListRow, "id" | "title" | "isPinned" | "createdAt" | "updatedAt">): string {
   const value = sort === "title" ? row.title : row[sort].toISOString();
   return Buffer.from(JSON.stringify({ s: sort, o: order, p: row.isPinned, v: value, id: row.id } satisfies Cursor)).toString(
     "base64url",
@@ -365,11 +371,152 @@ function afterCursor(cursor: Cursor, sort: NoteSort, order: SortOrder): Prisma.N
   return { OR: cursor.p ? [...samePin, { isPinned: false }] : samePin };
 }
 
+// ---------------------------------------------------------------------------
+// Search (q). See backend/NOTES.md, Search.
+
+// Where a note's best match is: 0 title, 1 content, 2 a bullet or a takeaway, 3 a tag.
+type Match = { id: number; rank: number };
+type Candidate = { id: number; isPinned: boolean; updatedAt: Date; rank: number };
+
+const folded = (column: string) => Prisma.sql`translate(lower(${Prisma.raw(column)}), ${FOLD_FROM}, ${FOLD_TO})`;
+
+// The search conditions of each field, for one LIKE (one word) or LIKE ANY (any word).
+function fieldMatches(access: WorkspaceAccess, like: Prisma.Sql) {
+  return {
+    title: Prisma.sql`${folded("n.title")} ${like}`,
+    content: Prisma.sql`${folded("n.raw_content")} ${like}`,
+    items: Prisma.sql`(EXISTS (SELECT 1 FROM note_bullets b WHERE b.note_id = n.id AND ${folded("b.content")} ${like})
+      OR EXISTS (SELECT 1 FROM takeaways k WHERE k.note_id = n.id AND ${folded("k.content")} ${like}))`,
+    // The caller's own tags only: another user's tag name never matches.
+    tag: Prisma.sql`EXISTS (SELECT 1 FROM note_tags nt JOIN tags t ON t.id = nt.tag_id
+      WHERE nt.note_id = n.id AND t.user_id = ${access.userId} AND t.workspace_id = ${access.workspaceId}
+      AND ${folded("t.name")} ${like})`,
+  };
+}
+
+// Which of these notes contain every word (each word in any field), and their rank. Only called
+// with ids that already passed readableNotesWhere and the filters, so it never reads a note the
+// caller can't see. LIKE on folded text: case and accents ignored; % _ \ in words are escaped.
+async function matchNotes(access: WorkspaceAccess, noteIds: number[], words: string[]): Promise<Match[]> {
+  if (!noteIds.length) return [];
+  const every = words.map((word) => {
+    const field = fieldMatches(access, Prisma.sql`LIKE ${containsPattern(word)}`);
+    return Prisma.sql`(${field.title} OR ${field.content} OR ${field.items} OR ${field.tag})`;
+  });
+  const any = fieldMatches(access, Prisma.sql`LIKE ANY(${words.map(containsPattern)}::text[])`);
+  return prisma.$queryRaw<Match[]>`
+    SELECT n.id, (CASE WHEN ${any.title} THEN 0 WHEN ${any.content} THEN 1 WHEN ${any.items} THEN 2 ELSE 3 END)::int AS rank
+    FROM notes n
+    WHERE n.id = ANY(${noteIds}::int[]) AND ${Prisma.join(every, " AND ")}`;
+}
+
+// Relevance order: rank, then pinned first, then the most recently updated, then id.
+const byRelevance = (a: Candidate, b: Candidate) =>
+  a.rank - b.rank ||
+  Number(b.isPinned) - Number(a.isPinned) ||
+  b.updatedAt.getTime() - a.updatedAt.getTime() ||
+  b.id - a.id;
+
+// The relevance cursor has the same shape as the others plus the rank (r) and a hash of the
+// search words (h): a cursor from another search is refused.
+type RelevanceCursor = { s: "relevance"; o: "desc"; r: number; p: boolean; v: string; id: number; h: string };
+const searchHash = (words: string[]) => createHash("sha256").update(words.join("\u0000")).digest("base64url").slice(0, 12);
+
+function encodeRelevanceCursor(row: Candidate, words: string[]): string {
+  const cursor: RelevanceCursor = { s: "relevance", o: "desc", r: row.rank, p: row.isPinned, v: row.updatedAt.toISOString(), id: row.id, h: searchHash(words) };
+  return Buffer.from(JSON.stringify(cursor)).toString("base64url");
+}
+
+function decodeRelevanceCursor(raw: string, words: string[]): Candidate {
+  try {
+    const c = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as RelevanceCursor;
+    const updatedAt = new Date(c.v);
+    if (
+      c.s === "relevance" &&
+      c.o === "desc" &&
+      Number.isInteger(c.r) &&
+      typeof c.p === "boolean" &&
+      typeof c.v === "string" &&
+      !Number.isNaN(updatedAt.getTime()) &&
+      Number.isInteger(c.id) &&
+      c.h === searchHash(words)
+    ) {
+      return { id: c.id, rank: c.r, isPinned: c.p, updatedAt };
+    }
+  } catch {
+    // Falls through to the same 400.
+  }
+  throw new HttpError(400, INVALID_CURSOR);
+}
+
+type SearchInfo = Required<Pick<NoteListItem, "matchedIn" | "titleMatches" | "snippet">>;
+
+// Where each note of the page matched, and its snippet. Two queries for the whole page: the
+// content of the notes whose content matches, and their first matching bullet and takeaway.
+async function searchInfo(
+  ids: number[],
+  titles: Map<number, string>,
+  tags: Map<number, NoteTagSummary[]>,
+  words: string[],
+): Promise<Map<number, SearchInfo>> {
+  const patterns = words.map(containsPattern);
+  const [contents, items] = ids.length
+    ? await Promise.all([
+        prisma.$queryRaw<{ id: number; text: string }[]>`
+          SELECT id, raw_content AS text FROM notes n
+          WHERE n.id = ANY(${ids}::int[]) AND ${folded("n.raw_content")} LIKE ANY(${patterns}::text[])`,
+        prisma.$queryRaw<{ id: number; kind: "bullet" | "takeaway"; text: string }[]>`
+          SELECT DISTINCT ON (note_id, kind) note_id AS id, kind, content AS text FROM (
+            SELECT b.note_id, 'bullet' AS kind, b.content, b.position, b.id FROM note_bullets b
+            WHERE b.note_id = ANY(${ids}::int[]) AND ${folded("b.content")} LIKE ANY(${patterns}::text[])
+            UNION ALL
+            SELECT k.note_id, 'takeaway' AS kind, k.content, k.position, k.id FROM takeaways k
+            WHERE k.note_id = ANY(${ids}::int[]) AND ${folded("k.content")} LIKE ANY(${patterns}::text[])
+          ) found
+          ORDER BY note_id, kind, position, id`,
+      ])
+    : [[], []];
+  const contentOf = new Map(contents.map((row) => [row.id, row.text]));
+  const itemOf = new Map(items.map((row) => [`${row.id}:${row.kind}`, row.text]));
+
+  return new Map(
+    ids.map((id) => {
+      const titleMatches = findRanges(titles.get(id) ?? "", words);
+      const texts = {
+        content: contentOf.get(id) ?? "",
+        bullet: itemOf.get(`${id}:bullet`) ?? "",
+        takeaway: itemOf.get(`${id}:takeaway`) ?? "",
+      };
+      const found = {
+        content: findRanges(texts.content, words),
+        bullet: findRanges(texts.bullet, words),
+        takeaway: findRanges(texts.takeaway, words),
+      };
+      const tagMatch = (tags.get(id) ?? []).some((tag) => words.some((word) => foldText(tag.name).includes(word)));
+      const matchedIn = SEARCH_FIELDS.filter((field) =>
+        field === "title" ? titleMatches.length > 0 : field === "tag" ? tagMatch : found[field].length > 0,
+      );
+      let snippet: NoteSnippet | null = null;
+      for (const field of ["content", "bullet", "takeaway"] as const) {
+        if (!found[field].length) continue;
+        const cut = makeSnippet(texts[field], found[field], NOTE_SNIPPET_LENGTH);
+        if (!cut.ranges.length) continue;
+        snippet = { field, text: cut.text, start: cut.ranges[0].start, length: cut.ranges[0].length, ranges: cut.ranges };
+        break;
+      }
+      return [id, { matchedIn, titleMatches, snippet }];
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+
 // Only notes the caller can read (readableNotesWhere), filtered, pinned first. A fixed number of
 // queries whatever the page size: the notes (with team, author and counts), their previews, and
-// the caller's tags on them (plus one for a tag filter).
+// the caller's tags on them (plus one for a tag filter). A search (q) adds a fixed number more:
+// the readable, filtered ids, the match, and the page's snippets.
 export async function listNotes(access: WorkspaceAccess, query: ListNotesQuery): Promise<NotePage> {
-  const { sort, order, limit } = query;
+  const { sort, order, limit, search } = query;
   const where: Prisma.NoteWhereInput[] = [readableNotesWhere(access)];
   if (query.visibility) where.push({ visibility: query.visibility });
   if (query.teamId) where.push({ teamId: query.teamId });
@@ -385,39 +532,96 @@ export async function listNotes(access: WorkspaceAccess, query: ListNotesQuery):
     const ids = await findNoteIdsByTags(access.userId, access.workspaceId, query.tags.tagIds, query.tags.mode);
     where.push({ id: { in: ids } });
   }
-  if (query.cursor) where.push(afterCursor(decodeCursor(query.cursor, sort, order), sort, order));
 
-  const rows = await prisma.note.findMany({
-    where: { AND: where },
-    orderBy: [{ isPinned: "desc" }, { [sort]: order }, { id: order }],
-    take: limit + 1,
-    select: { ...listSelect, _count: { select: { bullets: true, takeaways: true } } },
-  });
-  const page = rows.slice(0, limit);
-  const ids = page.map((row) => row.id);
-  const [previews, tags] = await Promise.all([
-    ids.length
-      ? prisma.$queryRaw<{ id: number; preview: string }[]>`
-          SELECT id, LEFT(raw_content, ${NOTE_PREVIEW_LENGTH}::int) AS preview FROM notes WHERE id = ANY(${ids}::int[])`
-      : Promise.resolve([]),
-    getTagsForNotes(access.userId, access.workspaceId, ids),
+  let pageIds: number[];
+  let nextCursor: string | null;
+  if (search) {
+    // The readable, filtered notes first; the text match only runs on them.
+    const candidates = await prisma.note.findMany({ where: { AND: where }, select: { id: true, isPinned: true, updatedAt: true } });
+    const matches = await matchNotes(access, candidates.map((row) => row.id), search.words);
+    const rankOf = new Map(matches.map((row) => [row.id, row.rank]));
+    if (sort === "relevance") {
+      let ranked = candidates
+        .filter((row) => rankOf.has(row.id))
+        .map((row) => ({ ...row, rank: rankOf.get(row.id)! }))
+        .sort(byRelevance);
+      const total = rankOf.size;
+      if (query.cursor) {
+        const after = decodeRelevanceCursor(query.cursor, search.words);
+        ranked = ranked.filter((row) => byRelevance(row, after) > 0);
+      }
+      const page = ranked.slice(0, limit);
+      pageIds = page.map((row) => row.id);
+      nextCursor = ranked.length > limit ? encodeRelevanceCursor(page[page.length - 1], search.words) : null;
+      return loadPage(access, pageIds, nextCursor, total, search.words);
+    }
+    where.push({ id: { in: [...rankOf.keys()] } });
+  }
+
+  const listSort = sort as NoteSort;
+  const filtered: Prisma.NoteWhereInput = { AND: [...where] };
+  if (query.cursor) where.push(afterCursor(decodeCursor(query.cursor, listSort, order), listSort, order));
+  const [rows, total] = await Promise.all([
+    prisma.note.findMany({
+      where: { AND: where },
+      orderBy: [{ isPinned: "desc" }, { [listSort]: order }, { id: order }],
+      take: limit + 1,
+      select: { id: true, title: true, isPinned: true, createdAt: true, updatedAt: true },
+    }),
+    prisma.note.count({ where: filtered }),
   ]);
+  const page = rows.slice(0, limit);
+  pageIds = page.map((row) => row.id);
+  nextCursor = rows.length > limit ? encodeCursor(listSort, order, page[page.length - 1]) : null;
+  return loadPage(access, pageIds, nextCursor, total, search?.words ?? null);
+}
+
+// The notes of one page, in the given order, with counts, previews, the caller's tags and, for a
+// search, where they matched.
+async function loadPage(
+  access: WorkspaceAccess,
+  ids: number[],
+  nextCursor: string | null,
+  total: number,
+  words: string[] | null,
+): Promise<NotePage> {
+  const [rows, previews, tags] = ids.length
+    ? await Promise.all([
+        prisma.note.findMany({
+          where: { id: { in: ids } },
+          select: { ...listSelect, _count: { select: { bullets: true, takeaways: true } } },
+        }),
+        prisma.$queryRaw<{ id: number; preview: string }[]>`
+          SELECT id, LEFT(raw_content, ${NOTE_PREVIEW_LENGTH}::int) AS preview FROM notes WHERE id = ANY(${ids}::int[])`,
+        getTagsForNotes(access.userId, access.workspaceId, ids),
+      ])
+    : [[], [], new Map<number, NoteTagSummary[]>()];
+  const byId = new Map(rows.map((row) => [row.id, row]));
   const previewOf = new Map(previews.map((row) => [row.id, row.preview]));
-  const notes: NoteListItem[] = page.map(({ _count, ...row }) => ({
-    id: row.id,
-    title: row.title,
-    noteType: row.noteType,
-    visibility: row.visibility,
-    team: row.team,
-    author: authorOf(row),
-    isPinned: row.isPinned,
-    isArchived: row.isArchived,
-    bulletCount: _count.bullets,
-    takeawayCount: _count.takeaways,
-    preview: previewOf.get(row.id) ?? "",
-    tags: tags.get(row.id) ?? [],
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  }));
-  return { notes, nextCursor: rows.length > limit ? encodeCursor(sort, order, page[page.length - 1]) : null };
+  const info = words ? await searchInfo(ids, new Map(rows.map((row) => [row.id, row.title])), tags, words) : null;
+  const notes: NoteListItem[] = ids.flatMap((id) => {
+    const found = byId.get(id);
+    if (!found) return []; // Deleted between the two queries.
+    const { _count, ...row } = found;
+    return [
+      {
+        id: row.id,
+        title: row.title,
+        noteType: row.noteType,
+        visibility: row.visibility,
+        team: row.team,
+        author: authorOf(row),
+        isPinned: row.isPinned,
+        isArchived: row.isArchived,
+        bulletCount: _count.bullets,
+        takeawayCount: _count.takeaways,
+        preview: previewOf.get(row.id) ?? "",
+        tags: tags.get(row.id) ?? [],
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        ...(info ? info.get(row.id) : {}),
+      },
+    ];
+  });
+  return { notes, nextCursor, total };
 }

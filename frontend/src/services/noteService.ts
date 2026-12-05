@@ -1,18 +1,30 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
 import type { NoteChanges, NoteDetail, NoteFilters, NoteInput, NotePage } from "../types/noteTypes";
-import { NOTE_PAGE_SIZE } from "../types/noteTypes";
+import { NOTE_PAGE_SIZE, searchText } from "../types/noteTypes";
 
 // Notes of a workspace. The session cookie identifies the author; the server decides who can
 // read, edit or share each note (backend/ACCESS_RULES.md, Notes).
 const base = (workspaceId: number) => `/workspaces/${workspaceId}/notes`;
 
-// Only the filters that are set are sent.
+// A day (YYYY-MM-DD) as the first or last moment of that day in the user's time zone.
+const dayBound = (day: string, end: boolean) => {
+  const [y, m, d] = day.split("-").map(Number);
+  return (end ? new Date(y, m - 1, d, 23, 59, 59, 999) : new Date(y, m - 1, d)).toISOString();
+};
+
+// Only the filters that are set are sent. Relevance needs a search; without one it is the
+// default order (last updated).
 export function filterParams(filters: NoteFilters, cursor: string | null = null, limit = NOTE_PAGE_SIZE) {
+  const q = searchText(filters.q);
   return {
     limit,
-    sort: filters.sort,
+    sort: filters.sort === "relevance" && !q ? "updatedAt" : filters.sort,
     archived: filters.archived,
+    ...(q ? { q } : {}),
+    ...(filters.pinned ? { pinned: filters.pinned } : {}),
+    ...(filters.createdFrom ? { createdFrom: dayBound(filters.createdFrom, false) } : {}),
+    ...(filters.createdTo ? { createdTo: dayBound(filters.createdTo, true) } : {}),
     ...(filters.visibility ? { visibility: filters.visibility } : {}),
     ...(filters.teamId ? { teamId: filters.teamId } : {}),
     ...(filters.noteType ? { noteType: filters.noteType } : {}),
@@ -22,8 +34,14 @@ export function filterParams(filters: NoteFilters, cursor: string | null = null,
   };
 }
 
-export async function listNotes(workspaceId: number, filters: NoteFilters, cursor: string | null = null): Promise<NotePage> {
-  const { data } = await api.get<NotePage>(base(workspaceId), { params: filterParams(filters, cursor) });
+// signal: cancels the request when a newer one starts (see isCancelled).
+export async function listNotes(
+  workspaceId: number,
+  filters: NoteFilters,
+  cursor: string | null = null,
+  signal?: AbortSignal,
+): Promise<NotePage> {
+  const { data } = await api.get<NotePage>(base(workspaceId), { params: filterParams(filters, cursor), signal });
   return data;
 }
 
