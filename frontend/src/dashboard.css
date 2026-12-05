@@ -1,0 +1,420 @@
+/* The dashboard for real accounts (dashboard/ServerDashboard.tsx). Reuses the demo's stat cards,
+   panels and donut; logical properties so Arabic mirrors. Palette: navy #023047, teal #219ebc,
+   light blue #8ecae6, yellow #ffb703, orange #fb8500. */
+
+.dash {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.dash-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.dash-header h1 {
+  margin: 6px 0 4px;
+}
+.dash-subtitle {
+  color: #5f7a88;
+  font-size: 13px;
+  margin: 0;
+}
+.dash-failed,
+.dash-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 9px;
+  background: #fb850012;
+  border: 1px solid #fb850066;
+  color: #023047;
+  font-size: 13px;
+}
+.dash-failed p,
+.dash-error p {
+  margin: 0;
+}
+.dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.dash-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.dash-stats {
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.dash-stat-skeleton {
+  display: inline-block;
+  inline-size: 46px;
+  block-size: 22px;
+  margin: 0;
+}
+/* Overdue: a thick border and a "Needs attention" label, not color alone. */
+.stat-card.dash-alert {
+  border: 2px solid #fb8500;
+  background: #fff4e5;
+}
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(260px, 330px);
+  gap: 20px;
+  align-items: start;
+}
+.dash-main,
+.dash-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+.dash-card {
+  padding: 18px 20px;
+}
+.dash-card .section-title {
+  margin-bottom: 12px;
+}
+.dash-card h2 {
+  font-size: 15px;
+  margin: 0;
+}
+.dash-card h3 {
+  font-size: 12px;
+  color: #023047;
+  margin: 14px 0 6px;
+}
+[dir="rtl"] .dash-arrow {
+  transform: scaleX(-1);
+}
+.dash-skeleton .skeleton {
+  margin-bottom: 12px;
+}
+.dash-empty {
+  color: #5f7a88;
+  font-size: 13px;
+  margin: 4px 0;
+}
+.dash-muted {
+  color: #5f7a88;
+  font-size: 12px;
+}
+.dash-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: #023047;
+  font-size: 12px;
+}
+.dash ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* Tasks */
+.dash-tasks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eef3f6;
+}
+.dash-tasks li:last-child {
+  border-bottom: 0;
+}
+.dash-tasks input[type="checkbox"] {
+  accent-color: #219ebc;
+  inline-size: 17px;
+  block-size: 17px;
+  margin-top: 2px;
+  flex: none;
+}
+.dash-tasks li.is-done .dash-task-title > span:first-child {
+  text-decoration: line-through;
+  color: #7d919e;
+}
+.dash-task-title {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+  color: #023047;
+  font: inherit;
+  font-size: 13px;
+  min-width: 0;
+}
+.dash-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.dash-task-foot {
+  margin: 10px 0 0;
+}
+
+/* Notes */
+.dash-notes li {
+  padding: 9px 0;
+  border-bottom: 1px solid #eef3f6;
+}
+.dash-notes li:last-child {
+  border-bottom: 0;
+}
+.dash-notes button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+  font: inherit;
+  color: #023047;
+  inline-size: 100%;
+}
+.dash-note-title {
+  font-size: 13px;
+  font-weight: 600;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.dash-pin {
+  color: #fb8500;
+  display: inline-flex;
+}
+.dash-note-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+/* Tags */
+.dash-tags {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.dash-tag {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inline-size: 100%;
+  gap: 8px;
+  padding: 5px 6px;
+  background: none;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+  font: inherit;
+}
+.dash-tag:hover {
+  background: #8ecae61f;
+}
+
+/* Rows (people, invitations) */
+.dash-rows li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid #eef3f6;
+  font-size: 13px;
+  color: #023047;
+}
+.dash-rows li:last-child {
+  border-bottom: 0;
+}
+.dash-email {
+  overflow-wrap: anywhere;
+}
+.dash-invite-actions {
+  display: flex;
+  gap: 7px;
+}
+.dash-facts {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 0;
+}
+.dash-facts div {
+  background: #8ecae61f;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.dash-facts dt {
+  font-size: 11px;
+  color: #5f7a88;
+}
+.dash-facts dd {
+  margin: 2px 0 0;
+  font-size: 18px;
+  font-weight: 600;
+  color: #023047;
+}
+.dash-activity {
+  margin-bottom: 12px;
+}
+
+/* Charts */
+.dash-figure {
+  margin: 0;
+}
+.dash-donut {
+  transform: none;
+}
+.dash-donut > div {
+  transform: none;
+}
+.dash-donut span {
+  font-size: 10px;
+}
+.dash-legend > div {
+  font-size: 12px;
+  color: #445e6c;
+}
+.dash-legend strong {
+  margin-left: 0;
+  margin-inline-start: auto;
+}
+.dash-summary {
+  font-size: 12px;
+  color: #445e6c;
+  margin-top: 10px;
+  line-height: 1.5;
+}
+.dash-table-toggle {
+  font-size: 12px;
+  margin-top: 6px;
+}
+.dash-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  margin-top: 8px;
+}
+.dash-table caption {
+  text-align: start;
+  font-weight: 600;
+  color: #023047;
+  margin-bottom: 4px;
+}
+.dash-table th,
+.dash-table td {
+  text-align: start;
+  padding: 4px 6px;
+  border-bottom: 1px solid #eef3f6;
+}
+.dash-table td {
+  font-variant-numeric: tabular-nums;
+}
+.dash-hbars {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.dash-hbar {
+  display: grid;
+  grid-template-columns: 80px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #023047;
+}
+.dash-hbar-track {
+  block-size: 12px;
+  background: #eef3f6;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.dash-hbar-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: 6px;
+}
+/* Open is striped, completed solid: the pattern tells them apart, not only the color. */
+.dash-hbar-fill.open {
+  background: repeating-linear-gradient(45deg, #ffb703 0 5px, #ffcf5c 5px 10px);
+}
+.dash-hbar-fill.completed {
+  background: #219ebc;
+}
+.dash-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  block-size: 120px;
+  padding-top: 14px;
+}
+.dash-bar {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  block-size: 100%;
+  min-width: 0;
+}
+.dash-bar-fill {
+  inline-size: 100%;
+  max-inline-size: 18px;
+  min-block-size: 2px;
+  background: #219ebc;
+  border-radius: 3px 3px 0 0;
+}
+.dash-bar-fill.zero {
+  background: #d7e3ea;
+}
+.dash-bar-value {
+  font-size: 10px;
+  color: #023047;
+  min-block-size: 13px;
+}
+.dash-bar-label {
+  font-size: 10px;
+  color: #7d919e;
+  min-block-size: 14px;
+  margin-top: 3px;
+}
+
+.dash button:focus-visible,
+.dash input:focus-visible {
+  outline: 2px solid #219ebc;
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .dash-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .dash-header {
+    flex-direction: column;
+  }
+  .dash-facts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.workspace-anchor {
+  scroll-margin-top: 80px;
+}
+.workspace-anchor:focus {
+  outline: none;
+}

@@ -215,3 +215,5 @@ export const aiApplyLimiter = perUserMinuteLimiter(30);
 export const aiStatusLimiter = perUserMinuteLimiter(60);
 // Calendar: 60 reads a minute per user (its own count).
 export const calendarReadLimiter = perUserMinuteLimiter(60);
+// Dashboard: 60 reads a minute per user (its own count).
+export const dashboardReadLimiter = perUserMinuteLimiter(60);

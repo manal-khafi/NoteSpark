@@ -51,4 +51,9 @@ export type TaskDetail = TaskListItem & {
 // For the caller's current filters, without the status, overdue and due-today ones.
 export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };
 
+export type MyTaskSummary = {
+  counts: { open: number; overdue: number; dueToday: number; dueNext7Days: number; completedLast7Days: number; assignedToOthers: number };
+  next: TaskListItem[];
+};
+
 export type TaskPage = { tasks: TaskListItem[]; nextCursor: string | null; counts: TaskCounts };

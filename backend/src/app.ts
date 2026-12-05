@@ -15,6 +15,7 @@ import { noteRoutes } from "./routes/noteRoutes";
 import { tagRoutes } from "./routes/tagRoutes";
 import { taskRoutes } from "./routes/taskRoutes";
 import { calendarRoutes } from "./routes/calendarRoutes";
+import { dashboardRoutes } from "./routes/dashboardRoutes";
 import { teamRoutes } from "./routes/teamRoutes";
 import { userRoutes } from "./routes/userRoutes";
 import { workspaceRoutes } from "./routes/workspaceRoutes";
@@ -32,7 +33,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", workspaceRoutes, accessRoutes);
-app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes, auditRoutes, tagRoutes, noteRoutes, taskRoutes, calendarRoutes);
+app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvitationRoutes, auditRoutes, tagRoutes, noteRoutes, taskRoutes, calendarRoutes, dashboardRoutes);
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);

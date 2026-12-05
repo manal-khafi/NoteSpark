@@ -283,6 +283,26 @@ assignee).
 | Move a task to another day | the existing `PATCH /tasks/:taskId` with `{ dueDate }`: `canChangeTaskDueDate` (403 `TASK_DUE_DATE_FORBIDDEN`) | 60 writes (tasks) |
 | Create on a day | the existing `POST /tasks` (`dueDate`) and `POST /notes` (`noteDate`), with their own rules | as tasks / notes |
 
+## Dashboard (`src/routes/dashboardRoutes.ts`, see `DASHBOARD.md`)
+
+| Action | Allowed | Rate limit |
+| --- | --- | --- |
+| Read (`GET /api/workspaces/:workspaceId/dashboard?today=&tzOffset=`) | any member, Personal workspaces too (a non-member: 404). **Every number and list uses the caller's read rules**: notes through `readableNotesWhere`, tasks through `readableTasksWhere` (a task whose note the caller can't read has `noteHidden: true` and nothing of the note), tags are the caller's own. A count never includes what the caller can't read, so it can't reveal that hidden notes or tasks exist (an admin's note count is the notes the admin can read). Sections: `overview`, `myTasks`, `recentNotes`, `myTags`, `charts` (everyone); `people`, `invitations`, `activity` (admin only, below); `myInvitations` (team workspaces). A section the caller may not see is **absent**; a section that fails is `{ status: "error" }` with a generic message, the others still answer. Not audited, logs no titles, names or counts | 60 reads per minute per user (own limiter) |
+
+Admin-only sections (`canViewWorkspaceInsights`: admins of a team workspace, the people who can
+open Members, Invitations and Activity; never in a Personal workspace):
+
+- `people`: members by role (active accounts), the owner, the deactivated count, members per
+  team, the 5 newest members. The same data the Members and Teams screens show admins.
+- `invitations`: pending count, how many expire within 48 hours, the 5 newest pending
+  (email, role, team, expiry) through `listInvitations`. **Never tokens, hashes or links.**
+- `activity`: the 8 latest entries through `listWorkspaceAudit` (the Activity screen's entries and
+  display fields) and the number of entries per day for 14 days.
+
+`myInvitations` (any member of a team workspace): the caller's **own** pending invitations to
+other workspaces (`listMyInvitations`, matched on their email): workspace name, inviter's first
+name, expiry. Accepting or declining uses the existing `/api/invitations/:invitationId` routes.
+
 ## Settings (`/api/users/me`, the logged-in user only)
 
 Every route needs a session (`requireAuth`) and only ever acts on the session's own user.

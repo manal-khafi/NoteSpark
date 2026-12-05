@@ -121,6 +121,12 @@ export function canViewAuditLog(access: WorkspaceAccess): boolean {
   return isAdmin(access) && isTeamWorkspace(access);
 }
 
+// The dashboard's admin sections (people, invitations, activity): admins of a team workspace,
+// the same people who can open the Members, Invitations and Activity screens.
+export function canViewWorkspaceInsights(access: WorkspaceAccess): boolean {
+  return canManageMembers(access) && canInvite(access) && canViewAuditLog(access);
+}
+
 // Account events (no workspace) are only ever shown to the user they belong to.
 export function canViewAccountActivity(userId: number, entry: { userId: number; workspaceId: number | null }): boolean {
   return entry.workspaceId === null && entry.userId === userId;

@@ -13,6 +13,7 @@ import TagManager from "./TagManager";
 import ServerNotes from "./notes/ServerNotes";
 import ServerTasks from "./tasks/ServerTasks";
 import ServerCalendar from "./calendar/ServerCalendar";
+import ServerDashboard from "./dashboard/ServerDashboard";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -697,6 +698,23 @@ function WorkspaceApp() {
     setOpenServerNote(noteId);
     setPage("Notes");
   }, []);
+  // Real accounts, from the dashboard: the Notes page filtered by one of my tags, and a section
+  // of the Workspace page (scrolled to and focused), optionally with the invite dialog open.
+  const [showServerTag, setShowServerTag] = useState<number | null>(null);
+  const clearShowServerTag = useCallback(() => setShowServerTag(null), []);
+  const [workspaceFocus, setWorkspaceFocus] = useState<"invitations" | "activity" | "people" | null>(null);
+  const [startInvite, setStartInvite] = useState(false);
+  useEffect(() => {
+    if (page !== "Workspace" || !workspaceFocus) return;
+    const frame = window.requestAnimationFrame(() => {
+      const target = document.getElementById(`workspace-${workspaceFocus}`);
+      target?.scrollIntoView({ block: "start" });
+      target?.focus({ preventScroll: true });
+      setWorkspaceFocus(null);
+      setStartInvite(false);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [page, workspaceFocus]);
   const newNote = (date = TODAY) => {
     if (hub.serverSession) {
       setPage("Notes");
@@ -1192,11 +1210,35 @@ function WorkspaceApp() {
                 })
               }
             />
+          ) : page === "Dashboard" && hub.serverSession && hub.space.serverId !== undefined ? (
+            <ServerDashboard
+              key={hub.space.serverId}
+              onOpenNote={openNoteFromTask}
+              onNewNote={() => newNote()}
+              onOpenCalendar={() => navigate("Calendar")}
+              onOpenTasks={() => navigate("Tasks")}
+              onShowTag={(tagId) => {
+                setShowServerTag(tagId);
+                navigate("Notes");
+              }}
+              onOpenWorkspace={(section) => {
+                setWorkspaceFocus(section);
+                navigate("Workspace");
+              }}
+              onInvite={() => {
+                setStartInvite(true);
+                setWorkspaceFocus("invitations");
+                navigate("Workspace");
+              }}
+              onNotify={notify}
+            />
           ) : page === "Notes" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerNotes
               key={hub.space.serverId}
               startNew={startServerNote}
               newNoteDate={startServerNoteDate}
+              showTagId={showServerTag}
+              onShownTag={clearShowServerTag}
               onStarted={clearStartServerNote}
               openNoteId={openServerNote}
               onOpenedNote={clearOpenServerNote}
@@ -1876,17 +1918,23 @@ function WorkspaceApp() {
                   onTags={() => navigate("Tags")}
                   people={
                     hub.serverSession && hub.space.serverId !== undefined ? (
-                      <WorkspacePeople key={hub.space.serverId} onNotify={notify} />
+                      <div id="workspace-people" tabIndex={-1} className="workspace-anchor">
+                        <WorkspacePeople key={hub.space.serverId} onNotify={notify} />
+                      </div>
                     ) : undefined
                   }
                   activityPanel={
                     hub.serverSession && hub.space.serverId !== undefined ? (
-                      <WorkspaceActivity key={hub.space.serverId} workspaceId={hub.space.serverId} />
+                      <div id="workspace-activity" tabIndex={-1} className="workspace-anchor">
+                        <WorkspaceActivity key={hub.space.serverId} workspaceId={hub.space.serverId} />
+                      </div>
                     ) : undefined
                   }
                   invitationsPanel={
                     hub.serverSession && hub.space.serverId !== undefined ? (
-                      <WorkspaceInvitations key={hub.space.serverId} onNotify={notify} />
+                      <div id="workspace-invitations" tabIndex={-1} className="workspace-anchor">
+                        <WorkspaceInvitations key={hub.space.serverId} onNotify={notify} startInviting={startInvite} />
+                      </div>
                     ) : undefined
                   }
                 />

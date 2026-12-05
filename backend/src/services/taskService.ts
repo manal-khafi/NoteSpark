@@ -16,6 +16,7 @@ import type { NoteResource, TaskResource, WorkspaceAccess } from "../types/acces
 import type { AuditAction, AuditMetadata } from "../types/auditTypes";
 import {
   OPEN_TASK_LIMIT,
+  type MyTaskSummary,
   type SortOrder,
   type TaskCounts,
   type TaskDetail,
@@ -564,6 +565,45 @@ export async function listTasksForRange(
 // The counts of the tasks assigned to userId that the caller can read.
 export async function getTaskCountsForUser(access: WorkspaceAccess, userId: number, today = utcToday()): Promise<TaskCounts> {
   return countsFor([readableTasksWhere(access), { assignedToId: userId }], today);
+}
+
+// The dashboard's "My tasks" (see DASHBOARD.md): tasks the caller is responsible for, meaning
+// assigned to them, or created by them and assigned to nobody. Always inside readableTasksWhere.
+export function myTasksWhere(access: WorkspaceAccess): Prisma.TaskWhereInput {
+  return {
+    AND: [
+      readableTasksWhere(access),
+      { OR: [{ assignedToId: access.userId }, { createdById: access.userId, assignedToId: null }] },
+    ],
+  };
+}
+
+// Counts and the next open tasks (soonest due first, overdue first, no due date last).
+export async function getMyTaskSummary(access: WorkspaceAccess, today: string, next = 5): Promise<MyTaskSummary> {
+  const mine = myTasksWhere(access);
+  const count = (extra: Prisma.TaskWhereInput) => prisma.task.count({ where: { AND: [mine, extra] } });
+  const weekAgo = dayDate(addDays(today, -6));
+  const [open, overdue, dueToday, dueNext7Days, completedLast7Days, assignedToOthers, rows] = await Promise.all([
+    count({ status: "open" }),
+    count({ status: "open", dueDate: { lt: dayDate(today) } }),
+    count({ status: "open", dueDate: dayDate(today) }),
+    count({ status: "open", dueDate: { gt: dayDate(today), lte: dayDate(addDays(today, 7)) } }),
+    count({ status: "completed", completedAt: { gte: weekAgo } }),
+    // Open tasks the caller created for someone else (readable: the caller created them).
+    prisma.task.count({
+      where: { AND: [readableTasksWhere(access), { createdById: access.userId, status: "open", assignedToId: { not: null } }, { NOT: { assignedToId: access.userId } }] },
+    }),
+    prisma.task.findMany({
+      where: { AND: [mine, { status: "open" }] },
+      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+      take: next,
+      select: taskSelect,
+    }),
+  ]);
+  return {
+    counts: { open, overdue, dueToday, dueNext7Days, completedLast7Days, assignedToOthers },
+    next: rows.map((row) => toItem(access, row, today)),
+  };
 }
 
 // ---------------------------------------------------------------------------

@@ -59,11 +59,17 @@ export default function ServerNotes({
   onStarted,
   openNoteId = null,
   onOpenedNote,
+  showTagId = null,
+  onShownTag,
   onNotify,
 }: {
   // A note to open (from a task's panel); onOpenedNote is called once it is taken.
   openNoteId?: number | null;
   onOpenedNote?: () => void;
+  // Show the list filtered by one of the caller's tags (from the dashboard); onShownTag is
+  // called once it is applied.
+  showTagId?: number | null;
+  onShownTag?: () => void;
   // "New note" was pressed elsewhere in the app: open a new note, then call onStarted.
   startNew: boolean;
   // With startNew: the new note's day (from the calendar).
@@ -96,6 +102,13 @@ export default function ServerNotes({
     open(openNoteId);
     onOpenedNote?.();
   }, [openNoteId, onOpenedNote]);
+
+  useEffect(() => {
+    if (showTagId === null) return;
+    setView({ mode: "list" });
+    changeFilters({ ...DEFAULT_NOTE_FILTERS, tagIds: [showTagId] });
+    onShownTag?.();
+  }, [showTagId, onShownTag, changeFilters]);
 
   if (view.mode === "edit") {
     return (
