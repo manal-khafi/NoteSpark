@@ -17,6 +17,9 @@ Nothing translated is stored: the app turns the type and payload into English, F
 Arabic. A payload never holds an email address, a token or a link; `createNotification`
 refuses one that looks like it.
 
+Tags never produce notifications: they are personal and nobody else is told about them (see
+`TAGS.md`).
+
 ## Creating a notification (for example from the tasks module)
 
 1. Add the type to `NOTIFICATION_TYPES` and its payload to `NotificationPayloads` in

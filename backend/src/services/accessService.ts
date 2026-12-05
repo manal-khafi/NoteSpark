@@ -102,6 +102,17 @@ async function findNoteInWorkspace(access: WorkspaceAccess, noteId: number) {
   });
 }
 
+// canReadNote as a database filter, for lists and counts: notes of this workspace that are the
+// caller's own, or team notes of a team they belong to (any team note for workspace admins).
+// Keep it in step with canReadNote; tests/tagRoutes.test.ts checks that they agree.
+export function readableNotesWhere(access: WorkspaceAccess): Prisma.NoteWhereInput {
+  const teamNotes: Prisma.NoteWhereInput =
+    access.role === "admin"
+      ? { visibility: "team" }
+      : { visibility: "team", teamId: { in: access.teams.map((team) => team.teamId) } };
+  return { workspaceId: access.workspaceId, OR: [{ userId: access.userId }, teamNotes] };
+}
+
 // A note the caller cannot read gets the same 404 as a note that does not exist.
 export async function assertCanReadNote(access: WorkspaceAccess, noteId: number): Promise<NoteResource> {
   const note = await findNoteInWorkspace(access, noteId);

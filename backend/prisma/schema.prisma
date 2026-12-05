@@ -276,6 +276,8 @@ model Tag {
   userId      Int      @map("user_id")
   workspaceId Int      @map("workspace_id")
   name        String
+  // One of TAG_COLORS (src/types/tagTypes.ts), checked by Zod.
+  color       String   @default("neutral") @db.VarChar(16)
   createdAt   DateTime @default(now()) @map("created_at")
 
   user      User      @relation(fields: [userId], references: [id])

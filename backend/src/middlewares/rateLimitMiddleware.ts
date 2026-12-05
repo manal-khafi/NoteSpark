@@ -196,3 +196,5 @@ export const notificationReadLimiter = perUserMinuteLimiter(60);
 export const notificationWriteLimiter = perUserMinuteLimiter(60);
 // The Activity log and account activity: 60 reads a minute per user.
 export const auditReadLimiter = perUserMinuteLimiter(60);
+// Tags: 60 writes a minute per user (create, rename, recolor, delete, tags on a note).
+export const tagWriteLimiter = perUserMinuteLimiter(60);

@@ -4,6 +4,7 @@ import type {
   MemberResource,
   NoteResource,
   OwnedWorkspace,
+  TagResource,
   TaskAssignee,
   TaskResource,
   TeamMemberResource,
@@ -59,6 +60,21 @@ export function canShareNoteWithTeam(
   if (!isTeamWorkspace(access)) return false;
   if (!inWorkspace(access, note) || !inWorkspace(access, team)) return false;
   return ownsNote(access, note) && teamRoleOf(access, team.id) !== null;
+}
+
+// ---------------------------------------------------------------------------
+// Tags (personal: one user in one workspace)
+
+// Seeing, renaming, recoloring, deleting or attaching a tag: its owner only, in the tag's own
+// workspace. Never admins or team leads, and in a Personal workspace too.
+export function canManageTag(access: WorkspaceAccess, tag: TagResource): boolean {
+  return inWorkspace(access, tag) && tag.userId === access.userId;
+}
+
+// Putting your own tags on a note: anyone who can read the note. It changes nothing on the note
+// itself, and nobody else ever sees these tags.
+export function canTagNote(access: WorkspaceAccess, note: NoteResource): boolean {
+  return canReadNote(access, note);
 }
 
 // ---------------------------------------------------------------------------

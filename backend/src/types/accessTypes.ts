@@ -29,6 +29,13 @@ export type NoteResource = {
   visibility: Visibility;
 };
 
+// The fields of a tag that access decisions need. Tags are personal to one user in one workspace.
+export type TagResource = {
+  id: number;
+  userId: number;
+  workspaceId: number;
+};
+
 export type TaskResource = {
   id: number;
   assignedToId: number | null;
