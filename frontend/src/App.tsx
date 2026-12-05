@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import AuthFlow from "./AuthFlow";
 import Settings from "./Settings";
@@ -10,6 +10,7 @@ import { ServerInvitation } from "./InvitationPage";
 import { NotificationBell, ServerNotificationsPage, useNotificationFeed } from "./NotificationCenter";
 import { WorkspaceActivity } from "./ActivityLog";
 import TagManager from "./TagManager";
+import ServerNotes from "./notes/ServerNotes";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -20,7 +21,7 @@ import WorkspaceHub, {
   workspaceLabel,
 } from "./WorkspaceHub";
 
-type IconName =
+export type IconName =
   | "grid"
   | "note"
   | "check"
@@ -47,7 +48,7 @@ type IconName =
   | "lock"
   | "bolt"
   | "settings";
-function Icon({
+export function Icon({
   name,
   size = 20,
   ...props
@@ -669,7 +670,17 @@ function WorkspaceApp() {
     setDrawer(false);
     setSearch("");
   };
+  // Real accounts: "New note" opens the server notes editor (the demo creates a local note).
+  const [startServerNote, setStartServerNote] = useState(false);
+  const clearStartServerNote = useCallback(() => setStartServerNote(false), []);
   const newNote = (date = TODAY) => {
+    if (hub.serverSession) {
+      setPage("Notes");
+      setSelectedNote(null);
+      setDrawer(false);
+      setStartServerNote(true);
+      return;
+    }
     const note: Note = {
       id: Date.now(),
       author: user.email,
@@ -1156,6 +1167,13 @@ function WorkspaceApp() {
                   },
                 })
               }
+            />
+          ) : page === "Notes" && hub.serverSession && hub.space.serverId !== undefined ? (
+            <ServerNotes
+              key={hub.space.serverId}
+              startNew={startServerNote}
+              onStarted={clearStartServerNote}
+              onNotify={notify}
             />
           ) : page === "Settings" ? (
             <Settings />

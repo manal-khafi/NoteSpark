@@ -4,8 +4,8 @@ Who can do what in a workspace. The rules live in `src/policies/accessPolicies.t
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
 `src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
 `tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
-`tests/invitationRoutes.test.ts` and `tests/tagRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
-`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts` and `src/routes/tagRoutes.ts`.
+`tests/invitationRoutes.test.ts`, `tests/tagRoutes.test.ts` and `tests/noteRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts`, `src/routes/tagRoutes.ts` and `src/routes/noteRoutes.ts`.
 
 ## Roles
 
@@ -172,8 +172,28 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
 | Read | the author **only** (not admins, not team leads) | the author, members of the note's team, workspace admins |
 | Edit / delete | the author | the author, workspace admins |
 | Share with a team | the author, with a team of the same workspace they belong to (never in a personal workspace) | same |
+| Make private again | the author | the author (`canChangeNoteVisibility`; admins can edit a team note but not change who sees it) |
+| Pin / archive | the author (it is an edit) | the author, workspace admins |
 
 When a team is deleted its notes become private (see Teams above), so only their author can read them.
+
+### Note routes (`/api/workspaces/:workspaceId/notes...`, any member; `src/routes/noteRoutes.ts`)
+
+Every route reuses the policies above (`canReadNote`, `canEditNote`, `canDeleteNote`,
+`canChangeNoteVisibility`, `canShareNoteWithTeam`) and `readableNotesWhere`. A note the caller
+can't read is always **404 `Note not found.`**, whatever the reason. The author, the workspace
+and the timestamps always come from the session and the server: a body with `authorId`,
+`userId`, `workspaceId`, `createdAt`, `updatedAt` or any other unknown field is 400. Details:
+`NOTES.md`.
+
+| Action | Allowed | Rate limit |
+| --- | --- | --- |
+| List (`GET /notes`) | any member; **only notes they can read** (`readableNotesWhere`). Filters: `visibility`, `teamId`, `noteType`, `archived` (`false` by default, `true`, `all`), `pinned`, `authorId` (`me` or an id), `createdFrom` / `createdTo`, `tagId` / `tagIds` + `tagMatch` (`any` / `all`, the caller's own tags only, combined with the visibility filter). `sort` `updatedAt` (default) / `createdAt` / `title`, `order`, pinned first; `limit` 1 to 50 (default 20), opaque `cursor`. Each item has the **caller's** tags only | 120 reads per minute per user |
+| Create (`POST /notes`) | any member, as the author. Private by default; `visibility: team` needs a `teamId` of this workspace (404) that the author is in (403 `NOT_IN_TEAM`). Personal workspace: always private (400 `PERSONAL_NOTES_PRIVATE`) | 60 writes per minute per user |
+| Read (`GET /notes/:noteId`) | `canReadNote`, else 404. With bullets and takeaways in order, the caller's tags, and `permissions` (`edit`, `delete`, `changeVisibility`) | 120 reads |
+| Update (`PATCH /notes/:noteId`) | not readable: 404; readable but not `canEditNote` (team members, team leads): 403. Changing `visibility`: the author only (403 `ONLY_AUTHOR_VISIBILITY`), with the same team rules as create. Stale `expectedUpdatedAt`: 409 `NOTE_CONFLICT` (with the current `updatedAt`), nothing saved. Tags are not changed here (tag routes) | 60 writes |
+| Delete (`DELETE /notes/:noteId`) | not readable: 404; not `canDeleteNote`: 403. Hard delete: bullets, takeaways, tag links and tasks go with it | 60 writes |
+| Duplicate (`POST /notes/:noteId/duplicate { title? }`) | `canReadNote`, else 404. A new **private** note of the caller with the content, bullets and takeaways; never the tags, pin or archive state | 60 writes |
 
 ## Tags (`/api/workspaces/:workspaceId/...`, personal)
 
@@ -283,7 +303,7 @@ An append-only record of who did what. See `AUDIT_LOG.md` for how to record a ne
 
 | Action | Rules | Rate limit |
 | --- | --- | --- |
-| Workspace activity (`GET /api/workspaces/:workspaceId/audit-logs?action=&actorId=&from=&to=&limit=&cursor=`) | `canViewAuditLog`: admins of a **team** workspace. Member 403, non-member 404, Personal workspace 404. Only this workspace's entries, never account events. Newest first; `limit` 1 to 50 (default 20); `cursor` is the last id of the previous page; `action` is one action name or a category (`workspace`, `members`, `teams`, `invitations`); `from` / `to` are ISO dates. | 60 per minute per user |
+| Workspace activity (`GET /api/workspaces/:workspaceId/audit-logs?action=&actorId=&from=&to=&limit=&cursor=`) | `canViewAuditLog`: admins of a **team** workspace. Member 403, non-member 404, Personal workspace 404. Only this workspace's entries, never account events. Newest first; `limit` 1 to 50 (default 20); `cursor` is the last id of the previous page; `action` is one action name or a category (`workspace`, `members`, `teams`, `invitations`, `notes`); `from` / `to` are ISO dates. | 60 per minute per user |
 | My account activity (`GET /api/users/me/activity?limit=&cursor=`) | `canViewAccountActivity`: the caller's own account events only (no workspace). Same pagination. | 60 per minute per user |
 | Change or delete an entry | No route and no service method. Entries go only through the 365-day cleanup, or with their workspace (database cascade). | — |
 
@@ -299,7 +319,8 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | teams | `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`, `TEAM_MEMBER_ADDED`, `TEAM_MEMBER_REMOVED`, `TEAM_ROLE_CHANGED` | the team actions (a rename to the same name or the same team role writes nothing; leaving a team yourself is recorded) |
 | invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |
 | account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account |
-| notes, tasks | `NOTE_*`, `TASK_*` | reserved for the notes and tasks module |
+| notes | `NOTE_CREATED`, `NOTE_DELETED`, `NOTE_VISIBILITY_CHANGED` | **team notes only** (never private ones): creating a team note, deleting one, and any visibility change to or from a team. Metadata: `noteId`, a `noteTitle` snapshot (addresses and links hidden), team ids and names, from/to visibility; **never content**. Edits, pins and archives are not recorded. `NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED`, `NOTE_RESTORED` stay reserved and unused |
+| tasks | `TASK_*` | reserved for the tasks module |
 | tags | `TAG_*` | **never recorded**: tags are personal, so admins must not see them (the names stay reserved and unused) |
 
 - **Same transaction:** every entry is written inside the action's own transaction, so the
@@ -360,6 +381,11 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | Reactivating an account an administrator deactivated | 403 `ACCOUNT_DEACTIVATED_BY_ADMIN` |
 | Reactivating with Google using an old Google sign-in | 401 `GOOGLE_REAUTH_REQUIRED` |
 | Someone else's notification, or a missing one | 404 `Notification not found.` |
+| Sharing a note with a team the author isn't in | 403 `NOT_IN_TEAM` |
+| Changing a note's visibility by someone other than its author | 403 `ONLY_AUTHOR_VISIBILITY` |
+| A team note in a Personal workspace | 400 `PERSONAL_NOTES_PRIVATE` |
+| Saving a note changed since `expectedUpdatedAt` | 409 `NOTE_CONFLICT` (+ `updatedAt`) |
+| A bullet or takeaway id that isn't one of the note's | 400 `ITEM_NOT_FOUND` |
 | Someone else's tag, a tag of another workspace, or a missing one | 404 `Tag not found.` |
 | A tag name already used by the caller in this workspace, in any case | 409 `TAG_EXISTS` |
 | A 101st tag in a workspace | 409 `TAG_LIMIT_REACHED` |

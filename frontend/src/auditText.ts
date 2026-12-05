@@ -3,28 +3,26 @@ import type { AuditEntry } from "./types/auditTypes";
 
 // The sentence for one activity entry, in the current language, from its action and metadata.
 
-export type AuditCategoryIcon = "workspace" | "members" | "teams" | "invitations" | "account" | "other";
+export type AuditCategoryIcon = "workspace" | "members" | "teams" | "invitations" | "notes" | "account" | "other";
 
-export const auditCategory = (action: string): AuditCategoryIcon =>
-  action.startsWith("WORKSPACE_") || action === "OWNERSHIP_TRANSFERRED"
-    ? "workspace"
-    : action.startsWith("MEMBER_")
-      ? "members"
-      : action.startsWith("TEAM_")
-        ? "teams"
-        : action.startsWith("INVITATION_")
-          ? "invitations"
-          : [
-                "USER_REGISTERED",
-                "EMAIL_VERIFIED",
-                "PASSWORD_CHANGED",
-                "PASSWORD_RESET",
-                "ACCOUNT_DEACTIVATED",
-                "ACCOUNT_REACTIVATED",
-                "GOOGLE_LINKED",
-              ].includes(action)
-            ? "account"
-            : "other";
+const ACCOUNT_ACTIONS = [
+  "USER_REGISTERED",
+  "EMAIL_VERIFIED",
+  "PASSWORD_CHANGED",
+  "PASSWORD_RESET",
+  "ACCOUNT_DEACTIVATED",
+  "ACCOUNT_REACTIVATED",
+  "GOOGLE_LINKED",
+];
+
+export function auditCategory(action: string): AuditCategoryIcon {
+  if (action.startsWith("WORKSPACE_") || action === "OWNERSHIP_TRANSFERRED") return "workspace";
+  if (action.startsWith("MEMBER_")) return "members";
+  if (action.startsWith("TEAM_")) return "teams";
+  if (action.startsWith("INVITATION_")) return "invitations";
+  if (action.startsWith("NOTE_")) return "notes";
+  return ACCOUNT_ACTIONS.includes(action) ? "account" : "other";
+}
 
 const workspaceRole = (role: unknown) => (role === "admin" ? t("Admin") : t("Member"));
 const teamRole = (role: unknown) => (role === "lead" ? t("Team Lead") : t("Member"));
@@ -85,6 +83,24 @@ export function auditSentence(entry: AuditEntry): string {
         : t("{actor} accepted the invitation", { actor });
     case "INVITATION_DECLINED":
       return t("{actor} declined the invitation", { actor });
+    // Team notes only (private notes are never recorded). The title is a snapshot.
+    case "NOTE_CREATED":
+      return t("{actor} created the team note {note} in {team}", { actor, note: text(m.noteTitle), team });
+    case "NOTE_DELETED":
+      return team
+        ? t("{actor} deleted the team note {note} from {team}", { actor, note: text(m.noteTitle), team })
+        : t("{actor} deleted the team note {note}", { actor, note: text(m.noteTitle) });
+    case "NOTE_VISIBILITY_CHANGED":
+      if (m.toVisibility === "private") {
+        return t("{actor} made the note {note} private (it was shared with {team})", {
+          actor,
+          note: text(m.noteTitle),
+          team: text(m.fromTeamName) || t("a team"),
+        });
+      }
+      return m.fromVisibility === "team"
+        ? t("{actor} moved the note {note} from {from} to {team}", { actor, note: text(m.noteTitle), from: text(m.fromTeamName), team })
+        : t("{actor} shared the note {note} with {team}", { actor, note: text(m.noteTitle), team });
     // Account events, shown to the user themselves.
     case "USER_REGISTERED":
       return m.method === "google" ? t("You created your account with Google") : t("You created your account");

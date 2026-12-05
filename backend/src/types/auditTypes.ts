@@ -1,8 +1,7 @@
 // The audit log: an append-only record of who did what. See AUDIT_LOG.md.
 
 // Every action name, by category. Workspace actions are shown to the workspace's admins; account
-// actions (no workspace) only to the user themselves. Note, task and tag actions are reserved for
-// the notes and tasks module (not recorded yet).
+// actions (no workspace) only to the user themselves. Task and tag actions are not recorded.
 export const AUDIT_ACTIONS = {
   workspace: ["WORKSPACE_CREATED", "WORKSPACE_UPDATED", "WORKSPACE_DELETED", "OWNERSHIP_TRANSFERRED"],
   members: ["MEMBER_JOINED", "MEMBER_REMOVED", "MEMBER_LEFT", "MEMBER_ROLE_CHANGED"],
@@ -30,9 +29,18 @@ export const AUDIT_ACTIONS = {
     "ACCOUNT_REACTIVATED",
     "GOOGLE_LINKED",
   ],
-  // Reserved for the notes and tasks module. TAG_* stay unused: tags are personal and are never
-  // recorded (admins must not see them; see AUDIT_LOG.md).
-  notes: ["NOTE_CREATED", "NOTE_UPDATED", "NOTE_DELETED", "NOTE_SHARED", "NOTE_ARCHIVED", "NOTE_RESTORED"],
+  // Notes: only team notes are recorded, and only NOTE_RECORDED_ACTIONS (see AUDIT_LOG.md); the
+  // other note names stay reserved. Tasks are reserved for the tasks module. TAG_* stay unused:
+  // tags are personal and are never recorded (admins must not see them).
+  notes: [
+    "NOTE_CREATED",
+    "NOTE_DELETED",
+    "NOTE_VISIBILITY_CHANGED",
+    "NOTE_UPDATED",
+    "NOTE_SHARED",
+    "NOTE_ARCHIVED",
+    "NOTE_RESTORED",
+  ],
   tasks: ["TASK_CREATED", "TASK_UPDATED", "TASK_DELETED", "TASK_ASSIGNED", "TASK_COMPLETED", "TASK_REOPENED"],
   tags: ["TAG_CREATED", "TAG_UPDATED", "TAG_DELETED"],
 } as const;
@@ -40,6 +48,9 @@ export const AUDIT_ACTIONS = {
 export type AuditCategory = keyof typeof AUDIT_ACTIONS;
 export type AuditAction = (typeof AUDIT_ACTIONS)[AuditCategory][number];
 export type AccountAuditAction = (typeof AUDIT_ACTIONS)["account"][number];
+
+// The note actions that are recorded (team notes only; private notes are never recorded).
+export const NOTE_RECORDED_ACTIONS = ["NOTE_CREATED", "NOTE_DELETED", "NOTE_VISIBILITY_CHANGED"] as const;
 
 export const AUDIT_CATEGORIES = Object.keys(AUDIT_ACTIONS) as AuditCategory[];
 export const ALL_AUDIT_ACTIONS = AUDIT_CATEGORIES.flatMap((c) => AUDIT_ACTIONS[c]) as AuditAction[];

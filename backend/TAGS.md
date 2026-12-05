@@ -41,8 +41,8 @@ it. The routes and their rules are in `ACCESS_RULES.md` (Tags).
 
 ## For the notes module
 
-The notes API doesn't exist yet. When it does, it should use these instead of querying tags
-itself.
+The notes API (`noteService.ts`, see `NOTES.md`) uses these instead of querying tags itself:
+the list filter and the tags on each note.
 
 ### Helpers (`src/services/tagService.ts`)
 
@@ -63,7 +63,7 @@ findNoteIdsByTags(userId, workspaceId, tagIds, mode: "any" | "all"): Promise<num
 - `tagFilterQuery` (`src/validators/tagValidator.ts`) parses `?tagId=3` or
   `?tagIds=3,5&tagMatch=all` into `{ tagIds, mode }` (`tagIds: []` when there is no filter).
 
-### Example: the notes list
+### Example: the notes list (simplified; the real one is `listNotes` in `noteService.ts`)
 
 ```ts
 import { readableNotesWhere } from "./accessService";
