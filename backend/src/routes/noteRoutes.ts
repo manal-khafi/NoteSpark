@@ -1,9 +1,11 @@
 import { Router } from "express";
+import { postStructureNote } from "../controllers/aiController";
 import { getNotes, getOneNote, patchNote, postDuplicate, postNote, removeNote } from "../controllers/noteController";
 import { loadWorkspaceContext } from "../middlewares/accessMiddleware";
 import { requireAuth } from "../middlewares/authMiddleware";
-import { noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
+import { aiStructureLimiter, noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
 import { validateBody } from "../middlewares/validateMiddleware";
+import { structureNoteRequestSchema } from "../validators/aiValidator";
 import { createNoteSchema, duplicateNoteSchema, updateNoteSchema } from "../validators/noteValidator";
 
 // Mounted at /api/workspaces/:workspaceId. Any member (Personal workspaces too); what each one
@@ -20,3 +22,11 @@ noteRoutes.get("/notes/:noteId", ...read, getOneNote);
 noteRoutes.patch("/notes/:noteId", ...write, validateBody(updateNoteSchema), patchNote);
 noteRoutes.delete("/notes/:noteId", ...write, removeNote);
 noteRoutes.post("/notes/:noteId/duplicate", ...write, validateBody(duplicateNoteSchema), postDuplicate);
+noteRoutes.post(
+  "/notes/:noteId/structure",
+  requireAuth,
+  loadWorkspaceContext,
+  aiStructureLimiter,
+  validateBody(structureNoteRequestSchema),
+  postStructureNote,
+);

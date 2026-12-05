@@ -25,4 +25,17 @@ export const envConfig = {
     pass: process.env.SMTP_PASS || "",
     from: process.env.EMAIL_FROM?.trim() || "NoteSpark <no-reply@notespark.local>",
   },
+  // Python Flask AI service (I2). Optional: falls back gracefully if unavailable or unconfigured.
+  aiService: {
+    get url(): string {
+      return (process.env.AI_SERVICE_URL?.trim() || "http://localhost:5000").replace(/\/+$/, "");
+    },
+    get timeoutMs(): number {
+      const parsed = Number(process.env.AI_SERVICE_TIMEOUT_MS);
+      return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 8_000;
+    },
+    get token(): string {
+      return process.env.AI_SERVICE_TOKEN?.trim() || "";
+    },
+  },
 };
