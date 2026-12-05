@@ -199,47 +199,65 @@ export function canRemoveTeamMember(access: WorkspaceAccess, member: TeamMemberR
 }
 
 // ---------------------------------------------------------------------------
-// Tasks (they belong to a note)
+// Tasks (in a workspace; optionally from a note and one of its takeaways)
+//
+// A task is never more visible than its people and its note: its creator and its assignee
+// always read it, and so does anyone who can read its source note. Seeing a task never means
+// seeing its note: the note is only shown to people who can read it (canReadNote).
 
-// Anyone who can read the note (so its owner, always), in their own workspace. The task is
-// unassigned or assigned to the caller; assigning it to someone else is canAssignTask.
-export function canCreateTask(access: WorkspaceAccess, note: NoteResource): boolean {
-  return canReadNote(access, note);
+const isCreator = (access: WorkspaceAccess, task: TaskResource) => task.createdById === access.userId;
+const isAssignee = (access: WorkspaceAccess, task: TaskResource) => task.assignedToId === access.userId;
+
+// The creator, the assignee, and anyone who can read the source note. A task without a note:
+// its creator and assignee only. Admins read tasks of team notes through the note rule only.
+export function canReadTask(access: WorkspaceAccess, task: TaskResource): boolean {
+  if (!inWorkspace(access, task)) return false;
+  if (isCreator(access, task) || isAssignee(access, task)) return true;
+  return task.note !== null && canReadNote(access, task.note);
 }
 
-// The caller's side of assigning a task to someone else: a workspace admin or the lead of the
-// note's team, on a note the caller can read (so nobody acts on someone else's private note).
-// A private note's task can only go to its owner, so it is never assigned to someone else.
-export function canAssignTaskToOthers(access: WorkspaceAccess, note: NoteResource): boolean {
-  if (!canCreateTask(access, note) || note.visibility === "private") return false;
-  return isAdmin(access) || teamRoleOf(access, note.teamId) === "lead";
+// Any member of the workspace; from a note, only one they can read. (Membership is the
+// access itself: loadWorkspaceContext gives 404 to anyone else.)
+export function canCreateTask(access: WorkspaceAccess, note: NoteResource | null): boolean {
+  return note === null || canReadNote(access, note);
 }
 
-// The assignee's side: a member of the note's workspace who can read the note (its author,
-// a member of the note's team, or a workspace admin; for a private note, only its owner).
-export function canBeTaskAssignee(note: NoteResource, assignee: TaskAssignee): boolean {
-  if (!assignee.access || assignee.access.userId !== assignee.userId) return false;
+// Title, description, due date and takeaway: the creator and the assignee.
+export function canEditTask(access: WorkspaceAccess, task: TaskResource): boolean {
+  return canReadTask(access, task) && (isCreator(access, task) || isAssignee(access, task));
+}
+
+// Completing or reopening: the creator and the assignee.
+export function canChangeTaskStatus(access: WorkspaceAccess, task: TaskResource): boolean {
+  return canEditTask(access, task);
+}
+
+// Reassigning or unassigning: the creator and workspace admins (who can read the task). Never
+// the assignee alone: they can't hand it to someone else or drop it.
+export function canAssignTask(access: WorkspaceAccess, task: TaskResource): boolean {
+  return canReadTask(access, task) && (isCreator(access, task) || isAdmin(access));
+}
+
+// The creator, and workspace admins who can read the source note (so never a task without a
+// note, or one from a note the admin can't read, unless they created it).
+export function canDeleteTask(access: WorkspaceAccess, task: TaskResource): boolean {
+  if (!canReadTask(access, task)) return false;
+  return isCreator(access, task) || (isAdmin(access) && task.note !== null && canReadNote(access, task.note));
+}
+
+// Whether the task's source note is shown to the caller (else: sourceNote null, noteHidden).
+export function canSeeTaskNote(access: WorkspaceAccess, task: TaskResource): boolean {
+  return task.note !== null && canReadNote(access, task.note);
+}
+
+// The assignee: an active member of the task's workspace (assignee.access is their own access to
+// that workspace). In a Personal workspace, only its owner. Whether they can read the source
+// note does not matter: if they can't, they see the task without the note.
+export function canBeTaskAssignee(workspaceId: number, assignee: TaskAssignee): boolean {
+  const target = assignee.access;
+  if (!target || target.userId !== assignee.userId || target.workspaceId !== workspaceId) return false;
   if (assignee.isActive === false) return false;
-  return canReadNote(assignee.access, note);
-}
-
-// Assigning to yourself: allowed whenever canCreateTask is.
-// Assigning to someone else: both canAssignTaskToOthers and canBeTaskAssignee.
-export function canAssignTask(
-  access: WorkspaceAccess,
-  note: NoteResource,
-  assignee: TaskAssignee,
-): boolean {
-  if (!canCreateTask(access, note)) return false;
-  if (assignee.userId === access.userId) return true;
-  return canAssignTaskToOthers(access, note) && canBeTaskAssignee(note, assignee);
-}
-
-// The assignee, the note owner, or a workspace admin who can read the note.
-export function canCompleteTask(access: WorkspaceAccess, task: TaskResource): boolean {
-  if (!inWorkspace(access, task.note)) return false;
-  if (task.assignedToId === access.userId || ownsNote(access, task.note)) return true;
-  return isAdmin(access) && canReadNote(access, task.note);
+  return target.type !== "personal" || target.isOwner;
 }
 
 // ---------------------------------------------------------------------------

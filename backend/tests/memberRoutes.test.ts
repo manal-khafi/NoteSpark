@@ -137,10 +137,10 @@ describe("DELETE /members/:userId", () => {
       data: { workspaceId: ws.id, userId: member.id, teamId: team.id, visibility: "team", title: "Team", rawContent: "-" },
     });
     const task = await prisma.task.create({
-      data: { noteId: teamNote.id, createdById: admin.id, assignedToId: member.id, title: "Do it" },
+      data: { workspaceId: ws.id, noteId: teamNote.id, createdById: admin.id, assignedToId: member.id, title: "Do it" },
     });
     const otherTask = await prisma.task.create({
-      data: { noteId: teamNote.id, createdById: admin.id, assignedToId: other.id, title: "Other" },
+      data: { workspaceId: ws.id, noteId: teamNote.id, createdById: admin.id, assignedToId: other.id, title: "Other" },
     });
     await fx.addMember(elsewhere.id, member.id);
     const elsewhereTeam = await prisma.team.create({ data: { workspaceId: elsewhere.id, name: `E ${fx.tag}` } });
@@ -149,7 +149,7 @@ describe("DELETE /members/:userId", () => {
       data: { workspaceId: elsewhere.id, userId: outsider.id, title: "E", rawContent: "-" },
     });
     const elsewhereTask = await prisma.task.create({
-      data: { noteId: elsewhereNote.id, createdById: outsider.id, assignedToId: member.id, title: "E" },
+      data: { workspaceId: elsewhere.id, noteId: elsewhereNote.id, createdById: outsider.id, assignedToId: member.id, title: "E" },
     });
 
     const res = await call(admin).delete(`${base}/members/${member.id}`);
@@ -189,7 +189,7 @@ describe("POST /leave", () => {
       data: { workspaceId: ws.id, userId: member.id, teamId: team.id, visibility: "team", title: "N", rawContent: "-" },
     });
     const task = await prisma.task.create({
-      data: { noteId: note.id, createdById: admin.id, assignedToId: member.id, title: "T" },
+      data: { workspaceId: ws.id, noteId: note.id, createdById: admin.id, assignedToId: member.id, title: "T" },
     });
     expect((await call(member).post(`${base}/leave`)).status).toBe(204);
     expect(await roleOf(ws.id, member)).toBeNull();

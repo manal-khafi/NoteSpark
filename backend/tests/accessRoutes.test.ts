@@ -16,7 +16,6 @@ import { requireAuth } from "../src/middlewares/authMiddleware";
 import { errorHandler, notFoundHandler } from "../src/middlewares/errorMiddleware";
 import { canChangeMemberRole, canRemoveMember } from "../src/policies/accessPolicies";
 import {
-  assertCanCreateTask,
   assertCanDeleteNote,
   assertCanEditNote,
   assertCanReadNote,
@@ -48,11 +47,6 @@ ws.patch("/notes/:noteId", async (req, res) => {
 });
 ws.delete("/notes/:noteId", async (req, res) => {
   res.json({ note: await assertCanDeleteNote(workspaceAccessOf(req), noteId(req)) });
-});
-// Creating a task, optionally assigned: { assigneeId?: number }.
-ws.post("/notes/:noteId/tasks", async (req, res) => {
-  const assigneeId = typeof req.body?.assigneeId === "number" ? req.body.assigneeId : null;
-  res.json({ note: await assertCanCreateTask(workspaceAccessOf(req), noteId(req), assigneeId) });
 });
 testApp.use("/w/:workspaceId", requireAuth, loadWorkspaceContext, ws);
 testApp.use(notFoundHandler);
@@ -256,71 +250,6 @@ describe("notes", () => {
     expect((await del(teamNoteA, memberA)).status).toBe(200);
     expect((await edit(privateNote, admin)).status).toBe(404);
     expect((await del(privateNote, leadA)).status).toBe(404);
-  });
-});
-
-describe("tasks", () => {
-  const createTask = (id: number, user: U, assigneeId?: number) =>
-    request(testApp)
-      .post(`/w/${W}/notes/${id}/tasks`)
-      .set("Cookie", user.cookie)
-      .send(assigneeId === undefined ? {} : { assigneeId });
-
-  it("the note owner can create a task on their own team note, and assign it to themself", async () => {
-    expect((await createTask(teamNoteA, memberA)).status).toBe(200);
-    expect((await createTask(teamNoteA, memberA, memberA.id)).status).toBe(200);
-    // Also on their private note.
-    expect((await createTask(privateNote, memberA, memberA.id)).status).toBe(200);
-  });
-
-  it("the note owner cannot assign a task to another member", async () => {
-    const res = await createTask(teamNoteA, memberA, plain.id);
-    expect(res.status).toBe(403);
-    expect(res.body).toEqual({ message: "You don’t have permission to do this." });
-    expect((await createTask(privateNote, memberA, leadA.id)).status).toBe(403);
-  });
-
-  it("a team lead or admin can assign to a member of the note's team", async () => {
-    expect((await createTask(teamNoteA, admin, leadA.id)).status).toBe(200); // leadA is in team A
-    expect((await createTask(teamNoteB, leadA, memberB.id)).status).toBe(404); // cannot read team B's note
-  });
-
-  it("a team lead can assign to the note's author", async () => {
-    expect((await createTask(teamNoteA, leadA, memberA.id)).status).toBe(200);
-  });
-
-  it("a team lead can assign to a workspace admin, even one outside the team", async () => {
-    expect((await createTask(teamNoteA, leadA, admin.id)).status).toBe(200);
-    expect((await createTask(teamNoteA, leadA, owner.id)).status).toBe(200);
-  });
-
-  it("rejects a workspace member outside the note's team with 400", async () => {
-    const res = await createTask(teamNoteA, leadA, plain.id); // plain is in no team
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ message: "Choose someone who can access this note." });
-    const otherTeam = await createTask(teamNoteA, admin, memberB.id); // memberB is in team B
-    expect(otherTeam.status).toBe(400);
-    expect(otherTeam.body).toEqual({ message: "Choose someone who can access this note." });
-    // A caller who may not assign to others still gets 403, whoever they pick.
-    expect((await createTask(teamNoteA, memberA, plain.id)).status).toBe(403);
-  });
-
-  it("an admin cannot create or assign a task on someone else's private note", async () => {
-    for (const assigneeId of [undefined, admin.id, memberA.id]) {
-      const res = await createTask(privateNote, admin, assigneeId);
-      expect(res.status).toBe(404);
-      expect(res.body).toEqual({ message: "Note not found." });
-    }
-    expect((await createTask(privateNote, leadA, memberA.id)).status).toBe(404);
-  });
-
-  it("rejects an assignee outside the workspace", async () => {
-    const res = await createTask(teamNoteA, leadA, outsider.id);
-    expect(res.status).toBe(400);
-    expect(res.body).toEqual({ message: "Choose a member of this workspace." });
-    expect((await createTask(teamNoteA, admin, 2147483647)).status).toBe(400);
-    // A caller who may not assign to others learns nothing about membership: always 403.
-    expect((await createTask(teamNoteA, memberA, outsider.id)).status).toBe(403);
   });
 });
 

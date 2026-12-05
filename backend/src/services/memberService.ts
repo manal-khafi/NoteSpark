@@ -1,6 +1,7 @@
 import type { Prisma, WorkspaceRole } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prismaClient";
+import { unassignMemberTasks } from "./taskService";
 import {
   canReceiveNewWork,
   canChangeMemberRole,
@@ -99,14 +100,12 @@ async function findMember(
 
 // The member's access goes; their notes stay. Used by remove and leave.
 // - their team memberships in this workspace are deleted;
-// - tasks of this workspace assigned to them become unassigned;
+// - tasks of this workspace assigned to them become unassigned (their creators keep them), and
+//   their reminders about those tasks are removed; tasks they created stay as they are;
 // - their notes are kept: private ones stay readable by nobody, team ones stay with the team.
 async function removeMembership(tx: Prisma.TransactionClient, workspaceId: number, userId: number) {
   await tx.teamMember.deleteMany({ where: { userId, team: { workspaceId } } });
-  await tx.task.updateMany({
-    where: { assignedToId: userId, note: { workspaceId } },
-    data: { assignedToId: null },
-  });
+  await unassignMemberTasks(tx, workspaceId, userId);
   await tx.workspaceMember.delete({ where: { workspaceId_userId: { workspaceId, userId } } });
 }
 

@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
   canAddTeamMember,
   canAssignTask,
+  canBeTaskAssignee,
   canChangeMemberRole,
+  canChangeTaskStatus,
   canChangeTeamMemberRole,
-  canCompleteTask,
   canCreateTask,
+  canDeleteTask,
+  canEditTask,
+  canReadTask,
+  canSeeTaskNote,
   canDeleteNote,
   canDeleteWorkspace,
   canEditNote,
@@ -281,75 +286,79 @@ describe("invitations", () => {
 });
 
 describe("tasks", () => {
-  // An assignee is described by their own access to the workspace (null: not a member).
-  const assignee = (who: WorkspaceAccess): TaskAssignee => ({ userId: who.userId, access: who });
-  const nonMember = (userId: number): TaskAssignee => ({ userId, access: null });
-  const self = assignee;
+  // creator: memberA (the team note's author); assignee: memberB (team B, can't read the note).
+  const task = (overrides: Partial<TaskResource> = {}): TaskResource => ({
+    id: 1,
+    workspaceId: WS,
+    createdById: memberA.userId,
+    assignedToId: memberB.userId,
+    status: "open",
+    note: teamNote,
+    ...overrides,
+  });
+  const fromTeamNote = task();
+  const fromPrivateNote = task({ note: privateNote });
+  const standalone = task({ note: null });
+  const all = [owner, admin, leadA, memberA, memberB, plainMember];
+  const who = (rule: (a: WorkspaceAccess, t: TaskResource) => boolean, t: TaskResource) =>
+    all.filter((caller) => rule(caller, t)).map((caller) => caller.userId);
+  const ids = (...callers: WorkspaceAccess[]) => callers.map((c) => c.userId);
 
-  it("canCreateTask: anyone who can read the note, in their own workspace", () => {
-    expect(canCreateTask(memberA, teamNote)).toBe(true); // the owner
-    expect(canCreateTask(memberA, privateNote)).toBe(true);
-    expect(canCreateTask(leadA, teamNote)).toBe(true);
-    expect(canCreateTask(admin, teamNote)).toBe(true);
-    expect(canCreateTask(memberB, teamNote)).toBe(false);
-    expect(canCreateTask(admin, privateNote)).toBe(false);
+  it("canReadTask: creator, assignee and readers of the note; standalone: creator and assignee", () => {
+    expect(who(canReadTask, fromTeamNote)).toEqual(ids(owner, admin, leadA, memberA, memberB));
+    expect(who(canReadTask, fromPrivateNote)).toEqual(ids(memberA, memberB));
+    expect(who(canReadTask, standalone)).toEqual(ids(memberA, memberB));
+    expect(who(canReadTask, task({ note: null, assignedToId: null }))).toEqual(ids(memberA));
+    expect(canReadTask(memberA, task({ workspaceId: OTHER_WS }))).toBe(false);
+  });
+
+  it("canSeeTaskNote: only people who can read the note, never through the task", () => {
+    expect(canSeeTaskNote(memberB, fromTeamNote)).toBe(false); // the assignee, in team B
+    expect(canSeeTaskNote(memberB, fromPrivateNote)).toBe(false);
+    expect(canSeeTaskNote(memberA, fromPrivateNote)).toBe(true);
+    expect(canSeeTaskNote(admin, fromTeamNote)).toBe(true);
+    expect(canSeeTaskNote(memberA, standalone)).toBe(false);
+  });
+
+  it("canCreateTask: any member; from a note, only one they can read", () => {
+    for (const caller of all) expect(canCreateTask(caller, null)).toBe(true);
+    expect(who((a) => canCreateTask(a, teamNote), standalone)).toEqual(ids(owner, admin, leadA, memberA));
+    expect(who((a) => canCreateTask(a, privateNote), standalone)).toEqual(ids(memberA));
     expect(canCreateTask(memberA, note({ workspaceId: OTHER_WS }))).toBe(false);
   });
 
-  it("self-assignment is allowed whenever creating the task is", () => {
-    expect(canAssignTask(memberA, teamNote, self(memberA))).toBe(true);
-    expect(canAssignTask(memberA, privateNote, self(memberA))).toBe(true);
-    expect(canAssignTask(memberB, teamNote, self(memberB))).toBe(false);
-    expect(canAssignTask(admin, privateNote, self(admin))).toBe(false);
+  it("canEditTask and canChangeTaskStatus: the creator and the assignee only", () => {
+    for (const t of [fromTeamNote, fromPrivateNote, standalone]) {
+      expect(who(canEditTask, t)).toEqual(ids(memberA, memberB));
+      expect(who(canChangeTaskStatus, t)).toEqual(ids(memberA, memberB));
+    }
   });
 
-  it("assigning to someone else: admins and the lead of the note's team only", () => {
-    expect(canAssignTask(admin, teamNote, assignee(leadA))).toBe(true);
-    expect(canAssignTask(leadA, teamNote, assignee(memberA))).toBe(true);
-    expect(canAssignTask(memberA, teamNote, assignee(leadA))).toBe(false); // owner, not lead or admin
-    const leadB = access({ userId: 7, teams: [{ teamId: TEAM_B, role: "lead" }] });
-    expect(canAssignTask(leadB, teamNote, assignee(memberA))).toBe(false); // lead of another team
+  it("canAssignTask: the creator and admins who can read the task, never the assignee", () => {
+    expect(who(canAssignTask, fromTeamNote)).toEqual(ids(owner, admin, memberA));
+    expect(who(canAssignTask, fromPrivateNote)).toEqual(ids(memberA));
+    expect(who(canAssignTask, standalone)).toEqual(ids(memberA));
+    // An admin who is the assignee of a standalone task still can't reassign it... but can read it.
+    expect(canAssignTask(admin, task({ note: null, assignedToId: admin.userId }))).toBe(true);
   });
 
-  it("the assignee must be able to read the note: its author, its team, or an admin", () => {
-    expect(canAssignTask(leadA, teamNote, assignee(memberA))).toBe(true); // author and team member
-    const teammate = access({ userId: 8, teams: [{ teamId: TEAM_A, role: "member" }] });
-    expect(canAssignTask(leadA, teamNote, assignee(teammate))).toBe(true);
-    expect(canAssignTask(leadA, teamNote, assignee(admin))).toBe(true);
-    expect(canAssignTask(leadA, teamNote, assignee(owner))).toBe(true);
-    expect(canAssignTask(leadA, teamNote, assignee(plainMember))).toBe(false); // in no team
-    expect(canAssignTask(admin, teamNote, assignee(memberB))).toBe(false); // in another team
+  it("canDeleteTask: the creator, and admins who can read the source note", () => {
+    expect(who(canDeleteTask, fromTeamNote)).toEqual(ids(owner, admin, memberA));
+    expect(who(canDeleteTask, fromPrivateNote)).toEqual(ids(memberA));
+    expect(who(canDeleteTask, standalone)).toEqual(ids(memberA));
+    expect(canDeleteTask(admin, task({ note: null, assignedToId: admin.userId }))).toBe(false);
   });
 
-  it("the assignee must be a member of the workspace", () => {
-    expect(canAssignTask(admin, teamNote, nonMember(999))).toBe(false);
-    const elsewhere = access({ userId: 999, workspaceId: OTHER_WS, teams: [{ teamId: TEAM_A, role: "member" }] });
-    expect(canAssignTask(admin, teamNote, assignee(elsewhere))).toBe(false);
-    // The access must really be the assignee's.
-    expect(canAssignTask(admin, teamNote, { userId: 999, access: memberA })).toBe(false);
-  });
-
-  it("on a private note, nobody but its owner can be assigned, and admins cannot act on it", () => {
-    expect(canAssignTask(memberA, privateNote, assignee(plainMember))).toBe(false);
-    expect(canAssignTask(admin, privateNote, assignee(memberA))).toBe(false);
-    expect(canAssignTask(leadA, privateNote, assignee(memberA))).toBe(false);
-    const ownerAdmin = { ...memberA, role: "admin" as const };
-    expect(canAssignTask(ownerAdmin, privateNote, assignee(admin))).toBe(false);
-  });
-
-  it("canCompleteTask: the assignee, the note owner, or an admin who can read the note", () => {
-    const task = (n: NoteResource, assignedToId: number | null): TaskResource => ({
-      id: 1,
-      assignedToId,
-      status: "open",
-      note: n,
-    });
-    expect(canCompleteTask(memberB, task(teamNote, memberB.userId))).toBe(true);
-    expect(canCompleteTask(memberA, task(teamNote, memberB.userId))).toBe(true);
-    expect(canCompleteTask(admin, task(teamNote, memberB.userId))).toBe(true);
-    expect(canCompleteTask(leadA, task(teamNote, memberB.userId))).toBe(false);
-    expect(canCompleteTask(admin, task(privateNote, null))).toBe(false);
-    expect(canCompleteTask(memberB, task(note({ workspaceId: OTHER_WS }), memberB.userId))).toBe(false);
+  it("canBeTaskAssignee: an active member of the workspace; in a Personal space, its owner only", () => {
+    const as = (who: WorkspaceAccess, isActive = true): TaskAssignee => ({ userId: who.userId, access: who, isActive });
+    for (const member of all) expect(canBeTaskAssignee(WS, as(member))).toBe(true);
+    expect(canBeTaskAssignee(WS, as(memberB, false))).toBe(false); // deactivated
+    expect(canBeTaskAssignee(WS, { userId: 999, access: null })).toBe(false); // not a member
+    expect(canBeTaskAssignee(WS, { userId: 999, access: memberA })).toBe(false); // someone else's access
+    expect(canBeTaskAssignee(OTHER_WS, as(memberA))).toBe(false);
+    const personalOwner = access({ userId: 9, workspaceId: 3, type: "personal", role: "admin", isOwner: true });
+    expect(canBeTaskAssignee(3, as(personalOwner))).toBe(true);
+    expect(canBeTaskAssignee(3, as({ ...personalOwner, userId: 10, isOwner: false }))).toBe(false);
   });
 });
 

@@ -133,6 +133,9 @@
 .notification-icon.role {
   background: #fff0b8;
 }
+.notification-icon.task {
+  background: #dff3f9;
+}
 .notification-icon.leave {
   background: #ecf2f5;
 }

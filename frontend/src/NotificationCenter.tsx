@@ -268,6 +268,12 @@ function Glyph({ name }: { name: NotificationText["icon"] | "bell" | "close" | "
         <path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11" />
       </>
     ),
+    task: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+        <path d="m8 12 3 3 5-6" />
+      </>
+    ),
   };
   return (
     <svg
@@ -366,6 +372,11 @@ function useOpenNotification(feed: NotificationFeed, onNotify: (m: string) => vo
     if (!notification.isRead) void feed.read(notification.id);
     if (text.target.kind === "workspace") {
       if (!hub.openWorkspacePage(text.target.workspaceId, "Workspace")) {
+        onNotify(tr("This workspace is no longer available."));
+      }
+    } else if (text.target.kind === "task") {
+      // The Tasks page opens that task's panel (or says it is gone).
+      if (!hub.openWorkspacePage(text.target.workspaceId, `Tasks:${text.target.taskId}`)) {
         onNotify(tr("This workspace is no longer available."));
       }
     } else if (text.target.kind === "invitation") {

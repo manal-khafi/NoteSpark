@@ -1,0 +1,86 @@
+// Tasks of a workspace, from /api/workspaces/:workspaceId/tasks. See backend/TASKS.md and
+// ACCESS_RULES.md (Tasks).
+
+export const TASK_TITLE_MAX = 200;
+export const TASK_DESCRIPTION_MAX = 5000;
+export const TASK_SEARCH_MIN = 2;
+export const TASK_SEARCH_MAX = 100;
+export const TASK_PAGE_SIZE = 20;
+
+export type TaskStatus = "open" | "completed";
+export type TaskSort = "dueDate" | "createdAt" | "title" | "completedAt";
+
+// A deactivated account keeps its tasks; shown with a badge.
+export type TaskPerson = { id: number; name: string; deactivated: boolean };
+
+export type TaskPermissions = { edit: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
+
+export type TaskItem = {
+  id: number;
+  title: string;
+  status: TaskStatus;
+  // A calendar date (YYYY-MM-DD), the same everywhere.
+  dueDate: string | null;
+  isOverdue: boolean;
+  isDueToday: boolean;
+  assignee: TaskPerson | null;
+  creator: TaskPerson;
+  // null without a note, or when I can't read it (then noteHidden is true).
+  sourceNote: { id: number; title: string; visibility: "private" | "team" } | null;
+  noteHidden: boolean;
+  takeawayId: number | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  permissions: TaskPermissions;
+};
+
+export type TaskDetail = TaskItem & { description: string | null; completedBy: TaskPerson | null };
+
+export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };
+
+export type TaskPage = { tasks: TaskItem[]; nextCursor: string | null; counts: TaskCounts };
+
+export type TaskFilters = {
+  status: "open" | "completed" | "all";
+  assignee: "" | "me" | "unassigned" | number;
+  creator: "" | "me" | number;
+  noteId: number | null;
+  dueFrom: string;
+  dueTo: string;
+  overdue: boolean;
+  dueToday: boolean;
+  q: string;
+  sort: TaskSort;
+};
+
+export const DEFAULT_TASK_FILTERS: TaskFilters = {
+  status: "open",
+  assignee: "",
+  creator: "",
+  noteId: null,
+  dueFrom: "",
+  dueTo: "",
+  overdue: false,
+  dueToday: false,
+  q: "",
+  sort: "dueDate",
+};
+
+export type TaskInput = {
+  title: string;
+  description?: string | null;
+  dueDate?: string | null;
+  assignedToId?: number | null;
+  noteId?: number;
+  takeawayId?: number;
+};
+
+export type TaskChanges = Partial<{
+  title: string;
+  description: string | null;
+  dueDate: string | null;
+  assignedToId: number | null;
+  takeawayId: number | null;
+  status: TaskStatus;
+}>;

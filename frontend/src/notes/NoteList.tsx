@@ -29,6 +29,12 @@ import type { TagRef } from "../types/tagTypes";
 
 const LOST_ACCESS = "You no longer have access to this workspace.";
 const SEARCH_DELAY_MS = 300;
+const TASK_STATUS_LABELS: Record<Exclude<NoteFilters["taskStatus"], "">, string> = {
+  open: "With open tasks",
+  completed: "All tasks completed",
+  none: "Without tasks",
+};
+
 const SORT_LABELS: Record<NoteSort, string> = {
   relevance: "Best match",
   updatedAt: "Last updated",
@@ -174,6 +180,7 @@ export default function NoteList({
     author: useId(),
     archived: useId(),
     pinned: useId(),
+    taskStatus: useId(),
     from: useId(),
     to: useId(),
     sort: useId(),
@@ -336,6 +343,9 @@ export default function NoteList({
       ? [{ key: "archived", label: tr(filters.archived === "true" ? "Archived" : "Active and archived"), remove: () => set({ archived: "false" }) }]
       : []),
     ...(filters.pinned ? [{ key: "pinned", label: tr(filters.pinned === "true" ? "Pinned only" : "Not pinned"), remove: () => set({ pinned: "" }) }] : []),
+    ...(filters.taskStatus
+      ? [{ key: "taskStatus", label: tr(TASK_STATUS_LABELS[filters.taskStatus]), remove: () => set({ taskStatus: "" }) }]
+      : []),
     ...(filters.createdFrom
       ? [{ key: "from", label: tr("Created from {p0}", { p0: formatDay(filters.createdFrom) }), remove: () => set({ createdFrom: "" }) }]
       : []),
@@ -508,6 +518,19 @@ export default function NoteList({
             <option value="">{tr("Pinned or not")}</option>
             <option value="true">{tr("Pinned only")}</option>
             <option value="false">{tr("Not pinned")}</option>
+          </select>
+          <label htmlFor={fieldIds.taskStatus} className="sr-only">
+            {tr("Filter by task status")}
+          </label>
+          <select
+            id={fieldIds.taskStatus}
+            value={filters.taskStatus}
+            onChange={(e) => set({ taskStatus: e.target.value as NoteFilters["taskStatus"] })}
+          >
+            <option value="">{tr("Any task status")}</option>
+            <option value="open">{tr(TASK_STATUS_LABELS.open)}</option>
+            <option value="completed">{tr(TASK_STATUS_LABELS.completed)}</option>
+            <option value="none">{tr(TASK_STATUS_LABELS.none)}</option>
           </select>
           <label htmlFor={fieldIds.sort} className="sr-only">
             {tr("Sort notes")}

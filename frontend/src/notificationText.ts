@@ -7,12 +7,14 @@ import type { AppNotification, NotificationPayload } from "./types/notificationT
 export type NotificationTarget =
   | { kind: "workspace"; workspaceId: number }
   | { kind: "invitation"; invitationId: number }
+  // Opens the Tasks page of that workspace with the task's panel.
+  | { kind: "task"; workspaceId: number; taskId: number }
   | { kind: "none" };
 
 export type NotificationText = {
   title: string;
   body: string;
-  icon: "invite" | "people" | "team" | "role" | "leave";
+  icon: "invite" | "people" | "team" | "role" | "leave" | "task";
   target: NotificationTarget;
 };
 
@@ -144,9 +146,40 @@ export function notificationText(notification: AppNotification): NotificationTex
         target: toWorkspace,
       };
     }
+    case "TASK_ASSIGNED":
+    case "TASK_DUE_SOON": {
+      const taskId = num(p, "taskId") ?? notification.taskId;
+      const task = str(p, "taskTitle");
+      const due = str(p, "dueDate");
+      return notification.type === "TASK_ASSIGNED"
+        ? {
+            title: t("New task for you"),
+            body: t("{assigner} assigned you “{task}” in {workspace}.", { assigner: str(p, "assignerName"), task, workspace }),
+            icon: "task",
+            target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,
+          }
+        : {
+            title: t("Task due soon"),
+            body: t("“{task}” is due {date} in {workspace}.", { task, date: dueLabel(due), workspace }),
+            icon: "task",
+            target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,
+          };
+    }
     default:
       return { title: t("New notification"), body: "", icon: "people", target: toWorkspace };
   }
+}
+
+// "today", "tomorrow" or the date, for a YYYY-MM-DD due date.
+function dueLabel(day: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return day;
+  const [y, m, d] = day.split("-").map(Number);
+  const due = Date.UTC(y, m - 1, d);
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((due - today) / 86_400_000);
+  if (days >= -1 && days <= 1) return new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" }).format(days, "day");
+  return new Intl.DateTimeFormat(getLocale(), { day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(due));
 }
 
 // "5 minutes ago", "il y a 2 heures", "قبل يومين"...

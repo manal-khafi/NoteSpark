@@ -11,6 +11,7 @@ import { NotificationBell, ServerNotificationsPage, useNotificationFeed } from "
 import { WorkspaceActivity } from "./ActivityLog";
 import TagManager from "./TagManager";
 import ServerNotes from "./notes/ServerNotes";
+import ServerTasks from "./tasks/ServerTasks";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -619,12 +620,17 @@ function WorkspaceApp() {
   // Real accounts: notifications from the server (the demo keeps its demo notifications).
   const feed = useNotificationFeed(hub.serverSession);
   const [focusInvitations, setFocusInvitations] = useState(false);
+  const [openServerTask, setOpenServerTask] = useState<number | null>(null);
+  const clearOpenServerTask = useCallback(() => setOpenServerTask(null), []);
   // A page asked for before a workspace switch (from a notification), once it is allowed.
   const { pendingPage, clearPendingPage } = hub;
   useEffect(() => {
     if (!pendingPage) return;
     if (pendingPage === "Workspace" && !permissions.people) return;
-    setPage(pendingPage);
+    // "Tasks:<id>": the Tasks page with that task's panel (from a task notification).
+    const task = /^Tasks:(\d+)$/.exec(pendingPage);
+    if (task) setOpenServerTask(Number(task[1]));
+    setPage(task ? "Tasks" : pendingPage);
     setSelectedNote(null);
     clearPendingPage();
   }, [pendingPage, permissions.people, clearPendingPage]);
@@ -673,6 +679,13 @@ function WorkspaceApp() {
   // Real accounts: "New note" opens the server notes editor (the demo creates a local note).
   const [startServerNote, setStartServerNote] = useState(false);
   const clearStartServerNote = useCallback(() => setStartServerNote(false), []);
+  // Real accounts: a note opened from a task, and a task opened from a notification.
+  const [openServerNote, setOpenServerNote] = useState<number | null>(null);
+  const clearOpenServerNote = useCallback(() => setOpenServerNote(null), []);
+  const openNoteFromTask = useCallback((noteId: number) => {
+    setOpenServerNote(noteId);
+    setPage("Notes");
+  }, []);
   const newNote = (date = TODAY) => {
     if (hub.serverSession) {
       setPage("Notes");
@@ -1173,6 +1186,16 @@ function WorkspaceApp() {
               key={hub.space.serverId}
               startNew={startServerNote}
               onStarted={clearStartServerNote}
+              openNoteId={openServerNote}
+              onOpenedNote={clearOpenServerNote}
+              onNotify={notify}
+            />
+          ) : page === "Tasks" && hub.serverSession && hub.space.serverId !== undefined ? (
+            <ServerTasks
+              key={hub.space.serverId}
+              openTaskId={openServerTask}
+              onOpened={clearOpenServerTask}
+              onOpenNote={openNoteFromTask}
               onNotify={notify}
             />
           ) : page === "Settings" ? (

@@ -13,7 +13,7 @@ list of actions are in `ACCESS_RULES.md` (Activity log).
 | `userId` | the actor (the person who did it); RESTRICT, so a user with entries can't be hard-deleted |
 | `workspaceId` | the workspace, or null for account events (and for `WORKSPACE_DELETED`) |
 | `action` | one of `AUDIT_ACTIONS` in `src/types/auditTypes.ts` |
-| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user`, `note` (later `task`) |
+| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user`, `note`, `task` |
 | `metadata` | JSON: ids, names, roles, counts and flags, plus `actorName` and (if there is a target person) `targetUserId` and `targetName` |
 | `createdAt` | when |
 
@@ -65,6 +65,16 @@ are never recorded. The metadata holds `noteId`, a `noteTitle` snapshot (passed 
 and names, and `fromVisibility` / `toVisibility`. **Never the content**, bullets or takeaways.
 `NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED` and `NOTE_RESTORED` stay reserved and unused.
 The entries are written in the note action's transaction, like every other entry.
+
+## Tasks: team-note tasks only
+
+`TASK_CREATED`, `TASK_ASSIGNED` (to someone or to nobody), `TASK_COMPLETED` and `TASK_DELETED`
+are recorded inside the action's transaction **only when the task's source note is a team
+note** at that moment. A task of a private note or a task without a note is never recorded:
+admins must not learn about it. Metadata: `taskId`, a `taskTitle` snapshot (addresses and links
+hidden), `noteId`, and the assignee as the target; never the description. Editing and
+reopening are not recorded (`TASK_UPDATED`, `TASK_REOPENED` stay reserved). The Activity screen
+filters them with the `tasks` category.
 
 ## Tags are never recorded
 

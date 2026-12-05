@@ -105,6 +105,8 @@ export type NoteFilters = {
   authorId: "me" | number | null;
   archived: "false" | "true" | "all";
   pinned: "" | "true" | "false";
+  // Notes with an open task, with tasks all completed, or with none (tasks I can see).
+  taskStatus: "" | "open" | "completed" | "none";
   // Days (YYYY-MM-DD), in the user's time zone.
   createdFrom: string;
   createdTo: string;
@@ -121,6 +123,7 @@ export const DEFAULT_NOTE_FILTERS: NoteFilters = {
   authorId: null,
   archived: "false",
   pinned: "",
+  taskStatus: "",
   createdFrom: "",
   createdTo: "",
   tagIds: [],

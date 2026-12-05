@@ -295,7 +295,7 @@ describe("DELETE /api/workspaces/:workspaceId", () => {
       await prisma.noteBullet.create({ data: { noteId: note.id, content: "b", position: 0 } });
       await prisma.takeaway.create({ data: { noteId: note.id, content: "t", position: 0 } });
       const task = await prisma.task.create({
-        data: { noteId: note.id, createdById: member.id, assignedToId: owner.id, title: "T" },
+        data: { workspaceId, noteId: note.id, createdById: member.id, assignedToId: owner.id, title: "T" },
       });
       const tagRow = await prisma.tag.create({ data: { workspaceId, userId: member.id, name: `tag-${tag}` } });
       await prisma.noteTag.create({ data: { noteId: note.id, tagId: tagRow.id } });
@@ -325,7 +325,7 @@ describe("DELETE /api/workspaces/:workspaceId", () => {
         notes: await prisma.note.count({ where: { workspaceId } }),
         bullets: await prisma.noteBullet.count({ where: { noteId } }),
         takeaways: await prisma.takeaway.count({ where: { noteId } }),
-        tasks: await prisma.task.count({ where: { noteId } }),
+        tasks: await prisma.task.count({ where: { workspaceId } }),
         tags: await prisma.tag.count({ where: { workspaceId } }),
         noteTags: await prisma.noteTag.count({ where: { noteId } }),
         invitations: await prisma.invitation.count({ where: { workspaceId } }),

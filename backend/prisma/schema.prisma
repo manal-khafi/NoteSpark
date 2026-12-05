@@ -81,6 +81,7 @@ model User {
   notes                   Note[]
   createdTasks            Task[]                   @relation("TaskCreator")
   assignedTasks           Task[]                   @relation("TaskAssignee")
+  completedTasks          Task[]                   @relation("TaskCompleter")
   tags                    Tag[]
   notifications           Notification[]
   auditLogs               AuditLog[]
@@ -126,6 +127,7 @@ model Workspace {
   notes       Note[]
   tags        Tag[]
   auditLogs   AuditLog[]
+  tasks       Task[]
 
   @@map("workspaces")
 }
@@ -243,31 +245,47 @@ model Takeaway {
   content  String
   position Int
 
-  note Note @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  note  Note   @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  tasks Task[]
 
   @@map("takeaways")
 }
 
 model Task {
-  id           Int        @id @default(autoincrement())
-  noteId       Int        @map("note_id")
-  createdById  Int        @map("created_by")
-  assignedToId Int?       @map("assigned_to")
-  title        String
-  description  String?
-  status       TaskStatus @default(open)
-  dueDate      DateTime?  @map("due_date")
-  completedAt  DateTime?  @map("completed_at")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  updatedAt    DateTime   @updatedAt @map("updated_at")
+  id                 Int        @id @default(autoincrement())
+  workspaceId        Int        @map("workspace_id")
+  noteId             Int?       @map("note_id")
+  takeawayId         Int?       @map("takeaway_id")
+  createdById        Int        @map("created_by")
+  assignedToId       Int?       @map("assigned_to")
+  completedById      Int?       @map("completed_by")
+  title              String
+  description        String?
+  status             TaskStatus @default(open)
+  dueDate            DateTime?  @map("due_date") @db.Date
+  // The due date a TASK_DUE_SOON reminder was sent for; cleared when the due date changes.
+  dueSoonNotifiedFor DateTime?  @map("due_soon_notified_for") @db.Date
+  completedAt        DateTime?  @map("completed_at")
+  createdAt          DateTime   @default(now()) @map("created_at")
+  updatedAt          DateTime   @updatedAt @map("updated_at")
 
-  note          Note           @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  note          Note?          @relation(fields: [noteId], references: [id], onDelete: SetNull)
+  takeaway      Takeaway?      @relation(fields: [takeawayId], references: [id], onDelete: SetNull)
   createdBy     User           @relation("TaskCreator", fields: [createdById], references: [id])
   assignedTo    User?          @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  completedBy   User?          @relation("TaskCompleter", fields: [completedById], references: [id], onDelete: SetNull)
   notifications Notification[]
 
   @@index([assignedToId, status])
   @@index([dueDate])
+  @@index([workspaceId, status])
+  @@index([workspaceId, assignedToId])
+  @@index([workspaceId, createdById])
+  @@index([noteId])
+  @@index([takeawayId])
+  // The due-soon job: open tasks with a due date, by date.
+  @@index([status, dueDate])
   @@map("tasks")
 }
 

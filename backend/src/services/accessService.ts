@@ -1,9 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
 import {
-  canAssignTaskToOthers,
   canBeTaskAssignee,
-  canCreateTask,
   canDeleteNote,
   canDeleteWorkspace,
   canEditNote,
@@ -113,6 +111,16 @@ export function readableNotesWhere(access: WorkspaceAccess): Prisma.NoteWhereInp
   return { workspaceId: access.workspaceId, OR: [{ userId: access.userId }, teamNotes] };
 }
 
+// canReadTask as a database filter: tasks of this workspace the caller created or is assigned
+// to, or whose source note they can read (readableNotesWhere). Keep it in step with
+// canReadTask; tests/taskRoutes.test.ts checks that they agree.
+export function readableTasksWhere(access: WorkspaceAccess): Prisma.TaskWhereInput {
+  return {
+    workspaceId: access.workspaceId,
+    OR: [{ createdById: access.userId }, { assignedToId: access.userId }, { note: { is: readableNotesWhere(access) } }],
+  };
+}
+
 // A note the caller cannot read gets the same 404 as a note that does not exist.
 export async function assertCanReadNote(access: WorkspaceAccess, noteId: number): Promise<NoteResource> {
   const note = await findNoteInWorkspace(access, noteId);
@@ -150,43 +158,26 @@ export async function assertNotePolicy(
 // Tasks
 
 export const ASSIGNEE_NOT_MEMBER = "Choose a member of this workspace.";
-export const ASSIGNEE_CANNOT_READ = "Choose someone who can access this note.";
 export const ASSIGNEE_DEACTIVATED = "This member’s account is deactivated. Choose someone else.";
+export const ASSIGNEE_PERSONAL = "In your Personal space, tasks can only be assigned to you.";
 
-// Assigning a task (new or existing) to assigneeId; null means unassigned. Same rules as
-// canAssignTask, with clear errors:
-// - note not readable by the caller: 404;
-// - assigning to yourself or nobody: allowed when the caller can create tasks on the note;
-// - assigning to someone else: 403 unless the caller may (canAssignTaskToOthers). Only then is
-//   the assignee looked up, so other callers cannot probe who is in the workspace:
-//   400 when they are not a member, 400 when they are a member who cannot read the note.
-export async function assertCanAssignTask(
+// Checks that a task can go to assigneeId in the caller's workspace (canBeTaskAssignee), with
+// clear errors: 400 when they are not a member, MEMBER_DEACTIVATED for a deactivated account,
+// and 400 for anyone but the owner in a Personal workspace. Whether the caller may assign at
+// all is checked before (canAssignTask). Pass a transaction client to check inside one.
+export async function assertTaskAssignee(
   access: WorkspaceAccess,
-  noteId: number,
-  assigneeId: number | null,
-): Promise<NoteResource> {
-  const note = await assertNotePolicy(access, noteId, canCreateTask);
-  if (assigneeId === null || assigneeId === access.userId) return note;
-
-  if (!canAssignTaskToOthers(access, note)) throw new HttpError(403, FORBIDDEN);
-
-  const assigneeAccess = await loadWorkspaceAccess(assigneeId, access.workspaceId);
+  assigneeId: number,
+  db: Prisma.TransactionClient = prisma,
+): Promise<void> {
+  if (access.type === "personal" && assigneeId !== access.userId) throw new HttpError(400, ASSIGNEE_PERSONAL);
+  const assigneeAccess = await loadWorkspaceAccess(assigneeId, access.workspaceId, db);
   if (!assigneeAccess) throw new HttpError(400, ASSIGNEE_NOT_MEMBER);
-  const assigneeAccount = await prisma.user.findUniqueOrThrow({ where: { id: assigneeId }, select: { isActive: true } });
-  if (!assigneeAccount.isActive) throw new HttpError(400, ASSIGNEE_DEACTIVATED, "MEMBER_DEACTIVATED");
-  if (!canBeTaskAssignee(note, { userId: assigneeId, access: assigneeAccess, isActive: assigneeAccount.isActive })) {
-    throw new HttpError(400, ASSIGNEE_CANNOT_READ);
+  const account = await db.user.findUniqueOrThrow({ where: { id: assigneeId }, select: { isActive: true } });
+  if (!account.isActive) throw new HttpError(400, ASSIGNEE_DEACTIVATED, "MEMBER_DEACTIVATED");
+  if (!canBeTaskAssignee(access.workspaceId, { userId: assigneeId, access: assigneeAccess, isActive: account.isActive })) {
+    throw new HttpError(400, assigneeAccess.type === "personal" ? ASSIGNEE_PERSONAL : ASSIGNEE_NOT_MEMBER);
   }
-  return note;
-}
-
-// Creating a task on a note, optionally assigned (same rules as assertCanAssignTask).
-export async function assertCanCreateTask(
-  access: WorkspaceAccess,
-  noteId: number,
-  assigneeId: number | null = null,
-): Promise<NoteResource> {
-  return assertCanAssignTask(access, noteId, assigneeId);
 }
 
 // Locks the workspace row for the rest of the transaction, so changes to its members and teams

@@ -1,0 +1,104 @@
+import { api } from "./api";
+import type { ApiError } from "./api";
+import type { TaskChanges, TaskDetail, TaskFilters, TaskInput, TaskItem, TaskPage } from "../types/taskTypes";
+import { TASK_PAGE_SIZE, TASK_SEARCH_MIN } from "../types/taskTypes";
+
+// Tasks of a workspace. The session cookie identifies the caller; the server decides what each
+// person can see and change (backend/ACCESS_RULES.md, Tasks).
+const base = (workspaceId: number) => `/workspaces/${workspaceId}`;
+
+// The user's own date (YYYY-MM-DD): "overdue" and "today" follow their time zone.
+export function localToday(now = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+export const searchText = (q: string) => q.replace(/\s+/g, " ").trim();
+
+export function filterParams(filters: TaskFilters, cursor: string | null = null, limit = TASK_PAGE_SIZE) {
+  const q = searchText(filters.q);
+  return {
+    limit,
+    today: localToday(),
+    status: filters.status,
+    sort: filters.sort,
+    ...(filters.assignee !== "" ? { assignee: filters.assignee } : {}),
+    ...(filters.creator !== "" ? { creator: filters.creator } : {}),
+    ...(filters.noteId ? { noteId: filters.noteId } : {}),
+    ...(filters.dueFrom ? { dueFrom: filters.dueFrom } : {}),
+    ...(filters.dueTo ? { dueTo: filters.dueTo } : {}),
+    ...(filters.overdue ? { overdue: "true" } : {}),
+    ...(filters.dueToday ? { dueToday: "true" } : {}),
+    ...(Array.from(q).length >= TASK_SEARCH_MIN ? { q } : {}),
+    ...(cursor ? { cursor } : {}),
+  };
+}
+
+export async function listTasks(
+  workspaceId: number,
+  filters: TaskFilters,
+  cursor: string | null = null,
+  signal?: AbortSignal,
+): Promise<TaskPage> {
+  const { data } = await api.get<TaskPage>(`${base(workspaceId)}/tasks`, { params: filterParams(filters, cursor), signal });
+  return data;
+}
+
+export async function listNoteTasks(workspaceId: number, noteId: number): Promise<TaskItem[]> {
+  const { data } = await api.get<{ tasks: TaskItem[] }>(`${base(workspaceId)}/notes/${noteId}/tasks`, {
+    params: { today: localToday() },
+  });
+  return data.tasks;
+}
+
+export async function getTask(workspaceId: number, taskId: number): Promise<TaskDetail> {
+  const { data } = await api.get<{ task: TaskDetail }>(`${base(workspaceId)}/tasks/${taskId}`, {
+    params: { today: localToday() },
+  });
+  return data.task;
+}
+
+export async function createTask(workspaceId: number, input: TaskInput): Promise<TaskDetail> {
+  const { data } = await api.post<{ task: TaskDetail }>(`${base(workspaceId)}/tasks`, input);
+  return data.task;
+}
+
+export async function updateTask(workspaceId: number, taskId: number, changes: TaskChanges): Promise<TaskDetail> {
+  const { data } = await api.patch<{ task: TaskDetail }>(`${base(workspaceId)}/tasks/${taskId}`, changes);
+  return data.task;
+}
+
+export async function setTaskDone(workspaceId: number, taskId: number, done: boolean): Promise<TaskDetail> {
+  const { data } = await api.post<{ task: TaskDetail }>(`${base(workspaceId)}/tasks/${taskId}/${done ? "complete" : "reopen"}`, {});
+  return data.task;
+}
+
+export async function deleteTask(workspaceId: number, taskId: number): Promise<void> {
+  await api.delete(`${base(workspaceId)}/tasks/${taskId}`);
+}
+
+export const isTaskGone = (error: unknown) => {
+  const { status } = (error ?? {}) as Partial<ApiError>;
+  return status === 404;
+};
+
+// Turns an API error into a translation key for the task screens. The permission codes get a
+// sentence about who may do it (ACCESS_RULES.md, Tasks).
+const CODE_MESSAGES: Record<string, string> = {
+  TASK_EDIT_FORBIDDEN: "Only the task’s creator or assignee can change it.",
+  TASK_STATUS_FORBIDDEN: "Only the task’s creator or assignee can complete or reopen it.",
+  TASK_ASSIGN_FORBIDDEN: "Only the task’s creator or a workspace admin can change who it is assigned to.",
+  TASK_DELETE_FORBIDDEN: "Only the task’s creator, or an admin who can read its note, can delete it.",
+  TASK_LIMIT_REACHED: "You can have up to 500 open tasks in a workspace. Complete or delete some first.",
+  MEMBER_DEACTIVATED: "This member’s account is deactivated. Choose someone else.",
+  TAKEAWAY_NOT_IN_NOTE: "Choose a takeaway of this task’s note.",
+};
+export function taskErrorMessage(error: unknown): string {
+  const { status, message, code } = (error ?? {}) as Partial<ApiError>;
+  if (!status) return "We couldn’t reach the server. Check your connection and try again.";
+  if (status === 429) return "Too many requests. Please wait a moment and try again.";
+  if (code && CODE_MESSAGES[code]) return CODE_MESSAGES[code];
+  if (status === 404) return "This task no longer exists or you can’t see it anymore.";
+  if (status >= 500 || !message) return "Something went wrong. Please try again.";
+  return message;
+}

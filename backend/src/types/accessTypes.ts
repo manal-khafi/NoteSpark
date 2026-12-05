@@ -36,11 +36,15 @@ export type TagResource = {
   workspaceId: number;
 };
 
+// A task with what its policies need: its people, and its source note (null when it has none,
+// or when the note was deleted).
 export type TaskResource = {
   id: number;
+  workspaceId: number;
+  createdById: number;
   assignedToId: number | null;
   status: TaskStatus;
-  note: NoteResource;
+  note: NoteResource | null;
 };
 
 export type TeamResource = {

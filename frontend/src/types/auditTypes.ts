@@ -14,7 +14,7 @@ export type AuditEntry = {
 export type AuditPage = { entries: AuditEntry[]; nextCursor: number | null };
 
 // The categories the Activity filter offers (the server accepts them as `action`).
-export const AUDIT_FILTER_CATEGORIES = ["workspace", "members", "teams", "invitations", "notes"] as const;
+export const AUDIT_FILTER_CATEGORIES = ["workspace", "members", "teams", "invitations", "notes", "tasks"] as const;
 export type AuditFilterCategory = (typeof AUDIT_FILTER_CATEGORIES)[number];
 
 export type AuditFilters = {
