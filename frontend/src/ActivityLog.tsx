@@ -82,7 +82,7 @@ function CategoryIcon({ category }: { category: AuditCategoryIcon }) {
   );
 }
 
-function ActivityItem({ entry }: { entry: AuditEntry }) {
+export function ActivityItem({ entry }: { entry: AuditEntry }) {
   const exact = new Date(entry.createdAt).toLocaleString(getLocale(), { dateStyle: "medium", timeStyle: "short" });
   return (
     <li className="activity-item">

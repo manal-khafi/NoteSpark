@@ -29,13 +29,14 @@ const resultCopy: Record<InvitationResult["status"], { label: string; tone: stri
   failed: { label: "Email not sent. Use Resend to try again.", tone: "orange" },
 };
 
-export default function WorkspaceInvitations({ onNotify }: { onNotify: (text: string) => void }) {
+// startInviting: open the invite dialog right away (the dashboard's "Invite people").
+export default function WorkspaceInvitations({ onNotify, startInviting = false }: { onNotify: (text: string) => void; startInviting?: boolean }) {
   useI18n();
   const hub = useWorkspace();
   const workspaceId = hub.space.serverId!;
   const list = useList(() => invitationService.listInvitations(workspaceId), [workspaceId]);
   const [links, setLinks] = useState<Record<number, string>>({});
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState(startInviting);
   const [cancelling, setCancelling] = useState<Invitation | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [rowMessage, setRowMessage] = useState<{ id: number; text: string; error?: boolean } | null>(null);

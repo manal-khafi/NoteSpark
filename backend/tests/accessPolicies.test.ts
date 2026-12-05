@@ -39,6 +39,7 @@ import {
   canViewAccountActivity,
   canViewAuditLog,
   canViewMembers,
+  canViewWorkspaceInsights,
 } from "../src/policies/accessPolicies";
 import type { NoteResource, TaskAssignee, TaskResource, WorkspaceAccess } from "../src/types/accessTypes";
 
@@ -124,7 +125,7 @@ describe("canShareNoteWithTeam", () => {
 
 describe("workspace administration", () => {
   it("is admin only", () => {
-    for (const policy of [canManageMembers, canManageTeams, canInvite, canManageWorkspaceSettings, canViewAuditLog]) {
+    for (const policy of [canManageMembers, canManageTeams, canInvite, canManageWorkspaceSettings, canViewAuditLog, canViewWorkspaceInsights]) {
       expect(policy(owner)).toBe(true);
       expect(policy(admin)).toBe(true);
       expect(policy(leadA)).toBe(false);
@@ -136,6 +137,14 @@ describe("workspace administration", () => {
     expect(canViewAuditLog(access({ type: "personal", role: "admin", isOwner: true }))).toBe(false);
     expect(canViewAuditLog(admin)).toBe(true);
     expect(canViewAuditLog(plainMember)).toBe(false);
+  });
+
+  it("the dashboard's admin sections: admins of a team workspace only, never in a Personal space", () => {
+    expect(canViewWorkspaceInsights(access({ type: "personal", role: "admin", isOwner: true }))).toBe(false);
+    expect(canViewWorkspaceInsights(owner)).toBe(true);
+    expect(canViewWorkspaceInsights(admin)).toBe(true);
+    expect(canViewWorkspaceInsights(leadA)).toBe(false);
+    expect(canViewWorkspaceInsights(plainMember)).toBe(false);
   });
 
   it("account activity: the user's own account events only", () => {

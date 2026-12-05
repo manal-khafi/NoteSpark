@@ -90,6 +90,11 @@ const items = await listTasksForRange(access, access.userId, "2026-03-01", "2026
 const counts = await getTaskCountsForUser(access, access.userId, "2026-03-18");
 ```
 
+For the dashboard (`DASHBOARD.md`): `myTasksWhere(access)` (tasks assigned to the caller, or
+created by them and assigned to nobody, inside `readableTasksWhere`) and
+`getMyTaskSummary(access, today)` (open, overdue, due today, due in the next 7 days, completed in
+the last 7 days, open tasks created for others, and the next 5 open tasks, overdue first).
+
 `access` comes from `workspaceAccessOf(req)` (or `loadWorkspaceAccess`). Pass the caller's own
 date as `today` where you have it; the default is the server's UTC date.
 
