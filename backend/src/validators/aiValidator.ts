@@ -2,17 +2,37 @@ import { z } from "zod";
 import { AI_MAX_TASKS } from "../types/aiTypes";
 import { MAX_BULLETS, MAX_TAKEAWAYS, NOTE_ITEM_MAX } from "../types/noteTypes";
 import { TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
-import { isCalendarDate } from "./taskValidator";
+import { BULLETS_ERROR, ITEM_ERROR, TAKEAWAYS_ERROR } from "./noteValidator";
+import { isCalendarDate, suggestedTaskSchema } from "./taskValidator";
 
 const chars = (value: string) => Array.from(value).length;
 const noNul = (value: string) => !value.includes("\u0000");
 
+// POST .../structure: builds a preview only. allowExternal: the person saw the external-provider
+// notice and agreed; without it the AI service never calls an external model.
 export const structureNoteRequestSchema = z.strictObject(
   {
-    expectedUpdatedAt: z.iso.datetime({ error: "Invalid expectedUpdatedAt." }).optional(),
-    mode: z.enum(["append", "replace"], { error: "mode must be append or replace." }).default("append"),
-    saveTasks: z.boolean({ error: "saveTasks must be true or false." }).default(false),
     language: z.enum(["en", "fr", "ar"], { error: "Unsupported language." }).optional(),
+    allowExternal: z.boolean({ error: "allowExternal must be true or false." }).default(false),
+  },
+  { error: "Invalid request." },
+);
+
+const appliedItem = z
+  .string({ error: ITEM_ERROR })
+  .transform((value) => value.trim())
+  .refine((value) => value.length > 0 && chars(value) <= NOTE_ITEM_MAX && noNul(value), ITEM_ERROR);
+
+// POST .../structure/apply: the suggestions the person kept, written all-or-nothing.
+// confirmReplace: required in replace mode when takeaways with linked tasks would go.
+export const applyStructureRequestSchema = z.strictObject(
+  {
+    mode: z.enum(["append", "replace"], { error: "mode must be append or replace." }),
+    expectedUpdatedAt: z.iso.datetime({ error: "Invalid expectedUpdatedAt." }),
+    bullets: z.array(appliedItem).max(MAX_BULLETS, BULLETS_ERROR).default([]),
+    takeaways: z.array(appliedItem).max(MAX_TAKEAWAYS, TAKEAWAYS_ERROR).default([]),
+    tasks: z.array(suggestedTaskSchema).max(AI_MAX_TASKS, `Add up to ${AI_MAX_TASKS} suggested tasks at once.`).default([]),
+    confirmReplace: z.boolean({ error: "confirmReplace must be true or false." }).default(false),
   },
   { error: "Invalid request." },
 );
@@ -60,4 +80,5 @@ export const aiServiceResponseSchema = z.strictObject({
 });
 
 export type StructureNoteInput = z.infer<typeof structureNoteRequestSchema>;
+export type ApplyStructureInput = z.infer<typeof applyStructureRequestSchema>;
 export type ValidatedAiResponse = z.infer<typeof aiServiceResponseSchema>;

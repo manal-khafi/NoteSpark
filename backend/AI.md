@@ -1,0 +1,137 @@
+# AI: "Structure with AI"
+
+A note's rough text (`rawContent`) can be turned into bullets, key takeaways and suggested
+tasks. Nothing is saved by surprise: the app first shows a **preview**, the person unticks what
+they don't want, picks "add" or "replace", and only **Apply** writes anything. `rawContent` is
+never changed.
+
+## Pieces
+
+| Piece | Where | Role |
+| --- | --- | --- |
+| AI service (Python, Flask) | `ai-service/` | Builds suggestions from text: an external model (OpenAI-compatible API) if one is configured and allowed, otherwise its own rules (the heuristic). Saves nothing, knows nothing about users. |
+| Backend | `src/services/aiService.ts`, `aiController.ts`, `aiValidator.ts`, `aiTypes.ts`, `routes/aiRoutes.ts`, `routes/noteRoutes.ts` | Access checks, calls the AI service, falls back to its own basic rules, writes the applied suggestions in one transaction. |
+| Frontend | `notes/NoteEditor.tsx` ("Structure with AI"), `notes/AiPreviewDialog.tsx` | The notice, the preview dialog, Apply. |
+
+## The flow
+
+1. **Status** (`GET /api/ai/status`): `{ mode: "local" | "external" }`. The backend asks the AI
+   service's `/health` (`external: true` when an external model is configured) and keeps the
+   answer for 30 seconds. Unreachable: `local`. The client never sees the provider, model, URL
+   or key.
+2. **Notice** (external mode only): before anything is sent, the editor shows "Your note's title
+   and text will be sent to an external AI provider to build suggestions." with Continue and
+   Cancel. Continue sends `allowExternal: true`. In local mode there is no notice and
+   `allowExternal` is false.
+3. **Preview** (`POST /api/workspaces/:workspaceId/notes/:noteId/structure`): needs
+   `canEditNote` (404 if the caller can't read the note, 403 if they can't edit it). Pending
+   edits are saved first by the editor. The backend sends the title, the note type and at most
+   the first **20,000 characters** of `rawContent` (`truncated: true` tells the person) to the AI
+   service. The answer is validated (Zod) and returned as suggestions; **the note is not
+   changed**:
+   - `source`: `llm` (the external model), `ai-service-heuristic` (the AI service's rules: no
+     model configured, not allowed, or the model failed) or `backend-fallback` (the AI service
+     was unreachable, slow, refused the token or answered something invalid: the backend's own
+     basic rules built it).
+   - `fallbackUsed`: true when the intended path failed (`backend-fallback`, or a configured
+     model that failed), with `fallbackReason` (`unavailable`, `timeout`, `invalid_response`,
+     `llm_fallback`).
+   - Suggested tasks already on the note (same title, ignoring case and spaces) are left out
+     (`skippedDuplicateTasks`); a due date is kept only if that date is written in the note.
+   - `noteUpdatedAt` (sent back by Apply) and `linkedTasksByTakeaway` (for the replace warning).
+4. **Apply** (`POST .../notes/:noteId/structure/apply`): the kept bullets, takeaways and tasks,
+   `mode` (`append` or `replace`), `expectedUpdatedAt` and, in replace mode, `confirmReplace`.
+   **One transaction**, all-or-nothing:
+   - the note is locked with the same checks as an update (404 / 403 / 409 `NOTE_CONFLICT` if
+     it changed since the preview);
+   - `append` keeps the current items (and their ids, so task links hold) and adds the new ones
+     that aren't there yet; `replace` makes the lists the kept items, but a new item with the
+     same text as a current one keeps that one's id (and its links);
+   - if takeaways with linked tasks would go and `confirmReplace` isn't true: 409
+     `AI_REPLACE_CONFIRMATION_REQUIRED` with `linkedTasks`; the dialog shows the number and a
+     required "I understand" box. Confirmed, the links are removed (the tasks stay);
+   - each kept task goes through the task service's own rules (`createTaskIn`: note access,
+     assignee, the 500 open-task limit, the `TASK_CREATED` audit entry for team notes). The
+     first that fails stops everything: its usual error plus `failedTaskIndex`;
+   - past 200 bullets or 50 takeaways: 400 `AI_TOO_MANY_ITEMS`.
+   After the commit, assignees get `TASK_ASSIGNED` as for any new task.
+
+A failed or timed-out AI call never changes the note: the preview never writes, and Apply only
+writes what the person confirmed.
+
+## Audit and notifications
+
+No new audit action. The note audit actions (`NOTE_CREATED`, `NOTE_VISIBILITY_CHANGED`,
+`NOTE_DELETED`) don't fit, and ordinary edits of bullets and takeaways aren't audited either, so
+applying suggestions records nothing for the note. Tasks created by Apply follow the task rules:
+`TASK_CREATED` for tasks of team notes only (never for private notes) and `TASK_ASSIGNED`
+notifications.
+
+## Limits and logs
+
+- Rate limits per user: 15 previews a minute, 30 applies a minute, 60 status checks a minute.
+- Content sent to the AI service: at most 20,000 characters (cut at a character, never in the
+  middle of one). The AI service itself refuses over 100,000 and bodies over 512 KB.
+- Timeouts: the backend waits `AI_SERVICE_TIMEOUT_MS` (default 8,000 ms) then falls back; the AI
+  service waits `LLM_TIMEOUT_SECONDS` (default 7) for the model then uses its rules.
+- Logs hold only the fallback reason or an error type: never titles, content, suggestions,
+  tokens or keys (backend and AI service; tested).
+
+## Privacy
+
+With no external model configured (the default in every example file), nothing leaves our
+servers: the AI service runs inside Docker and uses its own rules. With an external model
+(`LLM_PROVIDER=openai_compatible` and `LLM_API_KEY`), the **title and the first 20,000
+characters of the note's text** are sent to that provider, and only after the person accepted
+the notice for that request (`allowExternal`). The AI service never calls the model without it,
+even if the status was stale. Choose a provider whose data terms fit (no training on the data,
+retention) before turning it on.
+
+## Environment variables
+
+All optional. Under Docker Compose they come from the **root `.env`** (next to
+`docker-compose.yml`, documented in the root `.env.example`), which Compose reads on its own;
+unset means the default.
+
+| Variable | Used by | Default | Meaning |
+| --- | --- | --- | --- |
+| `AI_SERVICE_TOKEN` | backend + AI service | empty | Shared secret: the backend sends `Authorization: Bearer <token>`; the AI service compares it in constant time and answers 401 otherwise. Empty: no check (development only). |
+| `AI_SERVICE_ENV` | AI service | `development` | `production` (or `NODE_ENV=production`): the AI service **refuses to start** without `AI_SERVICE_TOKEN`. |
+| `LLM_PROVIDER` | AI service | empty (heuristic) | `openai_compatible` to use an external model. |
+| `LLM_API_KEY` | AI service | empty | The provider's key. Without it, no external model. |
+| `LLM_BASE_URL` | AI service | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint. |
+| `LLM_MODEL` | AI service | `gpt-4o-mini` | |
+| `LLM_TIMEOUT_SECONDS` | AI service | `7` | |
+| `AI_SERVICE_URL` | backend | `http://localhost:5000` | Compose sets `http://ai-service:5000`. |
+| `AI_SERVICE_TIMEOUT_MS` | backend | `8000` | From `backend/.env` (at least 1000). |
+
+Compose sets `AI_SERVICE_URL` and `AI_SERVICE_TOKEN` for the backend itself, so values for those
+two in `backend/.env` are overridden. Keys never go in `docker-compose.yml` or any example file.
+
+## Running it
+
+- **With the stack:** `docker compose up --build -d` starts `ai-service` with no published port
+  (only the backend reaches it, at `http://ai-service:5000`) and a health check on `/health`.
+  The stack starts with no AI variable at all.
+- **Alone** (for development of the service):
+  ```sh
+  cd ai-service
+  python -m venv .venv && . .venv/bin/activate
+  pip install -r requirements.txt
+  python app.py                 # http://localhost:5000, settings from the environment
+  python -m pytest -q           # the service's tests (the external model is always mocked)
+  ```
+  Run the backend outside Docker with `AI_SERVICE_URL=http://localhost:5000` to use it.
+- **Tests:** the backend tests (`tests/aiRoutes.test.ts`) replace the AI service with a stubbed
+  `fetch`; the AI service tests mock the model's HTTP calls. No test calls a real provider.
+
+## Deployment (later)
+
+- Set `AI_SERVICE_ENV=production` and a long random `AI_SERVICE_TOKEN` (same value for the
+  backend); the AI service won't start without it.
+- Keep the AI service on a private network with no public port; only the backend calls it.
+  Run it with gunicorn as in its Dockerfile (2 workers, 30 s timeout); scale workers with load.
+- If an external model is turned on: put the key in the platform's secret store, review the
+  provider's data terms, and keep the in-app notice.
+- The status is cached per backend process for 30 seconds: after changing the AI service's
+  configuration, allow that long (or restart the backend).

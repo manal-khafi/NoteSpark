@@ -2,26 +2,34 @@ import { envConfig } from "../config/envConfig";
 import { prisma } from "../lib/prismaClient";
 import type { WorkspaceAccess } from "../types/accessTypes";
 import {
+  AI_CONTENT_LIMIT,
   AI_MAX_TASKS,
   type AiLanguage,
-  type AiProvider,
   type AiSource,
+  type AiStatus,
   type AiSuggestedTask,
+  type ApplyStructureResult,
   type FallbackReason,
-  type StructureNoteResult,
+  type StructurePreview,
 } from "../types/aiTypes";
 import { MAX_BULLETS, MAX_TAKEAWAYS, NOTE_ITEM_MAX } from "../types/noteTypes";
 import { TASK_TITLE_MAX, type TaskDetail } from "../types/taskTypes";
 import { HttpError } from "../utils/errorUtils";
-import { aiServiceResponseSchema, type StructureNoteInput, type ValidatedAiResponse } from "../validators/aiValidator";
+import {
+  aiServiceResponseSchema,
+  type ApplyStructureInput,
+  type StructureNoteInput,
+  type ValidatedAiResponse,
+} from "../validators/aiValidator";
+import { BULLETS_ERROR, TAKEAWAYS_ERROR, type NoteItemInput } from "../validators/noteValidator";
 import { isCalendarDate } from "../validators/taskValidator";
 import { assertCanEditNote } from "./accessService";
-import { getNote, NOTE_CONFLICT, updateNote } from "./noteService";
-import { createTask } from "./taskService";
-import type { NoteItemInput } from "../validators/noteValidator";
+import { getNote, lockEditableNote, writeNoteItems } from "./noteService";
+import { createTaskIn, finishCreatedTask } from "./taskService";
 
-// AI note structuring orchestration. Never logs note content, titles, bullets, takeaways,
-// or task text, and never modifies rawContent (see backend/NOTES.md).
+// AI note structuring (see backend/AI.md). Two steps: structure builds a preview and saves
+// nothing; apply writes the suggestions the person kept, all-or-nothing. Never logs note
+// content, titles, bullets, takeaways or task text, and never modifies rawContent.
 
 export const NOTE_EMPTY_ERROR = "Add some notes before structuring with AI.";
 
@@ -150,173 +158,228 @@ export function buildFallbackStructure(rawContent: string, languageHint?: AiLang
 // ---------------------------------------------------------------------------
 // Flask HTTP client
 
+export const NOTE_EMPTY_ERROR_CODE = "NOTE_EMPTY";
+export const AI_REPLACE_CONFIRM =
+  "Replacing these takeaways removes their links to tasks. Confirm to continue.";
+
 type AiFetchResult = {
   payload: ValidatedAiResponse;
   source: AiSource;
-  provider: AiProvider;
+  fallbackUsed: boolean;
   fallbackReason?: FallbackReason;
 };
+
+function aiHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  const { token } = envConfig.aiService;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+}
+
+function backendFallback(rawContent: string, reason: FallbackReason, language?: AiLanguage): AiFetchResult {
+  // The reason only (never content): see backend/AI.md.
+  console.warn(`AI service fallback (${reason})`);
+  return { payload: buildFallbackStructure(rawContent, language), source: "backend-fallback", fallbackUsed: true, fallbackReason: reason };
+}
 
 async function fetchStructuredFromFlask(
   rawContent: string,
   title: string,
   noteType: string,
-  language?: AiLanguage,
+  language: AiLanguage | undefined,
+  allowExternal: boolean,
 ): Promise<AiFetchResult> {
-  const { url, timeoutMs, token } = envConfig.aiService;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
+  const { url, timeoutMs } = envConfig.aiService;
   try {
     const response = await fetch(`${url}/api/v1/notes/structure`, {
       method: "POST",
-      headers,
-      body: JSON.stringify({
-        rawContent,
-        title,
-        noteType,
-        ...(language ? { language } : {}),
-      }),
+      headers: aiHeaders(),
+      body: JSON.stringify({ rawContent, title, noteType, allowExternal, ...(language ? { language } : {}) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-
     if (!response.ok) {
-      const reason: FallbackReason = response.status >= 400 && response.status < 500 ? "invalid_response" : "unavailable";
-      console.warn(`AI service fallback (${reason}): HTTP ${response.status}`);
-      return {
-        payload: buildFallbackStructure(rawContent, language),
-        source: "fallback",
-        provider: "heuristic",
-        fallbackReason: reason,
-      };
+      return backendFallback(rawContent, response.status >= 400 && response.status < 500 ? "invalid_response" : "unavailable", language);
     }
+    const parsed = aiServiceResponseSchema.safeParse(await response.json());
+    if (!parsed.success) return backendFallback(rawContent, "invalid_response", language);
 
-    const json: unknown = await response.json();
-    const parsed = aiServiceResponseSchema.safeParse(json);
-    if (!parsed.success) {
-      console.warn("AI service fallback (invalid_response): schema validation failed");
-      return {
-        payload: buildFallbackStructure(rawContent, language),
-        source: "fallback",
-        provider: "heuristic",
-        fallbackReason: "invalid_response",
-      };
-    }
-
-    const provider: AiProvider = parsed.data.meta?.provider ?? "heuristic";
-    const llmFallback = Boolean(parsed.data.meta?.fallbackUsed);
+    if (parsed.data.meta?.provider === "openai_compatible") return { payload: parsed.data, source: "llm", fallbackUsed: false };
+    const llmFailed = Boolean(parsed.data.meta?.fallbackUsed);
     return {
       payload: parsed.data,
-      source: llmFallback ? "fallback" : "ai",
-      provider,
-      ...(llmFallback ? { fallbackReason: "llm_fallback" as const } : {}),
+      source: "ai-service-heuristic",
+      fallbackUsed: llmFailed,
+      ...(llmFailed ? { fallbackReason: "llm_fallback" as const } : {}),
     };
   } catch (error) {
     const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    const reason: FallbackReason = isTimeout ? "timeout" : "unavailable";
-    console.warn(`AI service fallback (${reason}): ${error instanceof Error ? error.name : typeof error}`);
-    return {
-      payload: buildFallbackStructure(rawContent, language),
-      source: "fallback",
-      provider: "heuristic",
-      fallbackReason: reason,
-    };
+    return backendFallback(rawContent, isTimeout ? "timeout" : "unavailable", language);
   }
 }
 
-// ---------------------------------------------------------------------------
-// Public service entry point
+// At most AI_CONTENT_LIMIT characters (code points, so no character is split) leave the backend.
+export function capContent(rawContent: string): { text: string; truncated: boolean } {
+  const chars = Array.from(rawContent);
+  if (chars.length <= AI_CONTENT_LIMIT) return { text: rawContent, truncated: false };
+  return { text: chars.slice(0, AI_CONTENT_LIMIT).join(""), truncated: true };
+}
 
-function mergeItems(
+// ---------------------------------------------------------------------------
+// Status: is an external model configured on the AI service? (cached briefly)
+
+const STATUS_TTL_MS = 30_000;
+let statusCache: { status: AiStatus; at: number } | null = null;
+
+export function resetAiStatusCache() {
+  statusCache = null;
+}
+
+// Only { mode } ever reaches the client: never the provider, model, URL or key. If the AI
+// service can't be reached the mode is local (the backend's own rules run, nothing is sent).
+export async function getAiStatus(): Promise<AiStatus> {
+  if (statusCache && Date.now() - statusCache.at < STATUS_TTL_MS) return statusCache.status;
+  let external = false;
+  try {
+    const response = await fetch(`${envConfig.aiService.url}/health`, { headers: aiHeaders(), signal: AbortSignal.timeout(2_000) });
+    if (response.ok) {
+      const body = (await response.json()) as { external?: unknown };
+      external = body?.external === true;
+    }
+  } catch {
+    external = false;
+  }
+  const status: AiStatus = { mode: external ? "external" : "local" };
+  statusCache = { status, at: Date.now() };
+  return status;
+}
+
+// ---------------------------------------------------------------------------
+// Preview
+
+async function existingTaskKeys(db: Pick<typeof prisma, "task">, workspaceId: number, noteId: number) {
+  const tasks = await db.task.findMany({ where: { workspaceId, noteId }, select: { title: true } });
+  return new Set(tasks.map((t) => normalizeKey(t.title)));
+}
+
+// Not readable: 404. Not editable: 403. Empty note: 400 NOTE_EMPTY. Saves nothing.
+export async function previewStructure(access: WorkspaceAccess, noteId: number, input: StructureNoteInput): Promise<StructurePreview> {
+  await assertCanEditNote(access, noteId);
+  const note = await getNote(access, noteId);
+  if (!note.rawContent.trim()) throw new HttpError(400, NOTE_EMPTY_ERROR, NOTE_EMPTY_ERROR_CODE);
+
+  const { text, truncated } = capContent(note.rawContent);
+  const ai = await fetchStructuredFromFlask(text, note.title, note.noteType, input.language, input.allowExternal);
+
+  const keys = await existingTaskKeys(prisma, access.workspaceId, noteId);
+  const candidates = dedupeTasks(ai.payload.tasks, note.rawContent);
+  const tasks = candidates.filter((task) => !keys.has(normalizeKey(task.title)));
+
+  const takeawayIds = note.takeaways.map((t) => t.id);
+  const linked = takeawayIds.length
+    ? await prisma.task.groupBy({ by: ["takeawayId"], where: { takeawayId: { in: takeawayIds } }, _count: { _all: true } })
+    : [];
+  const linkedTasksByTakeaway: Record<string, number> = {};
+  for (const row of linked) if (row.takeawayId) linkedTasksByTakeaway[String(row.takeawayId)] = row._count._all;
+
+  return {
+    suggestions: {
+      bullets: dedupeStrings(ai.payload.bullets, MAX_BULLETS),
+      takeaways: dedupeStrings(ai.payload.takeaways, MAX_TAKEAWAYS),
+      tasks,
+    },
+    source: ai.source,
+    fallbackUsed: ai.fallbackUsed,
+    ...(ai.fallbackReason ? { fallbackReason: ai.fallbackReason } : {}),
+    truncated,
+    contentLimit: AI_CONTENT_LIMIT,
+    noteUpdatedAt: note.updatedAt.toISOString(),
+    skippedDuplicateTasks: candidates.length - tasks.length,
+    linkedTasksByTakeaway,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Apply
+
+// append: the current items stay (with their ids, so task links hold) and new ones that aren't
+// already there are added. replace: the list becomes the new items; a new item with the same
+// text as a current one keeps that one's id (and its task links). Over the limit: 400.
+export function mergeItems(
   existing: { id: number; content: string }[],
   generated: string[],
   mode: "append" | "replace",
   max: number,
+  tooMany: string,
 ): NoteItemInput[] {
-  const dedupedNew = dedupeStrings(generated, max);
-  if (mode === "replace") return dedupedNew.map((content) => ({ content }));
-
-  // Append mode preserves existing items' ids (so Takeaway.id task links stay intact) and manual edits.
-  const kept: NoteItemInput[] = existing.map((item) => ({ id: item.id, content: item.content }));
-  const seen = new Set(existing.map((item) => normalizeKey(item.content)));
-  const out: NoteItemInput[] = [...kept];
-  for (const item of dedupedNew) {
-    if (out.length >= max) break;
-    const key = normalizeKey(item);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push({ content: item });
+  const fresh = dedupeStrings(generated, Number.MAX_SAFE_INTEGER);
+  let out: NoteItemInput[];
+  if (mode === "replace") {
+    const byKey = new Map<string, number>();
+    for (const item of existing) if (!byKey.has(normalizeKey(item.content))) byKey.set(normalizeKey(item.content), item.id);
+    out = fresh.map((content) => {
+      const id = byKey.get(normalizeKey(content));
+      if (id === undefined) return { content };
+      byKey.delete(normalizeKey(content));
+      return { id, content };
+    });
+  } else {
+    const seen = new Set(existing.map((item) => normalizeKey(item.content)));
+    out = existing.map((item) => ({ id: item.id, content: item.content }));
+    for (const content of fresh) {
+      if (seen.has(normalizeKey(content))) continue;
+      seen.add(normalizeKey(content));
+      out.push({ content });
+    }
   }
+  if (out.length > max) throw new HttpError(400, tooMany, "AI_TOO_MANY_ITEMS");
   return out;
 }
 
-export async function structureNote(
-  access: WorkspaceAccess,
-  noteId: number,
-  input: StructureNoteInput,
-): Promise<StructureNoteResult> {
-  await assertCanEditNote(access, noteId);
-  const note = await getNote(access, noteId);
+// One transaction: the note's bullets and takeaways and every accepted task, or nothing.
+// Same access as editing the note (404 / 403 / 409 NOTE_CONFLICT). Tasks go through the task
+// service's own rules (note access, assignee, open-task limit, audit); the first that fails
+// stops everything, with failedTaskIndex (its position in the request) in the error.
+export async function applyStructure(access: WorkspaceAccess, noteId: number, input: ApplyStructureInput): Promise<ApplyStructureResult> {
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const { fresh, note } = await lockEditableNote(tx, access, noteId, input.expectedUpdatedAt);
+      const bullets = mergeItems(note.bullets, input.bullets, input.mode, MAX_BULLETS, BULLETS_ERROR);
+      const takeaways = mergeItems(note.takeaways, input.takeaways, input.mode, MAX_TAKEAWAYS, TAKEAWAYS_ERROR);
 
-  if (input.expectedUpdatedAt && new Date(input.expectedUpdatedAt).getTime() !== note.updatedAt.getTime()) {
-    throw new HttpError(409, NOTE_CONFLICT, "NOTE_CONFLICT", { updatedAt: note.updatedAt.toISOString() });
-  }
-  if (!note.rawContent.trim()) {
-    throw new HttpError(400, NOTE_EMPTY_ERROR, "NOTE_EMPTY");
-  }
+      const kept = new Set(takeaways.flatMap((t) => (t.id ? [t.id] : [])));
+      const removed = note.takeaways.filter((t) => !kept.has(t.id)).map((t) => t.id);
+      const unlinkedTasks = removed.length ? await tx.task.count({ where: { takeawayId: { in: removed } } }) : 0;
+      if (unlinkedTasks > 0 && !input.confirmReplace) {
+        throw new HttpError(409, AI_REPLACE_CONFIRM, "AI_REPLACE_CONFIRMATION_REQUIRED", { linkedTasks: unlinkedTasks });
+      }
 
-  const aiResult = await fetchStructuredFromFlask(note.rawContent, note.title, note.noteType, input.language);
+      const updated = await writeNoteItems(tx, fresh, note.id, bullets, takeaways);
 
-  const nextBullets = mergeItems(note.bullets, aiResult.payload.bullets, input.mode, MAX_BULLETS);
-  const nextTakeaways = mergeItems(note.takeaways, aiResult.payload.takeaways, input.mode, MAX_TAKEAWAYS);
+      const keys = await existingTaskKeys(tx, fresh.workspaceId, note.id);
+      const created: Awaited<ReturnType<typeof createTaskIn>>[] = [];
+      let skippedDuplicateTasks = 0;
+      for (const [index, task] of input.tasks.entries()) {
+        const key = normalizeKey(task.title);
+        if (keys.has(key)) {
+          skippedDuplicateTasks += 1;
+          continue;
+        }
+        keys.add(key);
+        try {
+          created.push(await createTaskIn(tx, fresh, { ...task, noteId: note.id }));
+        } catch (error) {
+          if (error instanceof HttpError) {
+            throw new HttpError(error.status, error.message, error.code, { ...error.details, failedTaskIndex: index });
+          }
+          throw error;
+        }
+      }
+      return { note: updated, created, skippedDuplicateTasks, unlinkedTasks };
+    },
+    { timeout: 20_000 },
+  );
 
-  // Never pass rawContent to updateNote so original notes are strictly preserved.
-  const updatedNote = await updateNote(access, noteId, {
-    bullets: nextBullets,
-    takeaways: nextTakeaways,
-    expectedUpdatedAt: input.expectedUpdatedAt ?? note.updatedAt.toISOString(),
-  });
-
-  // Deduplicate extracted tasks against existing tasks linked to this note.
-  const dedupedTasks = dedupeTasks(aiResult.payload.tasks, note.rawContent);
-  const existingTasks = await prisma.task.findMany({
-    where: { workspaceId: access.workspaceId, noteId },
-    select: { title: true },
-  });
-  const existingTaskKeys = new Set(existingTasks.map((t) => normalizeKey(t.title)));
-
-  const nonDuplicateTasks: AiSuggestedTask[] = [];
-  let skippedDuplicateTasks = 0;
-  for (const task of dedupedTasks) {
-    if (existingTaskKeys.has(normalizeKey(task.title))) {
-      skippedDuplicateTasks += 1;
-      continue;
-    }
-    nonDuplicateTasks.push(task);
-  }
-
-  const createdTasks: TaskDetail[] = [];
-  let suggestedTasks: AiSuggestedTask[] = nonDuplicateTasks;
-  if (input.saveTasks && nonDuplicateTasks.length > 0) {
-    for (const task of nonDuplicateTasks) {
-      const created = await createTask(access, {
-        title: task.title,
-        description: task.description,
-        dueDate: task.dueDate,
-        noteId,
-      });
-      createdTasks.push(created);
-    }
-    suggestedTasks = [];
-  }
-
-  return {
-    note: updatedNote,
-    suggestedTasks,
-    createdTasks,
-    skippedDuplicateTasks,
-    source: aiResult.source,
-    provider: aiResult.provider,
-    ...(aiResult.fallbackReason ? { fallbackReason: aiResult.fallbackReason } : {}),
-  };
+  const createdTasks = [];
+  for (const { fresh, row } of result.created) createdTasks.push(await finishCreatedTask(fresh, row));
+  return { note: result.note, createdTasks, skippedDuplicateTasks: result.skippedDuplicateTasks, unlinkedTasks: result.unlinkedTasks };
 }

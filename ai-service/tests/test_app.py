@@ -27,6 +27,7 @@ def test_health_endpoint():
         "status": "ok",
         "service": "ai-service",
         "provider": "heuristic",
+        "external": False,
     }
 
 
@@ -182,7 +183,7 @@ def test_openai_compatible_provider_success_and_strips_fabricated_due_dates():
     with patch("httpx.Client.post", return_value=mock_resp):
         res = client.post(
             "/api/v1/notes/structure",
-            json={"rawContent": "Review PR tomorrow. Ship docs by 2026-12-22."},
+            json={"allowExternal": True, "rawContent": "Review PR tomorrow. Ship docs by 2026-12-22."},
         )
 
     assert res.status_code == 200
@@ -219,7 +220,7 @@ def test_openai_compatible_failure_falls_back_to_heuristic(side_effect):
     with patch("httpx.Client.post", side_effect=side_effect):
         res = client.post(
             "/api/v1/notes/structure",
-            json={"rawContent": "TODO: Update tests.\nKey takeaway: Fallback keeps service resilient."},
+            json={"allowExternal": True, "rawContent": "TODO: Update tests.\nKey takeaway: Fallback keeps service resilient."},
         )
     assert res.status_code == 200
     body = res.get_json()
@@ -258,7 +259,7 @@ def test_clamps_oversized_llm_output_to_notespark_limits():
         ]
     }
     with patch("httpx.Client.post", return_value=mock_resp):
-        res = client.post("/api/v1/notes/structure", json={"rawContent": "Some valid note content."})
+        res = client.post("/api/v1/notes/structure", json={"allowExternal": True, "rawContent": "Some valid note content."})
 
     assert res.status_code == 200
     body = res.get_json()
@@ -267,3 +268,84 @@ def test_clamps_oversized_llm_output_to_notespark_limits():
     assert len(body["takeaways"]) == 50
     assert len(body["tasks"]) == 20
     assert all(len(t["title"]) <= 200 for t in body["tasks"])
+
+
+# ---------------------------------------------------------------------------
+# Service token, production mode and the external-provider consent
+
+LLM_ON = {"LLM_PROVIDER": "openai_compatible", "LLM_API_KEY": "test-key", "LLM_BASE_URL": "https://example.invalid/v1"}
+
+
+def test_token_accepts_only_the_exact_bearer_token():
+    client = make_client({"AI_SERVICE_TOKEN": "internal-test-secret"})
+    body = {"rawContent": "Hello world."}
+    for header in ["internal-test-secret", "Bearer ", "Bearer internal-test-secre", "Bearer internal-test-secretX", "bearer internal-test-secret", "Bearer é-unicode"]:
+        assert client.post("/api/v1/notes/structure", json=body, headers={"Authorization": header}).status_code == 401, header
+    ok = client.post("/api/v1/notes/structure", json=body, headers={"Authorization": "Bearer internal-test-secret"})
+    assert ok.status_code == 200
+    # The health check stays open (Docker's healthcheck has no token) and reveals no secret.
+    health = client.get("/health").get_json()
+    assert "internal-test-secret" not in json.dumps(health)
+
+
+def test_token_is_compared_in_constant_time():
+    client = make_client({"AI_SERVICE_TOKEN": "internal-test-secret"})
+    with patch("app.hmac.compare_digest", return_value=False) as compare:
+        res = client.post("/api/v1/notes/structure", json={"rawContent": "Hi."}, headers={"Authorization": "Bearer internal-test-secret"})
+    assert res.status_code == 401
+    compare.assert_called_once()
+
+
+def test_no_token_means_open_outside_production():
+    assert make_client({"AI_SERVICE_TOKEN": ""}).post("/api/v1/notes/structure", json={"rawContent": "Hi."}).status_code == 200
+
+
+@pytest.mark.parametrize("env", [{"AI_SERVICE_ENV": "production"}, {"NODE_ENV": "production"}, {"AI_SERVICE_ENV": "PRODUCTION"}])
+def test_refuses_to_start_in_production_without_token(env):
+    with pytest.raises(RuntimeError, match="AI_SERVICE_TOKEN"):
+        create_app({"AI_SERVICE_TOKEN": "", **env})
+
+
+def test_starts_in_production_with_a_token():
+    client = make_client({"AI_SERVICE_ENV": "production", "AI_SERVICE_TOKEN": "prod-token"})
+    assert client.post("/api/v1/notes/structure", json={"rawContent": "Hi."}).status_code == 401
+    assert client.get("/health").status_code == 200
+
+
+def test_empty_settings_fall_back_to_safe_defaults():
+    from config import AiConfig
+
+    cfg = AiConfig.from_env({"LLM_PROVIDER": "", "LLM_BASE_URL": "", "LLM_MODEL": "", "PORT": "", "LLM_TIMEOUT_SECONDS": "", "AI_SERVICE_ENV": ""})
+    assert cfg.llm_provider == "heuristic"
+    assert cfg.llm_base_url == "https://api.openai.com/v1"
+    assert cfg.llm_model == "gpt-4o-mini"
+    assert cfg.port == 5000
+    assert cfg.llm_timeout_seconds == 7.0
+
+
+def test_health_reports_external_only_with_a_configured_model():
+    assert make_client({"LLM_PROVIDER": "openai_compatible"}).get("/health").get_json()["external"] is False
+    assert make_client({"LLM_API_KEY": "test-key"}).get("/health").get_json()["external"] is False
+    health = make_client(LLM_ON).get("/health").get_json()
+    assert health["external"] is True
+    assert "test-key" not in json.dumps(health)
+
+
+def test_external_model_is_never_called_without_consent():
+    client = make_client(LLM_ON)
+    with patch("httpx.Client.post") as post:
+        res = client.post("/api/v1/notes/structure", json={"rawContent": "TODO: Send the report."})
+        res_false = client.post("/api/v1/notes/structure", json={"rawContent": "TODO: Send the report.", "allowExternal": False})
+    post.assert_not_called()
+    for r in (res, res_false):
+        assert r.status_code == 200
+        assert r.get_json()["meta"]["provider"] == "heuristic"
+        assert r.get_json()["meta"]["fallbackUsed"] is False
+
+
+def test_logs_never_contain_note_text(caplog):
+    client = make_client(LLM_ON)
+    with caplog.at_level("DEBUG"), patch("httpx.Client.post", side_effect=httpx.TimeoutException("SECRET_NOTE_TEXT")):
+        client.post("/api/v1/notes/structure", json={"title": "SECRET_TITLE", "rawContent": "SECRET_NOTE_TEXT here.", "allowExternal": True})
+    assert "SECRET_NOTE_TEXT" not in caplog.text
+    assert "SECRET_TITLE" not in caplog.text

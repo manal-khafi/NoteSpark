@@ -1,17 +1,27 @@
 import request from "supertest";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app";
 import { prisma } from "../src/lib/prismaClient";
 import { TEST_RATE_LIMIT_HEADER } from "../src/middlewares/rateLimitMiddleware";
-import { call, createFixtures } from "./memberTestUtils";
+import { resetAiStatusCache } from "../src/services/aiService";
+import { AI_CONTENT_LIMIT } from "../src/types/aiTypes";
+import { OPEN_TASK_LIMIT } from "../src/types/taskTypes";
+import { call, createFixtures, type TestUser } from "./memberTestUtils";
+
+// The Flask service is always a test double (a stubbed fetch); no real provider is ever called.
 
 vi.mock("../src/services/emailService", () => ({ sendEmail: vi.fn() }));
 
 const fx = createFixtures("ai-test");
+const savedEnv = { token: process.env.AI_SERVICE_TOKEN, timeout: process.env.AI_SERVICE_TIMEOUT_MS };
 
+beforeEach(() => resetAiStatusCache());
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  process.env.AI_SERVICE_TOKEN = savedEnv.token ?? "";
+  if (savedEnv.timeout === undefined) delete process.env.AI_SERVICE_TIMEOUT_MS;
+  else process.env.AI_SERVICE_TIMEOUT_MS = savedEnv.timeout;
 });
 
 afterAll(async () => {
@@ -38,316 +48,415 @@ async function setup() {
   return { admin, author, mate, stranger, ws, team, base };
 }
 
+type Suggestion = { bullets: string[]; takeaways: string[]; tasks: { title: string; description: string | null; dueDate: string | null }[] };
+const flaskBody = (s: Suggestion, provider: "openai_compatible" | "heuristic", fallbackUsed = false) => ({
+  ...s,
+  meta: { provider, model: provider === "heuristic" ? null : "test-model", fallbackUsed, language: "en" },
+});
+
 function mockFlaskJson(body: unknown, status = 200) {
-  const fetchMock = vi.fn().mockResolvedValue({
-    ok: status >= 200 && status < 300,
-    status,
-    json: async () => body,
-  });
+  const fetchMock = vi.fn().mockResolvedValue({ ok: status >= 200 && status < 300, status, json: async () => body });
   vi.stubGlobal("fetch", fetchMock);
   return fetchMock;
 }
 
-describe("auth and permissions", () => {
-  it("enforces session, membership, readability, and edit permission", async () => {
-    const { admin, author, mate, stranger, team, base } = await setup();
-    const priv = await call(author).post(`${base}/notes`, {
-      title: "Private draft",
-      rawContent: "Remember to check logs.",
-    });
-    const shared = await call(author).post(`${base}/notes`, {
-      title: "Team draft",
-      visibility: "team",
-      teamId: team.id,
-      rawContent: "Review API endpoints.",
-    });
+const SUGGESTION: Suggestion = {
+  bullets: ["Align on roadmap", "Ship the schema"],
+  takeaways: ["Roadmap first"],
+  tasks: [
+    { title: "Send schema", description: null, dueDate: "2031-12-20" },
+    { title: "Book the room", description: "Big one", dueDate: null },
+  ],
+};
 
-    // Unauthenticated
-    expect((await request(app).post(`${base}/notes/${priv.body.note.id}/structure`).send({})).status).toBe(401);
-    // Stranger to workspace
-    expect((await call(stranger).post(`${base}/notes/${priv.body.note.id}/structure`, {})).status).toBe(404);
-    // Admin cannot see author's private note
-    expect((await call(admin).post(`${base}/notes/${priv.body.note.id}/structure`, {})).status).toBe(404);
-    // Teammate can read team note but cannot edit it -> 403
-    expect((await call(mate).post(`${base}/notes/${shared.body.note.id}/structure`, {})).status).toBe(403);
-
-    // Admin can structure team note
-    mockFlaskJson({
-      bullets: ["Review API endpoints"],
-      takeaways: ["API review needed"],
-      tasks: [{ title: "Review API endpoints", description: null, dueDate: null }],
-      meta: { provider: "openai_compatible", model: "gpt-4o-mini", fallbackUsed: false, language: "en" },
-    });
-    const okAdmin = await call(admin).post(`${base}/notes/${shared.body.note.id}/structure`, {});
-    expect(okAdmin.status).toBe(200);
-    expect(okAdmin.body.source).toBe("ai");
+async function makeNote(user: TestUser, base: string, extra: Record<string, unknown> = {}) {
+  const res = await call(user).post(`${base}/notes`, {
+    title: "Planning",
+    rawContent: "Align on roadmap.\nTODO: Send schema by 2031-12-20.\nBook the room.",
+    ...extra,
   });
-});
+  expect(res.status).toBe(201);
+  return res.body.note as { id: number; updatedAt: string; bullets: { id: number; content: string }[]; takeaways: { id: number; content: string }[] };
+}
 
-describe("structuring, rawContent preservation, and tasks default", () => {
-  it("validates Flask response with Zod, saves bullets/takeaways, preserves rawContent, and returns suggestedTasks by default", async () => {
+// Everything the AI steps could change about a note: compared before and after.
+async function snapshot(noteId: number) {
+  const note = await prisma.note.findUniqueOrThrow({
+    where: { id: noteId },
+    select: {
+      title: true,
+      rawContent: true,
+      updatedAt: true,
+      bullets: { select: { id: true, content: true, position: true }, orderBy: { id: "asc" } },
+      takeaways: { select: { id: true, content: true, position: true }, orderBy: { id: "asc" } },
+    },
+  });
+  const tasks = await prisma.task.findMany({ where: { noteId }, select: { id: true, takeawayId: true }, orderBy: { id: "asc" } });
+  return { note, tasks };
+}
+
+const structure = (user: TestUser, base: string, noteId: number, body: Record<string, unknown> = {}) =>
+  call(user).post(`${base}/notes/${noteId}/structure`, body);
+const apply = (user: TestUser, base: string, noteId: number, body: Record<string, unknown>) =>
+  call(user).post(`${base}/notes/${noteId}/structure/apply`, body);
+
+describe("structure: a preview that never changes the note", () => {
+  it("returns suggestions with each source and fallbackUsed, and leaves the note and tasks as they were", async () => {
     const { author, base } = await setup();
-    const raw = "  Meeting notes:\n- Align on Q4 roadmap.\n- TODO: Send schema by 2026-12-20.\nImportant: Keep raw notes intact. ";
-    const created = await call(author).post(`${base}/notes`, {
-      title: "Roadmap",
-      noteType: "team_meeting",
-      rawContent: raw,
-    });
-    const noteId = created.body.note.id as number;
-    const beforeRaw = (await prisma.note.findUniqueOrThrow({ where: { id: noteId } })).rawContent;
+    const note = await makeNote(author, base);
+    const before = await snapshot(note.id);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const fetchMock = mockFlaskJson({
-      bullets: ["Align on Q4 roadmap", "Send schema by 2026-12-20", "Keep raw notes intact"],
-      takeaways: ["Keep raw notes intact as primary source"],
-      tasks: [
-        { title: "Send schema by 2026-12-20", description: null, dueDate: "2026-12-20" },
-        // Fabricated date not in rawContent must be stripped to null
-        { title: "Align on Q4 roadmap", description: "Team sync", dueDate: "2099-05-05" },
-      ],
-      meta: { provider: "openai_compatible", model: "gpt-4o-mini", fallbackUsed: false, language: "en" },
-    });
-
-    const res = await call(author).post(`${base}/notes/${noteId}/structure`, {});
-    expect(res.status).toBe(200);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(res.body.source).toBe("ai");
-    expect(res.body.provider).toBe("openai_compatible");
-    expect(res.body.note.rawContent).toBe(beforeRaw);
-    expect(res.body.note.bullets.map((b: { content: string }) => b.content)).toEqual([
-      "Align on Q4 roadmap",
-      "Send schema by 2026-12-20",
-      "Keep raw notes intact",
-    ]);
-    expect(res.body.note.takeaways.map((t: { content: string }) => t.content)).toEqual([
-      "Keep raw notes intact as primary source",
-    ]);
-    // saveTasks defaults to false: suggestions returned, zero DB tasks created
-    expect(res.body.createdTasks).toEqual([]);
-    expect(res.body.suggestedTasks).toEqual([
-      { title: "Send schema by 2026-12-20", description: null, dueDate: "2026-12-20" },
-      { title: "Align on Q4 roadmap", description: "Team sync", dueDate: null },
-    ]);
-    expect(await prisma.task.count({ where: { noteId } })).toBe(0);
-
-    const afterRow = await prisma.note.findUniqueOrThrow({ where: { id: noteId } });
-    expect(afterRow.rawContent).toBe(beforeRaw);
-  });
-
-  it("creates non-duplicate DB tasks when saveTasks is true and prevents duplicates on re-run", async () => {
-    const { author, team, base } = await setup();
-    const created = await call(author).post(`${base}/notes`, {
-      title: "Release Prep",
-      visibility: "team",
-      teamId: team.id,
-      rawContent: "TODO: Tag release.\nTODO: Notify QA by 2026-12-21.",
-    });
-    const noteId = created.body.note.id as number;
-
-    mockFlaskJson({
-      bullets: ["Tag release", "Notify QA by 2026-12-21"],
-      takeaways: ["Release readiness requires tagging and QA notice"],
-      tasks: [
-        { title: "Tag release", description: null, dueDate: null },
-        { title: "Notify QA by 2026-12-21", description: null, dueDate: "2026-12-21" },
-      ],
-      meta: { provider: "openai_compatible", model: "gpt-4o-mini", fallbackUsed: false, language: "en" },
-    });
-
-    const first = await call(author).post(`${base}/notes/${noteId}/structure`, { saveTasks: true });
-    expect(first.status).toBe(200);
-    expect(first.body.createdTasks).toHaveLength(2);
-    expect(first.body.suggestedTasks).toEqual([]);
-    expect(first.body.skippedDuplicateTasks).toBe(0);
-
-    // Re-running with saveTasks: true skips existing tasks with the same normalized title
-    const second = await call(author).post(`${base}/notes/${noteId}/structure`, { saveTasks: true });
-    expect(second.status).toBe(200);
-    expect(second.body.createdTasks).toEqual([]);
-    expect(second.body.skippedDuplicateTasks).toBe(2);
-    expect(await prisma.task.count({ where: { noteId } })).toBe(2);
-  });
-});
-
-describe("manual-edit protection, append vs replace, and concurrency", () => {
-  it("preserves manually edited bullets, takeaways, and Takeaway.id task links in default append mode", async () => {
-    const { author, base } = await setup();
-    const created = await call(author).post(`${base}/notes`, {
-      title: "Manual Protection",
-      rawContent: "Point one. Point two.",
-      bullets: ["My manually edited bullet"],
-      takeaways: ["My manually edited takeaway"],
-    });
-    const note = created.body.note;
-    const originalTakeawayId = note.takeaways[0].id as number;
-    const taskRes = await call(author).post(`${base}/tasks`, {
-      title: "Follow up on manual takeaway",
-      noteId: note.id,
-      takeawayId: originalTakeawayId,
-    });
-    expect(taskRes.status).toBe(201);
-
-    mockFlaskJson({
-      bullets: ["My manually edited bullet", "Point two"],
-      takeaways: ["Point one and two summary"],
-      tasks: [],
-      meta: { provider: "heuristic", model: null, fallbackUsed: false, language: "en" },
-    });
-
-    const res = await call(author).post(`${base}/notes/${note.id}/structure`, {});
-    expect(res.status).toBe(200);
-    // Manual bullet preserved first, duplicate suppressed, only new bullet appended
-    expect(res.body.note.bullets.map((b: { content: string }) => b.content)).toEqual([
-      "My manually edited bullet",
-      "Point two",
-    ]);
-    // Original takeaway keeps its exact id so linked task still points to it
-    expect(res.body.note.takeaways[0]).toMatchObject({
-      id: originalTakeawayId,
-      content: "My manually edited takeaway",
-    });
-    expect(res.body.note.takeaways[1].content).toBe("Point one and two summary");
-
-    const taskRow = await prisma.task.findUniqueOrThrow({ where: { id: taskRes.body.task.id } });
-    expect(taskRow.takeawayId).toBe(originalTakeawayId);
-
-    // Explicit replace mode overwrites when requested
-    const replaced = await call(author).post(`${base}/notes/${note.id}/structure`, {
-      mode: "replace",
-      expectedUpdatedAt: res.body.note.updatedAt,
-    });
-    expect(replaced.status).toBe(200);
-    expect(replaced.body.note.bullets.map((b: { content: string }) => b.content)).toEqual([
-      "My manually edited bullet",
-      "Point two",
-    ]);
-    expect(replaced.body.note.takeaways.map((t: { content: string }) => t.content)).toEqual([
-      "Point one and two summary",
-    ]);
-  });
-
-  it("returns 409 NOTE_CONFLICT on stale expectedUpdatedAt without overwriting", async () => {
-    const { author, base } = await setup();
-    const created = await call(author).post(`${base}/notes`, {
-      title: "Conflict Note",
-      rawContent: "Some content here.",
-    });
-    const staleDate = "2020-01-01T00:00:00.000Z";
-    const fetchMock = mockFlaskJson({ bullets: ["x"], takeaways: ["y"], tasks: [] });
-
-    const res = await call(author).post(`${base}/notes/${created.body.note.id}/structure`, {
-      expectedUpdatedAt: staleDate,
-    });
-    expect(res.status).toBe(409);
-    expect(res.body.code).toBe("NOTE_CONFLICT");
-    expect(fetchMock).not.toHaveBeenCalled();
-  });
-});
-
-describe("Zod validation, fallbacks, multilingual EN/FR/AR, and privacy", () => {
-  it("falls back when Flask returns invalid JSON/Zod-failing payload, times out, or is unavailable", async () => {
-    const { author, base } = await setup();
-    const created = await call(author).post(`${base}/notes`, {
-      title: "Fallback Test",
-      rawContent: "SECRET_RAW_TOKEN_DO_NOT_LOG.\nTODO: Verify fallback works tomorrow.",
-    });
-    const noteId = created.body.note.id as number;
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    // 1. Invalid Zod response (e.g., NUL byte or unexpected key or invalid dueDate)
-    mockFlaskJson({
-      bullets: ["bad\u0000bullet"],
-      takeaways: ["ok"],
-      tasks: [],
-      unexpectedField: true,
-    });
-    const badZod = await call(author).post(`${base}/notes/${noteId}/structure`, {});
-    expect(badZod.status).toBe(200);
-    expect(badZod.body.source).toBe("fallback");
-    expect(badZod.body.fallbackReason).toBe("invalid_response");
-    expect(badZod.body.note.rawContent).toContain("SECRET_RAW_TOKEN_DO_NOT_LOG");
-    expect(badZod.body.suggestedTasks[0].dueDate).toBeNull();
-
-    // 2. Timeout (TimeoutError)
-    const timeoutErr = new Error("timed out");
-    timeoutErr.name = "TimeoutError";
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(timeoutErr));
-    const timedOut = await call(author).post(`${base}/notes/${noteId}/structure`, {
-      mode: "replace",
-      expectedUpdatedAt: badZod.body.note.updatedAt,
-    });
-    expect(timedOut.status).toBe(200);
-    expect(timedOut.body.source).toBe("fallback");
-    expect(timedOut.body.fallbackReason).toBe("timeout");
-
-    // 3. Unavailable (connection refused)
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED")));
-    const down = await call(author).post(`${base}/notes/${noteId}/structure`, {});
-    expect(down.status).toBe(200);
-    expect(down.body.source).toBe("fallback");
-    expect(down.body.fallbackReason).toBe("unavailable");
-
-    // 4. Flask internal LLM fallback surfaced cleanly
-    mockFlaskJson({
-      bullets: ["SECRET_RAW_TOKEN_DO_NOT_LOG"],
-      takeaways: ["Verify fallback works tomorrow"],
-      tasks: [{ title: "Verify fallback works tomorrow", description: null, dueDate: null }],
-      meta: { provider: "heuristic", model: null, fallbackUsed: true, language: "en" },
-    });
-    const llmFallback = await call(author).post(`${base}/notes/${noteId}/structure`, {});
-    expect(llmFallback.status).toBe(200);
-    expect(llmFallback.body.source).toBe("fallback");
-    expect(llmFallback.body.fallbackReason).toBe("llm_fallback");
-
-    // Privacy: raw note content must never appear in console logs
-    const allLogs = warnSpy.mock.calls.flat().join(" ");
-    expect(allLogs).not.toContain("SECRET_RAW_TOKEN_DO_NOT_LOG");
-  });
-
-  it("handles French and Arabic notes cleanly in Express fallback mode", async () => {
-    const { author, base } = await setup();
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-
-    const frNote = await call(author).post(`${base}/notes`, {
-      title: "Notes FR",
-      rawContent: "- Nous avons validé l'architecture.\n- À faire: Préparer la démo avant 2026-12-24.\nEn résumé: Garder les notes brutes.",
-    });
-    const frRes = await call(author).post(`${base}/notes/${frNote.body.note.id}/structure`, { language: "fr" });
-    expect(frRes.status).toBe(200);
-    expect(frRes.body.note.bullets.length).toBeGreaterThanOrEqual(2);
-    expect(frRes.body.suggestedTasks.some((t: { title: string; dueDate: string | null }) => t.title.includes("Préparer") && t.dueDate === "2026-12-24")).toBe(true);
-
-    const arNote = await call(author).post(`${base}/notes`, {
-      title: "ملاحظات",
-      rawContent: "- ناقشنا خطة العمل.\n- يجب مراجعة التوثيق قبل 2026-12-25.\nالخلاصة: الحفاظ على المحتوى الأصلي.",
-    });
-    const arRes = await call(author).post(`${base}/notes/${arNote.body.note.id}/structure`, { language: "ar" });
-    expect(arRes.status).toBe(200);
-    expect(arRes.body.note.bullets.length).toBeGreaterThanOrEqual(2);
-    expect(arRes.body.note.takeaways.length).toBeGreaterThanOrEqual(1);
-    expect(arRes.body.suggestedTasks.some((t: { dueDate: string | null }) => t.dueDate === "2026-12-25")).toBe(true);
-  });
-
-  it("rejects empty rawContent (400), unknown body fields (400), and enforces rate limits (429)", async () => {
-    const { author, base } = await setup();
-    const empty = await call(author).post(`${base}/notes`, { title: "Empty", rawContent: "" });
-    expect((await call(author).post(`${base}/notes/${empty.body.note.id}/structure`, {})).status).toBe(400);
-    expect((await call(author).post(`${base}/notes/${empty.body.note.id}/structure`, { rawContent: "forbidden" })).status).toBe(400);
-
-    const nonEmpty = await call(author).post(`${base}/notes`, { title: "Rate", rawContent: "One point." });
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
-    for (let i = 0; i < 15; i++) {
-      const ok = await request(app)
-        .post(`${base}/notes/${nonEmpty.body.note.id}/structure`)
-        .set("Cookie", author.cookie)
-        .set(TEST_RATE_LIMIT_HEADER, "on")
-        .send({});
-      expect(ok.status).toBe(200);
+    const cases: { mock: () => unknown; source: string; fallbackUsed: boolean; reason?: string }[] = [
+      { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "openai_compatible")), source: "llm", fallbackUsed: false },
+      { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "heuristic")), source: "ai-service-heuristic", fallbackUsed: false },
+      { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "heuristic", true)), source: "ai-service-heuristic", fallbackUsed: true, reason: "llm_fallback" },
+      { mock: () => mockFlaskJson({ ...SUGGESTION, unexpected: 1 }), source: "backend-fallback", fallbackUsed: true, reason: "invalid_response" },
+      { mock: () => mockFlaskJson({ message: "Unauthorized." }, 401), source: "backend-fallback", fallbackUsed: true, reason: "invalid_response" },
+      { mock: () => mockFlaskJson({ message: "AI service error." }, 500), source: "backend-fallback", fallbackUsed: true, reason: "unavailable" },
+      {
+        mock: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Object.assign(new Error("slow"), { name: "TimeoutError" }))),
+        source: "backend-fallback",
+        fallbackUsed: true,
+        reason: "timeout",
+      },
+      { mock: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED"))), source: "backend-fallback", fallbackUsed: true, reason: "unavailable" },
+    ];
+    for (const c of cases) {
+      c.mock();
+      const res = await structure(author, base, note.id);
+      expect(res.status, c.source).toBe(200);
+      expect(res.body.source).toBe(c.source);
+      expect(res.body.fallbackUsed).toBe(c.fallbackUsed);
+      expect(res.body.fallbackReason).toBe(c.reason);
+      expect(res.body.noteUpdatedAt).toBe(note.updatedAt);
+      expect(res.body.suggestions.bullets.length).toBeGreaterThan(0);
+      expect(res.body).not.toHaveProperty("note");
     }
-    const limited = await request(app)
-      .post(`${base}/notes/${nonEmpty.body.note.id}/structure`)
-      .set("Cookie", author.cookie)
-      .set(TEST_RATE_LIMIT_HEADER, "on")
-      .send({});
-    expect(limited.status).toBe(429);
+    // The backend's own rules keep only dates written in the note.
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down")));
+    const fallback = await structure(author, base, note.id);
+    expect(fallback.body.suggestions.tasks.find((t: { title: string }) => t.title.includes("Send schema")).dueDate).toBe("2031-12-20");
+
+    expect(await snapshot(note.id)).toEqual(before);
+    expect(warn).toHaveBeenCalled();
+  });
+
+  it("sends the token, the consent flag and at most the content limit to the AI service", async () => {
+    const { author, base } = await setup();
+    process.env.AI_SERVICE_TOKEN = "test-shared-token";
+    const long = await makeNote(author, base, { rawContent: "😀".repeat(AI_CONTENT_LIMIT + 50) });
+    const short = await makeNote(author, base);
+
+    const fetchMock = mockFlaskJson(flaskBody(SUGGESTION, "heuristic"));
+    const cut = await structure(author, base, long.id);
+    expect(cut.body).toMatchObject({ truncated: true, contentLimit: AI_CONTENT_LIMIT });
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/\/api\/v1\/notes\/structure$/);
+    expect(init.headers.Authorization).toBe("Bearer test-shared-token");
+    const sent = JSON.parse(init.body);
+    // Code points, not UTF-16 units: no emoji is split in half.
+    expect(Array.from(sent.rawContent)).toHaveLength(AI_CONTENT_LIMIT);
+    expect(sent.rawContent).toBe("😀".repeat(AI_CONTENT_LIMIT));
+    expect(sent.allowExternal).toBe(false);
+    expect(sent.title).toBe("Planning");
+
+    const whole = await structure(author, base, short.id, { allowExternal: true });
+    expect(whole.body.truncated).toBe(false);
+    const sentShort = JSON.parse(fetchMock.mock.calls[1][1].body);
+    expect(sentShort.allowExternal).toBe(true);
+    expect(sentShort.rawContent).toContain("Book the room");
+    // The note itself still has everything.
+    expect(Array.from((await prisma.note.findUniqueOrThrow({ where: { id: long.id } })).rawContent)).toHaveLength(AI_CONTENT_LIMIT + 50);
+  });
+
+  it("gives up after the timeout and falls back without changing the note", async () => {
+    const { author, base } = await setup();
+    process.env.AI_SERVICE_TIMEOUT_MS = "1000";
+    const note = await makeNote(author, base);
+    const before = await snapshot(note.id);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    // A service that never answers: only the abort signal ends the request.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: { signal: AbortSignal }) => new Promise((_resolve, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)))),
+    );
+    const started = Date.now();
+    const res = await structure(author, base, note.id);
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ source: "backend-fallback", fallbackUsed: true, fallbackReason: "timeout" });
+    expect(Date.now() - started).toBeLessThan(4_000);
+    expect(await snapshot(note.id)).toEqual(before);
+  });
+
+  it("leaves out tasks the note already has and reports the tasks linked to each takeaway", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { takeaways: [{ content: "Keep" }, { content: "Other" }] });
+    await call(author).post(`${base}/tasks`, { title: "send  SCHEMA", noteId: note.id, takeawayId: note.takeaways[0].id });
+    await call(author).post(`${base}/tasks`, { title: "Another", noteId: note.id, takeawayId: note.takeaways[0].id });
+    mockFlaskJson(flaskBody(SUGGESTION, "heuristic"));
+    const res = await structure(author, base, note.id);
+    expect(res.body.suggestions.tasks.map((t: { title: string }) => t.title)).toEqual(["Book the room"]);
+    expect(res.body.skippedDuplicateTasks).toBe(1);
+    expect(res.body.linkedTasksByTakeaway).toEqual({ [String(note.takeaways[0].id)]: 2 });
+  });
+
+  it("refuses an empty note (400 NOTE_EMPTY) and unknown fields, such as the old mode and saveTasks (400)", async () => {
+    const { author, base } = await setup();
+    const empty = await makeNote(author, base, { rawContent: "" });
+    const note = await makeNote(author, base);
+    mockFlaskJson(flaskBody(SUGGESTION, "heuristic"));
+    expect((await structure(author, base, empty.id)).body.code).toBe("NOTE_EMPTY");
+    for (const body of [{ mode: "replace" }, { saveTasks: true }, { rawContent: "x" }, { allowExternal: "yes" }]) {
+      expect((await structure(author, base, note.id, body)).status).toBe(400);
+    }
+  });
+});
+
+describe("apply: the suggestions the person kept, all-or-nothing", () => {
+  it("append: keeps current items (and their ids), adds new ones once, creates the kept tasks, never touches rawContent", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { bullets: [{ content: "Mine" }], takeaways: [{ content: "Roadmap first" }] });
+    const res = await apply(author, base, note.id, {
+      mode: "append",
+      expectedUpdatedAt: note.updatedAt,
+      bullets: ["Align on roadmap", "  mine  ", "Align on roadmap"],
+      takeaways: ["roadmap FIRST", "New point"],
+      tasks: [{ title: "Book the room", description: "Big one", dueDate: null }],
+    });
+    expect(res.status).toBe(200);
+    expect(res.body.note.bullets.map((b: { content: string }) => b.content)).toEqual(["Mine", "Align on roadmap"]);
+    expect(res.body.note.bullets[0].id).toBe(note.bullets[0].id);
+    expect(res.body.note.takeaways.map((t: { content: string }) => t.content)).toEqual(["Roadmap first", "New point"]);
+    expect(res.body.note.takeaways[0].id).toBe(note.takeaways[0].id);
+    expect(res.body.note.rawContent).toBe("Align on roadmap.\nTODO: Send schema by 2031-12-20.\nBook the room.");
+    expect(res.body.createdTasks).toHaveLength(1);
+    expect(res.body.createdTasks[0]).toMatchObject({ title: "Book the room", description: "Big one" });
+    const tasks = await prisma.task.findMany({ where: { noteId: note.id }, select: { title: true, createdById: true } });
+    expect(tasks).toEqual([{ title: "Book the room", createdById: author.id }]);
+
+    // The same task again is skipped, not duplicated.
+    const again = await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: res.body.note.updatedAt, tasks: [{ title: "book the ROOM" }] });
+    expect(again.body).toMatchObject({ skippedDuplicateTasks: 1, createdTasks: [] });
+  });
+
+  it("replace: asks for confirmation before breaking takeaway-task links, then reports them", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { bullets: [{ content: "Old" }], takeaways: [{ content: "Keep me" }, { content: "Drop me" }] });
+    const keep = note.takeaways[0].id;
+    const drop = note.takeaways[1].id;
+    const linkedKeep = (await call(author).post(`${base}/tasks`, { title: "On keep", noteId: note.id, takeawayId: keep })).body.task;
+    const linkedDrop = (await call(author).post(`${base}/tasks`, { title: "On drop", noteId: note.id, takeawayId: drop })).body.task;
+    const before = await snapshot(note.id);
+
+    const body = { mode: "replace", expectedUpdatedAt: note.updatedAt, bullets: ["New"], takeaways: ["keep  ME", "Fresh"] };
+    const refused = await apply(author, base, note.id, body);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: "AI_REPLACE_CONFIRMATION_REQUIRED", linkedTasks: 1 });
+    expect(await snapshot(note.id)).toEqual(before);
+
+    const done = await apply(author, base, note.id, { ...body, confirmReplace: true });
+    expect(done.status).toBe(200);
+    expect(done.body.unlinkedTasks).toBe(1);
+    expect(done.body.note.bullets.map((b: { content: string }) => b.content)).toEqual(["New"]);
+    // Same text: the takeaway keeps its id (and its task link).
+    expect(done.body.note.takeaways[0]).toMatchObject({ id: keep, content: "keep  ME" });
+    const links = await prisma.task.findMany({ where: { id: { in: [linkedKeep.id, linkedDrop.id] } }, select: { id: true, takeawayId: true } });
+    expect(Object.fromEntries(links.map((l) => [l.id, l.takeawayId]))).toEqual({ [linkedKeep.id]: keep, [linkedDrop.id]: null });
+    expect(done.body.note.rawContent).toBe(before.note.rawContent);
+
+    // Nothing linked would be lost: no confirmation needed.
+    const plain = await makeNote(author, base, { takeaways: [{ content: "A" }] });
+    expect((await apply(author, base, plain.id, { mode: "replace", expectedUpdatedAt: plain.updatedAt, takeaways: ["B"] })).status).toBe(200);
+  });
+
+  it("one failing task saves nothing: a deactivated assignee, the open-task limit, an invalid task", async () => {
+    const { author, mate, ws, team, base } = await setup();
+    const note = await makeNote(author, base, { visibility: "team", teamId: team.id });
+    const before = await snapshot(note.id);
+    const auditBefore = await prisma.auditLog.count({ where: { workspaceId: ws.id } });
+    const payload = { mode: "append", expectedUpdatedAt: note.updatedAt, bullets: ["Added"], takeaways: ["Added too"] };
+
+    await prisma.user.update({ where: { id: mate.id }, data: { isActive: false } });
+    const deactivated = await apply(author, base, note.id, {
+      ...payload,
+      tasks: [{ title: "Fine" }, { title: "To a deactivated member", assignedToId: mate.id }],
+    });
+    expect(deactivated.status).toBe(400);
+    expect(deactivated.body).toMatchObject({ code: "MEMBER_DEACTIVATED", failedTaskIndex: 1 });
+    await prisma.user.update({ where: { id: mate.id }, data: { isActive: true } });
+
+    const invalid = await apply(author, base, note.id, { ...payload, tasks: [{ title: "Fine" }, { title: "x".repeat(201) }] });
+    expect(invalid.status).toBe(400);
+    const badDate = await apply(author, base, note.id, { ...payload, tasks: [{ title: "Fine", dueDate: "2031-02-30" }] });
+    expect(badDate.status).toBe(400);
+
+    await prisma.task.createMany({
+      data: Array.from({ length: OPEN_TASK_LIMIT - 1 }, (_, i) => ({ workspaceId: ws.id, createdById: author.id, title: `Filler ${i}` })),
+    });
+    const limit = await apply(author, base, note.id, { ...payload, tasks: [{ title: "Last one allowed" }, { title: "One too many" }] });
+    expect(limit.status).toBe(409);
+    expect(limit.body).toMatchObject({ code: "TASK_LIMIT_REACHED", failedTaskIndex: 1 });
+
+    expect(await snapshot(note.id)).toEqual(before);
+    expect(await prisma.auditLog.count({ where: { workspaceId: ws.id } })).toBe(auditBefore);
+    await prisma.task.deleteMany({ where: { workspaceId: ws.id, title: { startsWith: "Filler " } } });
+  });
+
+  it("refuses a stale version (409 NOTE_CONFLICT) and too many items (400), saving nothing", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { bullets: Array.from({ length: 199 }, (_, i) => ({ content: `B${i}` })) });
+    const before = await snapshot(note.id);
+    const stale = await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: new Date(0).toISOString(), bullets: ["x"] });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe("NOTE_CONFLICT");
+    const tooMany = await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: note.updatedAt, bullets: ["x", "y"] });
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.body.code).toBe("AI_TOO_MANY_ITEMS");
+    expect((await apply(author, base, note.id, { mode: "append", bullets: [] })).status).toBe(400);
+    expect(await snapshot(note.id)).toEqual(before);
+  });
+
+  it("tasks follow the task rules: assignment notification and task audit on a team note, none on a private one", async () => {
+    const { author, mate, ws, team, base } = await setup();
+    const shared = await makeNote(author, base, { visibility: "team", teamId: team.id });
+    const priv = await makeNote(author, base);
+    const noteAudit = () => prisma.auditLog.count({ where: { workspaceId: ws.id, entityType: "note" } });
+    const notesBefore = await noteAudit();
+
+    const res = await apply(author, base, shared.id, { mode: "append", expectedUpdatedAt: shared.updatedAt, tasks: [{ title: "For Mo", assignedToId: mate.id }] });
+    expect(res.status).toBe(200);
+    const taskId = res.body.createdTasks[0].id;
+    const sent = await prisma.notification.findMany({ where: { userId: mate.id, taskId }, select: { title: true } });
+    expect(sent.map((n) => n.title)).toEqual(["TASK_ASSIGNED"]);
+    expect(await prisma.auditLog.count({ where: { workspaceId: ws.id, entityType: "task", entityId: taskId, action: "TASK_CREATED" } })).toBe(1);
+
+    const privRes = await apply(author, base, priv.id, { mode: "append", expectedUpdatedAt: priv.updatedAt, bullets: ["P"], tasks: [{ title: "Private follow-up" }] });
+    expect(privRes.status).toBe(200);
+    expect(await prisma.auditLog.count({ where: { workspaceId: ws.id, entityId: privRes.body.createdTasks[0].id, entityType: "task" } })).toBe(0);
+    // Applying is a content edit, like any edit of bullets and takeaways: no note audit entry.
+    expect(await noteAudit()).toBe(notesBefore);
+  });
+});
+
+describe("access", () => {
+  it("author yes; team member who can't edit 403; no read access 404; admin follows the edit policy", async () => {
+    const { admin, author, mate, stranger, team, base } = await setup();
+    const priv = await makeNote(author, base);
+    const shared = await makeNote(author, base, { visibility: "team", teamId: team.id });
+    mockFlaskJson(flaskBody(SUGGESTION, "heuristic"));
+    const body = (n: { updatedAt: string }) => ({ mode: "append", expectedUpdatedAt: n.updatedAt, bullets: ["x"] });
+
+    expect((await request(app).post(`${base}/notes/${priv.id}/structure`).send({})).status).toBe(401);
+    expect((await request(app).post(`${base}/notes/${priv.id}/structure/apply`).send(body(priv))).status).toBe(401);
+    for (const [user, noteObj, status] of [
+      [stranger, priv, 404],
+      [admin, priv, 404],
+      [mate, priv, 404],
+      [mate, shared, 403],
+    ] as const) {
+      expect((await structure(user, base, noteObj.id)).status).toBe(status);
+      expect((await apply(user, base, noteObj.id, body(noteObj))).status).toBe(status);
+    }
+    expect((await structure(author, base, 999_999_999)).status).toBe(404);
+    expect((await apply(author, base, Number.NaN, body(priv))).status).toBe(404);
+
+    // Admins can edit team notes (canEditNote), so they can structure and apply them.
+    expect((await structure(admin, base, shared.id)).status).toBe(200);
+    const byAdmin = await apply(admin, base, shared.id, { ...body(shared), tasks: [{ title: "Admin task" }] });
+    expect(byAdmin.status).toBe(200);
+    expect(byAdmin.body.createdTasks[0].creator.id).toBe(admin.id);
+    expect((await apply(author, base, priv.id, body(priv))).status).toBe(200);
+  });
+
+  it("works in a Personal workspace, where tasks can only be assigned to oneself", async () => {
+    const { author, mate } = await setup();
+    const base = `/api/workspaces/${author.personalId}`;
+    const note = await makeNote(author, base);
+    mockFlaskJson(flaskBody(SUGGESTION, "heuristic"));
+    expect((await structure(author, base, note.id)).status).toBe(200);
+    expect((await structure(mate, base, note.id)).status).toBe(404);
+    const other = await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: note.updatedAt, bullets: ["x"], tasks: [{ title: "T", assignedToId: mate.id }] });
+    expect(other.status).toBe(400);
+    expect(other.body.failedTaskIndex).toBe(0);
+    const mine = await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: note.updatedAt, bullets: ["x"], tasks: [{ title: "T", assignedToId: author.id }] });
+    expect(mine.status).toBe(200);
+    expect(mine.body.createdTasks[0].assignee.id).toBe(author.id);
+  });
+});
+
+describe("GET /api/ai/status", () => {
+  it("is local or external and never exposes the configuration", async () => {
+    const { author } = await setup();
+    expect((await request(app).get("/api/ai/status")).status).toBe(401);
+    const secrets = { status: "ok", provider: "openai_compatible", external: true, model: "secret-model", key: "sk-secret", url: "https://secret.example" };
+
+    mockFlaskJson(secrets);
+    const external = await call(author).get("/api/ai/status");
+    expect(external.status).toBe(200);
+    expect(external.body).toEqual({ mode: "external" });
+    expect(JSON.stringify(external.body)).not.toMatch(/secret|openai|model|http/);
+
+    resetAiStatusCache();
+    mockFlaskJson({ status: "ok", provider: "heuristic", external: false });
+    expect((await call(author).get("/api/ai/status")).body).toEqual({ mode: "local" });
+
+    // Unreachable or odd answers: local (the backend's rules run, nothing leaves).
+    for (const mock of [
+      () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("down"))),
+      () => mockFlaskJson({ external: "yes" }),
+      () => mockFlaskJson({ external: true }, 500),
+    ]) {
+      resetAiStatusCache();
+      mock();
+      expect((await call(author).get("/api/ai/status")).body).toEqual({ mode: "local" });
+    }
+  });
+});
+
+describe("limits and privacy", () => {
+  it("rate limits: 15 structure requests and 30 apply requests a minute per user", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base);
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const limited = (path: string, body: object) =>
+      request(app).post(`${base}/notes/${note.id}/${path}`).set("Cookie", author.cookie).set(TEST_RATE_LIMIT_HEADER, "on").send(body);
+    for (let i = 0; i < 15; i++) expect((await limited("structure", {})).status).toBe(200);
+    expect((await limited("structure", {})).status).toBe(429);
+    for (let i = 0; i < 30; i++) expect((await limited("structure/apply", {})).status).toBe(400);
+    expect((await limited("structure/apply", {})).status).toBe(429);
+  });
+
+  it("never logs titles, content or suggestions", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { title: "SECRET_TITLE", rawContent: "SECRET_CONTENT.\nTODO: SECRET_TASK." });
+    const logged: unknown[] = [];
+    for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(...args));
+    }
+    mockFlaskJson({ bullets: ["SECRET_BULLET\u0000"], takeaways: [], tasks: [] });
+    await structure(author, base, note.id);
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Object.assign(new Error("SECRET_CONTENT"), { name: "TimeoutError" })));
+    await structure(author, base, note.id);
+    mockFlaskJson(flaskBody({ bullets: ["SECRET_BULLET"], takeaways: ["SECRET_TAKEAWAY"], tasks: [{ title: "SECRET_TASK", description: null, dueDate: null }] }, "openai_compatible"));
+    await structure(author, base, note.id);
+    await apply(author, base, note.id, { mode: "append", expectedUpdatedAt: note.updatedAt, bullets: ["SECRET_BULLET"], tasks: [{ title: "SECRET_TASK", assignedToId: 999_999_999 }] });
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify(logged.map(String))).not.toMatch(/SECRET_/);
+  });
+
+  it("builds French and Arabic suggestions with the backend's rules when the service is down", async () => {
+    const { author, base } = await setup();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    const fr = await makeNote(author, base, { title: "Notes FR", rawContent: "- Nous avons validé l'architecture.\n- À faire: Préparer la démo avant 2031-12-24.\nEn résumé: Garder les notes brutes." });
+    const frRes = await structure(author, base, fr.id, { language: "fr" });
+    expect(frRes.body.suggestions.bullets.length).toBeGreaterThanOrEqual(2);
+    expect(frRes.body.suggestions.tasks.some((t: { title: string; dueDate: string | null }) => t.title.includes("Préparer") && t.dueDate === "2031-12-24")).toBe(true);
+    const ar = await makeNote(author, base, { title: "ملاحظات", rawContent: "- ناقشنا خطة العمل.\n- يجب مراجعة التوثيق قبل 2031-12-25.\nالخلاصة: الحفاظ على المحتوى الأصلي." });
+    const arRes = await structure(author, base, ar.id, { language: "ar" });
+    expect(arRes.body.suggestions.takeaways.length).toBeGreaterThanOrEqual(1);
+    expect(arRes.body.suggestions.tasks.some((t: { dueDate: string | null }) => t.dueDate === "2031-12-25")).toBe(true);
   });
 });

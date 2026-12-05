@@ -8,6 +8,7 @@ from pydantic import ValidationError
 
 from config import AiConfig
 from schemas import StructureNoteRequest
+from services.llm_provider import build_llm_provider
 from services.structurer import structure_note_request
 
 # Privacy: never log note content, titles, bullets, takeaways, or task text.
@@ -22,7 +23,8 @@ def _authorized(config: AiConfig) -> bool:
     if not header.startswith("Bearer "):
         return False
     token = header[7:].strip()
-    return bool(token) and hmac.compare_digest(token, config.service_token)
+    # Constant time; bytes, so a non-ASCII header can't raise.
+    return bool(token) and hmac.compare_digest(token.encode("utf-8"), config.service_token.encode("utf-8"))
 
 
 def create_app(test_config: dict | None = None) -> Flask:
@@ -30,6 +32,9 @@ def create_app(test_config: dict | None = None) -> Flask:
     # Slightly above MAX_RAW_CONTENT_CHARS JSON overhead.
     app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
     ai_config = AiConfig.from_env(test_config)
+    if ai_config.is_production and not ai_config.service_token:
+        # Never run open in production: the backend must authenticate.
+        raise RuntimeError("AI_SERVICE_TOKEN is required when AI_SERVICE_ENV or NODE_ENV is production.")
     app.config["AI_CONFIG"] = ai_config
 
     @app.get("/health")
@@ -40,6 +45,8 @@ def create_app(test_config: dict | None = None) -> Flask:
                 "status": "ok",
                 "service": "ai-service",
                 "provider": cfg.llm_provider if cfg.llm_api_key else "heuristic",
+                # True when notes may be sent to an external model (the backend's privacy notice).
+                "external": build_llm_provider(cfg) is not None,
             }
         ), 200
 

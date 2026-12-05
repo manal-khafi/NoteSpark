@@ -1,6 +1,17 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
-import type { NoteChanges, NoteDetail, NoteFilters, NoteInput, NotePage, StructureNoteInput, StructureNoteResult } from "../types/noteTypes";
+import type {
+  AiStatus,
+  ApplyStructureInput,
+  ApplyStructureResult,
+  NoteChanges,
+  NoteDetail,
+  NoteFilters,
+  NoteInput,
+  NotePage,
+  StructureNoteInput,
+  StructurePreview,
+} from "../types/noteTypes";
 import { NOTE_PAGE_SIZE, searchText } from "../types/noteTypes";
 
 // Notes of a workspace. The session cookie identifies the author; the server decides who can
@@ -73,14 +84,21 @@ export async function duplicateNote(workspaceId: number, noteId: number): Promis
 }
 
 // Structures rawContent into bullets, takeaways, and suggested tasks without overwriting rawContent.
-export async function structureNote(
-  workspaceId: number,
-  noteId: number,
-  input: StructureNoteInput = {},
-): Promise<StructureNoteResult> {
-  const { data } = await api.post<StructureNoteResult>(`${base(workspaceId)}/${noteId}/structure`, input, {
-    timeout: 20_000,
-  });
+// Suggestions for a note's bullets, takeaways and tasks. Changes nothing (backend/AI.md).
+export async function structureNote(workspaceId: number, noteId: number, input: StructureNoteInput = {}): Promise<StructurePreview> {
+  const { data } = await api.post<StructurePreview>(`${base(workspaceId)}/${noteId}/structure`, input, { timeout: 20_000 });
+  return data;
+}
+
+// Writes the suggestions the person kept: everything or nothing.
+export async function applyStructure(workspaceId: number, noteId: number, input: ApplyStructureInput): Promise<ApplyStructureResult> {
+  const { data } = await api.post<ApplyStructureResult>(`${base(workspaceId)}/${noteId}/structure/apply`, input, { timeout: 20_000 });
+  return data;
+}
+
+// Whether suggestions may come from an external provider (then the notice is shown first).
+export async function getAiStatus(): Promise<AiStatus> {
+  const { data } = await api.get<AiStatus>("/ai/status");
   return data;
 }
 

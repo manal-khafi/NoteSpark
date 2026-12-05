@@ -196,6 +196,14 @@ and the timestamps always come from the session and the server: a body with `aut
 | Update (`PATCH /notes/:noteId`) | not readable: 404; readable but not `canEditNote` (team members, team leads): 403. Changing `visibility`: the author only (403 `ONLY_AUTHOR_VISIBILITY`), with the same team rules as create. Stale `expectedUpdatedAt`: 409 `NOTE_CONFLICT` (with the current `updatedAt`), nothing saved. Tags are not changed here (tag routes) | 60 writes |
 | Delete (`DELETE /notes/:noteId`) | not readable: 404; not `canDeleteNote`: 403. Hard delete: bullets, takeaways and tag links go with it; its **tasks stay** without a note (`noteId` set to null, as the takeaway link) | 60 writes |
 | Duplicate (`POST /notes/:noteId/duplicate { title? }`) | `canReadNote`, else 404. A new **private** note of the caller with the content, bullets and takeaways; never the tags, pin or archive state | 60 writes |
+| Structure with AI (`POST /notes/:noteId/structure { language?, allowExternal? }`) | same as Update: not readable 404, not `canEditNote` 403 (admins follow the edit policy). Returns **suggestions only** (bullets, takeaways, tasks, `source`, `fallbackUsed`); **the note is not changed**. Empty `rawContent`: 400 `NOTE_EMPTY`. At most 20,000 characters are sent to the AI service (`truncated`). An external model is used only with `allowExternal: true`. See AI.md | 15 per minute per user |
+| Apply AI suggestions (`POST /notes/:noteId/structure/apply { mode, expectedUpdatedAt, bullets, takeaways, tasks, confirmReplace? }`) | same as Update (404 / 403 / 409 `NOTE_CONFLICT`). **One transaction**: the bullets, takeaways and every task, or nothing. Each task goes through the task rules (Task routes, Create: note access, assignee, 500 open tasks); the first that fails stops everything (its error + `failedTaskIndex`). Replacing takeaways that have linked tasks needs `confirmReplace: true` (409 `AI_REPLACE_CONFIRMATION_REQUIRED` + `linkedTasks`). `rawContent` never changes | 30 per minute per user |
+
+### AI status (`GET /api/ai/status`, any logged-in user)
+
+Returns only `{ "mode": "local" | "external" }`: whether the AI service has an external model
+configured (then the app shows a notice before anything is sent). Never the provider, model, URL
+or key. If the AI service can't be reached: `local`. 60 per minute per user. See AI.md.
 
 ## Tags (`/api/workspaces/:workspaceId/...`, personal)
 
@@ -425,6 +433,10 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | A team note in a Personal workspace | 400 `PERSONAL_NOTES_PRIVATE` |
 | Saving a note changed since `expectedUpdatedAt` | 409 `NOTE_CONFLICT` (+ `updatedAt`) |
 | A bullet or takeaway id that isn't one of the note's | 400 `ITEM_NOT_FOUND` |
+| Structuring an empty note with AI | 400 `NOTE_EMPTY` |
+| Applying AI suggestions that would replace takeaways with linked tasks, without `confirmReplace` | 409 `AI_REPLACE_CONFIRMATION_REQUIRED` (+ `linkedTasks`), nothing saved |
+| Applying AI suggestions past 200 bullets or 50 takeaways | 400 `AI_TOO_MANY_ITEMS`, nothing saved |
+| A suggested task that fails a task rule while applying (deactivated assignee, open-task limit...) | that task's error (`MEMBER_DEACTIVATED`, `TASK_LIMIT_REACHED`...) + `failedTaskIndex`, nothing saved |
 | A search shorter than 2 or longer than 100 characters, more than 10 words, or `sort=relevance` without `q` | 400 (`Search for 2 to 100 characters.`, `Search for up to 10 words.`, `Sort by relevance needs a search.`) |
 | A cursor from another search, sort or order | 400 `Invalid cursor.` |
 | Someone else's tag, a tag of another workspace, or a missing one | 404 `Tag not found.` |
@@ -446,6 +458,8 @@ whoever they pick, so nobody can use it to find out who is in the workspace.
 - Access checks log nothing: no tokens, emails, names, note contents, or workspace names and descriptions.
   Invitations log no links, tokens or addresses either (a failed email logs one generic line).
   Settings logs no passwords, tokens or addresses (a failed security email logs one generic line).
+  AI structuring logs only the fallback reason: never titles, content, suggestions or the
+  service token.
 
 ## Using it in a new route
 

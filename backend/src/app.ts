@@ -5,6 +5,7 @@ import helmet from "helmet";
 import { envConfig } from "./config/envConfig";
 import { errorHandler, notFoundHandler } from "./middlewares/errorMiddleware";
 import { accessRoutes } from "./routes/accessRoutes";
+import { aiRoutes } from "./routes/aiRoutes";
 import { authRoutes } from "./routes/authRoutes";
 import { auditRoutes } from "./routes/auditRoutes";
 import { invitationRoutes, workspaceInvitationRoutes } from "./routes/invitationRoutes";
@@ -34,6 +35,7 @@ app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvit
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/ai", aiRoutes);
 
 app.use(notFoundHandler);
 app.use(errorHandler);
