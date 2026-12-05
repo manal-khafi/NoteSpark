@@ -32,7 +32,7 @@ The demo account keeps its own notes and editor in `App.tsx`.
 
 | Model | |
 | --- | --- |
-| `Note` | `title` (1 to 200 characters, one line), `noteType` (`lecture`, `team_meeting`, `study_session`, `general`), `rawContent` (up to 100,000 characters), `visibility` + `teamId`, `isPinned`, `isArchived`, `userId` (author), `workspaceId`, `createdAt`, `updatedAt` |
+| `Note` | `noteDate` (the note's day, see Calendar below), `title` (1 to 200 characters, one line), `noteType` (`lecture`, `team_meeting`, `study_session`, `general`), `rawContent` (up to 100,000 characters), `visibility` + `teamId`, `isPinned`, `isArchived`, `userId` (author), `workspaceId`, `createdAt`, `updatedAt` |
 | `NoteBullet`, `Takeaway` | `content` (1 to 1,000 characters) and `position` (0, 1, 2...). Up to 200 bullets and 50 takeaways per note |
 | `NoteTag` | the personal tags (see `TAGS.md`) |
 
@@ -157,6 +157,7 @@ a "Create a task from this takeaway" action.
 
 ### Other
 
-- **Calendar:** `noteDate` exists in the schema but the API doesn't expose it yet; add it to
-  the validator and the responses when the calendar needs it.
+- **Calendar:** `POST /notes` accepts `noteDate` (`YYYY-MM-DD`, the lecture or meeting day;
+  stored as midnight UTC, the server's now when left out) and the note's detail returns it. It
+  can't be changed after creation yet. See `CALENDAR.md`.
 - **Exports:** use `getNote` (it applies the read rule) and render the text as plain text.

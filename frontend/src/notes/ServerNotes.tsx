@@ -11,7 +11,7 @@ import "../notes.css";
 // The Notes page for real accounts: the list, or the editor of one note (or of a new one).
 // The demo account keeps its own notes in App.tsx. See backend/NOTES.md.
 
-type View = { mode: "list" } | { mode: "edit"; noteId: number | null; session: number };
+type View = { mode: "list" } | { mode: "edit"; noteId: number | null; session: number; noteDate?: string };
 
 // The search and filters are kept for the tab's session, per workspace, so they are still there
 // after opening a note or another page. Storage can be full or blocked: then they live in memory.
@@ -55,6 +55,7 @@ function saveFilters(workspaceId: number, filters: NoteFilters) {
 
 export default function ServerNotes({
   startNew,
+  newNoteDate = null,
   onStarted,
   openNoteId = null,
   onOpenedNote,
@@ -65,6 +66,8 @@ export default function ServerNotes({
   onOpenedNote?: () => void;
   // "New note" was pressed elsewhere in the app: open a new note, then call onStarted.
   startNew: boolean;
+  // With startNew: the new note's day (from the calendar).
+  newNoteDate?: string | null;
   onStarted: () => void;
   onNotify: (text: string) => void;
 }) {
@@ -80,13 +83,13 @@ export default function ServerNotes({
     },
     [workspaceId],
   );
-  const open = (noteId: number | null) => setView({ mode: "edit", noteId, session: Date.now() });
+  const open = (noteId: number | null, noteDate?: string) => setView({ mode: "edit", noteId, session: Date.now(), noteDate });
 
   useEffect(() => {
     if (!startNew) return;
-    open(null);
+    open(null, newNoteDate ?? undefined);
     onStarted();
-  }, [startNew, onStarted]);
+  }, [startNew, newNoteDate, onStarted]);
 
   useEffect(() => {
     if (openNoteId === null) return;
@@ -101,6 +104,7 @@ export default function ServerNotes({
         // so typing during the first save isn't lost.
         key={view.session}
         noteId={view.noteId}
+        newNoteDate={view.noteDate}
         onBack={() => setView({ mode: "list" })}
         onDeleted={() => setView({ mode: "list" })}
         onCreated={(noteId) => setView((current) => (current.mode === "edit" ? { ...current, noteId } : current))}

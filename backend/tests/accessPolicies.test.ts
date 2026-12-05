@@ -4,6 +4,7 @@ import {
   canAssignTask,
   canBeTaskAssignee,
   canChangeMemberRole,
+  canChangeTaskDueDate,
   canChangeTaskStatus,
   canChangeTeamMemberRole,
   canCreateTask,
@@ -327,9 +328,10 @@ describe("tasks", () => {
     expect(canCreateTask(memberA, note({ workspaceId: OTHER_WS }))).toBe(false);
   });
 
-  it("canEditTask and canChangeTaskStatus: the creator and the assignee only", () => {
+  it("canEditTask, canChangeTaskDueDate and canChangeTaskStatus: the creator and the assignee only", () => {
     for (const t of [fromTeamNote, fromPrivateNote, standalone]) {
       expect(who(canEditTask, t)).toEqual(ids(memberA, memberB));
+      expect(who(canChangeTaskDueDate, t)).toEqual(ids(memberA, memberB));
       expect(who(canChangeTaskStatus, t)).toEqual(ids(memberA, memberB));
     }
   });

@@ -6,6 +6,7 @@ import {
   TASK_SORTS,
   TASK_TITLE_MAX,
 } from "../types/taskTypes";
+import { isCalendarDate } from "../utils/calendarDate";
 import { foldText } from "../utils/searchText";
 import { NOTE_SEARCH_MAX, NOTE_SEARCH_MAX_WORDS, NOTE_SEARCH_MIN } from "../types/noteTypes";
 import { SEARCH_LENGTH_ERROR, SEARCH_WORDS_ERROR } from "./noteValidator";
@@ -39,12 +40,7 @@ const description = z
   .transform((value) => value || null);
 
 // A calendar date without time (YYYY-MM-DD) that exists, between 2000 and 2100.
-export function isCalendarDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  return y >= 2000 && y <= 2100 && date.getUTCMonth() === m - 1 && date.getUTCDate() === d;
-}
+export { isCalendarDate };
 const dateOnly = (message: string) => z.string({ error: message }).refine(isCalendarDate, message);
 
 export const createTaskSchema = z

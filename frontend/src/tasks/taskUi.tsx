@@ -142,6 +142,7 @@ export function TaskCreateDialog({
   note,
   takeawayId,
   initialTitle = "",
+  initialDueDate = "",
   onCreated,
   onClose,
 }: {
@@ -149,6 +150,8 @@ export function TaskCreateDialog({
   note?: NoteRef;
   takeawayId?: number;
   initialTitle?: string;
+  // A day picked on the calendar (YYYY-MM-DD).
+  initialDueDate?: string;
   onCreated: (task: TaskDetail) => void;
   onClose: () => void;
 }) {
@@ -158,7 +161,7 @@ export function TaskCreateDialog({
   const noteChoices = useNoteChoices(!note, workspaceId);
   const [title, setTitle] = useState(initialTitle.replace(/\s+/g, " ").trim().slice(0, TASK_TITLE_MAX));
   const [description, setDescription] = useState("");
-  const [dueDate, setDueDate] = useState("");
+  const [dueDate, setDueDate] = useState(initialDueDate);
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
   const [noteId, setNoteId] = useState<number | null>(note?.id ?? null);
   const [busy, setBusy] = useState(false);
@@ -362,8 +365,8 @@ export function TaskPanel({
       }
       if (title !== task.title) changes.title = title;
       if ((form.description.trim() || null) !== (task.description ?? null)) changes.description = form.description.trim() || null;
-      if ((form.dueDate || null) !== task.dueDate) changes.dueDate = form.dueDate || null;
     }
+    if (task.permissions.changeDueDate && (form.dueDate || null) !== task.dueDate) changes.dueDate = form.dueDate || null;
     if (task.permissions.assign && form.assigneeId !== (task.assignee?.id ?? null)) changes.assignedToId = form.assigneeId;
     if (!Object.keys(changes).length) {
       setState("saved");
@@ -412,7 +415,7 @@ export function TaskPanel({
 
   const assigneeName = (id: number | null) => all.find((p) => p.id === id);
   const keepCurrent = task?.assignee && !options.some((p) => p.id === task.assignee?.id) ? task.assignee : null;
-  const canSave = task && (task.permissions.edit || task.permissions.assign);
+  const canSave = task && (task.permissions.edit || task.permissions.changeDueDate || task.permissions.assign);
 
   return (
     <>
@@ -485,8 +488,8 @@ export function TaskPanel({
                 <input
                   id={ids.due}
                   type="date"
-                  readOnly={!task.permissions.edit}
-                  disabled={!task.permissions.edit}
+                  readOnly={!task.permissions.changeDueDate}
+                  disabled={!task.permissions.changeDueDate}
                   value={form.dueDate}
                   onChange={(e) => change({ dueDate: e.target.value })}
                 />

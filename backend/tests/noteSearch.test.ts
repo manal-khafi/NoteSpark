@@ -11,6 +11,15 @@ import type { TestUser } from "./memberTestUtils";
 // validation, rate limit, and nothing in the logs or the audit log. Runs against the development
 // database with unique users; afterAll deletes only what this file created.
 const queries = vi.hoisted(() => ({ count: 0 }));
+
+// Prisma sends query events asynchronously, a little after each query: wait until none has
+// arrived for 100 ms, so a count covers exactly one request (under a busy parallel run too).
+async function settle() {
+  for (let last = -1; last !== queries.count; ) {
+    last = queries.count;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 vi.mock("../src/lib/prismaClient", async () => {
   const { PrismaClient } = await import("@prisma/client");
   const client = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
@@ -339,9 +348,11 @@ describe("pagination", () => {
   it("uses the same number of queries for 3 matches and 30 (no N+1)", async () => {
     const { author, teamA, base } = await setup();
     const count = async () => {
+      await settle();
       queries.count = 0;
       const res = await search(author, base, "heron", "&limit=50");
       expect(res.status).toBe(200);
+      await settle();
       return { queries: queries.count, notes: res.body.notes.length };
     };
     const add = async (n: number) => {

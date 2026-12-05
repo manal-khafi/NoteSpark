@@ -20,7 +20,7 @@ export type TaskPerson = { id: number; name: string; deactivated: boolean };
 export type TaskNoteSummary = { id: number; title: string; visibility: Visibility };
 
 // What the caller may do (from the policies; the app's buttons mirror them).
-export type TaskPermissions = { edit: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
+export type TaskPermissions = { edit: boolean; changeDueDate: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
 
 export type TaskListItem = {
   id: number;

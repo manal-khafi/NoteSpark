@@ -20,6 +20,8 @@ dates, the reminders and the helpers for later features.
 - `workspaceId` (required), `noteId` and `takeawayId` (optional, `SET NULL` when the note or
   takeaway is deleted: the task stays), `createdById`, `assignedToId` (optional, `SET NULL`),
   `completedById` and `completedAt` (set and cleared by the server with the status).
+- The due date is changed only through `PATCH /tasks/:taskId` (`canChangeTaskDueDate`, 403
+  `TASK_DUE_DATE_FORBIDDEN`), also by the calendar's drag.
 - `title` 1 to 200 characters, `description` up to 5,000, both plain text (the app shows them
   as text, never as HTML).
 - `dueDate` is a **date without time** (Postgres `DATE`, sent as `YYYY-MM-DD`). A task due on
@@ -76,10 +78,12 @@ as the API does (`sourceNote: null`, `noteHidden: true`).
 ```ts
 import { getTaskCountsForUser, listTasksForRange } from "./services/taskService";
 
-// Tasks due from `from` to `to` (YYYY-MM-DD, both included), soonest first, at most 1,000.
+// Tasks due from `from` to `to` (YYYY-MM-DD, both included), soonest first, at most 1,000 by default (`filters.limit`, up to 5,000).
 // filters.status: "open" | "completed" | "all" (default all).
 // filters.scope: "involved" (default: tasks userId created or is assigned to) or "readable"
-// (every task the caller can read, for a team calendar).
+// (every task the caller can read; the calendar uses this, see CALENDAR.md).
+// filters.assignee: "me" | "unassigned" | a member's id; filters.words: folded title words;
+// filters.today: the caller's date for isOverdue.
 const items = await listTasksForRange(access, access.userId, "2026-03-01", "2026-03-31", { status: "open" });
 
 // { open, overdue, dueToday, completed } of the tasks assigned to userId that the caller can read.

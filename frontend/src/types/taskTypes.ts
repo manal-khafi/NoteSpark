@@ -13,7 +13,7 @@ export type TaskSort = "dueDate" | "createdAt" | "title" | "completedAt";
 // A deactivated account keeps its tasks; shown with a badge.
 export type TaskPerson = { id: number; name: string; deactivated: boolean };
 
-export type TaskPermissions = { edit: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
+export type TaskPermissions = { edit: boolean; changeDueDate: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
 
 export type TaskItem = {
   id: number;

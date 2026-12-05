@@ -6,6 +6,7 @@ import {
   canChangeTaskStatus,
   canCreateTask,
   canDeleteTask,
+  canChangeTaskDueDate,
   canEditTask,
   canReadNote,
   canReadTask,
@@ -48,6 +49,7 @@ export const TASK_NOT_FOUND = "Task not found.";
 export const TASK_LIMIT_REACHED = `You can have up to ${OPEN_TASK_LIMIT} open tasks in a workspace. Complete or delete some first.`;
 export const TAKEAWAY_NOT_IN_NOTE = "Choose a takeaway of this task’s note.";
 export const TASK_EDIT_FORBIDDEN = "Only the task’s creator or assignee can change it.";
+export const TASK_DUE_DATE_FORBIDDEN = "Only the task’s creator or assignee can change its due date.";
 export const TASK_STATUS_FORBIDDEN = "Only the task’s creator or assignee can complete or reopen it.";
 export const TASK_ASSIGN_FORBIDDEN = "Only the task’s creator or a workspace admin can change who it is assigned to.";
 export const TASK_DELETE_FORBIDDEN = "Only the task’s creator, or an admin who can read its note, can delete it.";
@@ -150,6 +152,7 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
     updatedAt: row.updatedAt,
     permissions: {
       edit: canEditTask(access, task),
+      changeDueDate: canChangeTaskDueDate(access, task),
       changeStatus: canChangeTaskStatus(access, task),
       assign: canAssignTask(access, task),
       delete: canDeleteTask(access, task),
@@ -303,8 +306,12 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     const task = resourceOf(row);
     const currentDue = row.dueDate ? dayString(row.dueDate) : null;
 
-    const editsText = input.title !== undefined || input.description !== undefined || input.dueDate !== undefined || input.takeawayId !== undefined;
+    const editsText = input.title !== undefined || input.description !== undefined || input.takeawayId !== undefined;
     if (editsText && !canEditTask(fresh, task)) throw new HttpError(403, TASK_EDIT_FORBIDDEN, "TASK_EDIT_FORBIDDEN");
+    // The due date (the calendar's drag sends only this): its own code, so the app can say why.
+    if (input.dueDate !== undefined && !canChangeTaskDueDate(fresh, task)) {
+      throw new HttpError(403, TASK_DUE_DATE_FORBIDDEN, "TASK_DUE_DATE_FORBIDDEN");
+    }
     const statusChanged = input.status !== undefined && input.status !== row.status;
     if (input.status !== undefined && !canChangeTaskStatus(fresh, task)) {
       throw new HttpError(403, TASK_STATUS_FORBIDDEN, "TASK_STATUS_FORBIDDEN");
@@ -517,9 +524,19 @@ export type TaskRangeFilters = {
   status?: "open" | "completed" | "all";
   // involved (default): tasks userId created or is assigned to; readable: every task the caller can read.
   scope?: "involved" | "readable";
+  // me (userId), unassigned, or a member's id. Left out: anyone.
+  assignee?: "me" | "unassigned" | number;
+  // Folded words (foldText) that must all be in the title, as the Tasks list search.
+  words?: string[];
+  // The caller's date for isOverdue / isDueToday (default: the server's UTC date).
+  today?: string;
+  // At most this many, soonest first (default 1000, maximum 5000; the calendar asks for one
+  // more than it shows, to know when it is truncated).
+  limit?: number;
 };
 
 // Tasks with a due date from `from` to `to` (YYYY-MM-DD, both included), soonest first.
+// Always inside readableTasksWhere: the filters only narrow it.
 export async function listTasksForRange(
   access: WorkspaceAccess,
   userId: number,
@@ -530,13 +547,17 @@ export async function listTasksForRange(
   const where: Prisma.TaskWhereInput[] = [readableTasksWhere(access), { dueDate: { gte: dayDate(from), lte: dayDate(to) } }];
   if ((filters.scope ?? "involved") === "involved") where.push({ OR: [{ createdById: userId }, { assignedToId: userId }] });
   if (filters.status && filters.status !== "all") where.push({ status: filters.status });
+  if (filters.assignee !== undefined) {
+    where.push({ assignedToId: filters.assignee === "me" ? userId : filters.assignee === "unassigned" ? null : filters.assignee });
+  }
+  if (filters.words?.length) where.push({ id: { in: await taskIdsMatching(access.workspaceId, filters.words) } });
   const rows = await prisma.task.findMany({
     where: { AND: where },
     orderBy: [{ dueDate: "asc" }, { id: "asc" }],
-    take: 1000,
+    take: Math.min(Math.max(filters.limit ?? 1000, 1), 5000),
     select: taskSelect,
   });
-  const today = utcToday();
+  const today = filters.today ?? utcToday();
   return rows.map((row) => toItem(access, row, today));
 }
 

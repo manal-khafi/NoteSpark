@@ -232,6 +232,12 @@ export function canChangeTaskStatus(access: WorkspaceAccess, task: TaskResource)
   return canEditTask(access, task);
 }
 
+// Moving the due date (the calendar's drag, or the date field): the creator and the assignee,
+// as any other edit. PATCH /tasks/:taskId with { dueDate } is the only way to change it.
+export function canChangeTaskDueDate(access: WorkspaceAccess, task: TaskResource): boolean {
+  return canEditTask(access, task);
+}
+
 // Reassigning or unassigning: the creator and workspace admins (who can read the task). Never
 // the assignee alone: they can't hand it to someone else or drop it.
 export function canAssignTask(access: WorkspaceAccess, task: TaskResource): boolean {
