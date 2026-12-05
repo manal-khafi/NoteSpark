@@ -37,6 +37,7 @@ import {
   loadWorkspaceAccess,
   lockWorkspaceAccess,
   readableNotesWhere,
+  readableTasksWhere,
 } from "./accessService";
 import { record, safeName } from "./auditService";
 import { findNoteIdsByTags, getTagsForNotes } from "./tagService";
@@ -523,6 +524,18 @@ export async function listNotes(access: WorkspaceAccess, query: ListNotesQuery):
   if (query.noteType) where.push({ noteType: query.noteType });
   if (query.archived !== "all") where.push({ isArchived: query.archived === "true" });
   if (query.pinned !== undefined) where.push({ isPinned: query.pinned });
+  if (query.taskStatus) {
+    // Only tasks the caller can read (readableTasksWhere), on top of readableNotesWhere above.
+    const readable = readableTasksWhere(access);
+    const openTask: Prisma.NoteWhereInput = { tasks: { some: { AND: [readable, { status: "open" }] } } };
+    where.push(
+      query.taskStatus === "open"
+        ? openTask
+        : query.taskStatus === "completed"
+          ? { tasks: { some: readable }, NOT: openTask }
+          : { tasks: { none: readable } },
+    );
+  }
   if (query.authorId) where.push({ userId: query.authorId === "me" ? access.userId : query.authorId });
   if (query.createdFrom || query.createdTo) {
     where.push({ createdAt: { ...(query.createdFrom ? { gte: query.createdFrom } : {}), ...(query.createdTo ? { lte: query.createdTo } : {}) } });

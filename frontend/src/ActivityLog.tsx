@@ -20,6 +20,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   teams: "Teams",
   invitations: "Invitations",
   notes: "Notes",
+  tasks: "Tasks",
 };
 
 function CategoryIcon({ category }: { category: AuditCategoryIcon }) {
@@ -56,6 +57,12 @@ function CategoryIcon({ category }: { category: AuditCategoryIcon }) {
       <>
         <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
         <path d="M14 3v6h6M8 13h8M8 17h5" />
+      </>
+    ),
+    tasks: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="4" />
+        <path d="m8 12 3 3 5-6" />
       </>
     ),
     account: (

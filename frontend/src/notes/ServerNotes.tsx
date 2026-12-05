@@ -33,6 +33,7 @@ function readFilters(workspaceId: number): NoteFilters {
       authorId: pick(raw.authorId, (v) => v === null || v === "me" || id(v), d.authorId),
       archived: pick(raw.archived, (v) => v === "false" || v === "true" || v === "all", d.archived),
       pinned: pick(raw.pinned, (v) => v === "" || v === "true" || v === "false", d.pinned),
+      taskStatus: pick(raw.taskStatus, (v) => v === "" || v === "open" || v === "completed" || v === "none", d.taskStatus),
       createdFrom: pick(raw.createdFrom, (v) => v === "" || (typeof v === "string" && DAY.test(v)), d.createdFrom),
       createdTo: pick(raw.createdTo, (v) => v === "" || (typeof v === "string" && DAY.test(v)), d.createdTo),
       tagIds: pick(raw.tagIds, (v) => Array.isArray(v) && v.length <= 10 && v.every(id), d.tagIds),
@@ -55,8 +56,13 @@ function saveFilters(workspaceId: number, filters: NoteFilters) {
 export default function ServerNotes({
   startNew,
   onStarted,
+  openNoteId = null,
+  onOpenedNote,
   onNotify,
 }: {
+  // A note to open (from a task's panel); onOpenedNote is called once it is taken.
+  openNoteId?: number | null;
+  onOpenedNote?: () => void;
   // "New note" was pressed elsewhere in the app: open a new note, then call onStarted.
   startNew: boolean;
   onStarted: () => void;
@@ -81,6 +87,12 @@ export default function ServerNotes({
     open(null);
     onStarted();
   }, [startNew, onStarted]);
+
+  useEffect(() => {
+    if (openNoteId === null) return;
+    open(openNoteId);
+    onOpenedNote?.();
+  }, [openNoteId, onOpenedNote]);
 
   if (view.mode === "edit") {
     return (

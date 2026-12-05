@@ -11,7 +11,7 @@ in `ACCESS_RULES.md` (Notes); this file is about how it works and how later feat
 | --- | --- |
 | `src/routes/noteRoutes.ts`, `src/controllers/noteController.ts` | `/api/workspaces/:workspaceId/notes...` |
 | `src/validators/noteValidator.ts` | Zod: bodies (strict, so `authorId`, `workspaceId` or timestamps are refused) and the list query |
-| `src/services/noteService.ts` | create, read, update, delete, duplicate, list and search |
+| `src/services/noteService.ts` | create, read, update, delete, duplicate, list and search (and the `taskStatus` filter, see `TASKS.md`) |
 | `src/utils/searchText.ts` | search text folding (case, accents, Arabic marks), LIKE escaping, highlight positions and snippets |
 | `tests/noteSearch.test.ts` | search tests |
 | `src/types/noteTypes.ts` | limits and response types |
@@ -47,8 +47,8 @@ The demo account keeps its own notes and editor in `App.tsx`.
   `expectedUpdatedAt` catches every concurrent change. Tags never change the note.
 - `isPinned` and `isArchived` belong to the note, so everyone who can read it sees the same
   state; only editors (`canEditNote`) change them.
-- Deleting is a hard delete: bullets, takeaways, tag links, tasks and their notifications go
-  with the note (database cascade).
+- Deleting is a hard delete: bullets, takeaways, tag links and notifications go with the note
+  (database cascade). Its tasks stay, without a note (see `TASKS.md`).
 
 ## Saving and conflicts
 
@@ -158,13 +158,12 @@ The AI service should be a separate module (`aiService.ts`) that never writes no
 3. Never send note content to logs or to the audit log. The editor already has a place for
    it: the "A little more clarity" panel, which can show a "Structure with AI" button again.
 
-### Tasks: linking to takeaways
+### Tasks: built (see `TASKS.md`)
 
-`Task` links to a note today (`noteId`). Takeaway ids are stable (see Data above), so the tasks
-module can add an optional `takeawayId` to `Task` (a schema change, with `onDelete: SetNull` so
-deleting a takeaway keeps the task). When creating a task from a takeaway, check that the
-takeaway belongs to the task's note and use `assertCanCreateTask` (already in
-`accessService.ts`). The editor's "Next steps" section is where the tasks list goes.
+Tasks link to a note (`noteId`, optional) and one of its takeaways (`takeawayId`, optional).
+Takeaway ids are stable, so a task keeps its takeaway while the note is edited; deleting the
+takeaway or the note keeps the task (the link becomes null). The editor has a Tasks section and
+a "Create a task from this takeaway" action.
 
 ### Other
 

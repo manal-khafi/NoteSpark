@@ -49,8 +49,9 @@ export type NotificationPayloads = {
   OWNERSHIP_TRANSFERRED: WorkspaceRef & { actorName: string };
   // The team's notes went back to private; notesMadePrivate says how many.
   TEAM_DELETED: WorkspaceRef & { teamName: string; notesMadePrivate: number; actorName: string };
-  TASK_ASSIGNED: Record<string, string | number | boolean | null>;
-  TASK_DUE_SOON: Record<string, string | number | boolean | null>;
+  // Title snapshots, never the note: an assignee may not be allowed to read it.
+  TASK_ASSIGNED: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; assignerName: string };
+  TASK_DUE_SOON: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; dueDate: string };
 };
 
 export type NotificationPayload = Record<string, string | number | boolean | null>;

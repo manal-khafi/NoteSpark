@@ -18,8 +18,11 @@ export default function ItemList({
   onChange,
   max,
   readOnly,
+  onCreateTask,
 }: {
   kind: "bullets" | "takeaways";
+  // Takeaways of a saved note: "Create a task from this takeaway" (saved items only).
+  onCreateTask?: (item: DraftItem & { id: number }) => void;
   items: DraftItem[];
   onChange: (items: DraftItem[]) => void;
   max: number;
@@ -95,6 +98,17 @@ export default function ItemList({
               }
             }}
           />
+          {onCreateTask && item.id !== undefined && item.content.trim() && (
+            <button
+              type="button"
+              className="icon-button takeaway-task"
+              aria-label={tr("Create a task from {p0}", { p0: label(index) })}
+              title={tr("Create a task from this takeaway")}
+              onClick={() => onCreateTask({ ...item, id: item.id! })}
+            >
+              <Icon name="check" size={13} />
+            </button>
+          )}
           {!readOnly && (
             <div className="item-actions">
               <button

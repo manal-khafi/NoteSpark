@@ -4,8 +4,8 @@ Who can do what in a workspace. The rules live in `src/policies/accessPolicies.t
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
 `src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
 `tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
-`tests/invitationRoutes.test.ts`, `tests/tagRoutes.test.ts` and `tests/noteRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
-`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts`, `src/routes/tagRoutes.ts` and `src/routes/noteRoutes.ts`.
+`tests/invitationRoutes.test.ts`, `tests/tagRoutes.test.ts`, `tests/noteRoutes.test.ts` and `tests/taskRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts`, `src/routes/tagRoutes.ts`, `src/routes/noteRoutes.ts` and `src/routes/taskRoutes.ts`.
 
 ## Roles
 
@@ -57,7 +57,8 @@ The owner can never be demoted or removed.
 - **Removing a member, and leaving**, run the same cleanup in **one transaction**:
   1. the `WorkspaceMember` row is deleted;
   2. their `TeamMember` rows for teams of this workspace are deleted;
-  3. tasks on notes of this workspace assigned to them become unassigned (`assignedTo` null);
+  3. tasks of this workspace assigned to them become unassigned (`assignedTo` null; their creators
+     keep them) and their task notifications there are removed; tasks they created stay as they are;
   4. **their notes stay**: private notes stay readable by nobody (not even admins, as always),
      team notes stay with their team. Nothing in their other workspaces changes.
   An admin removes themselves with Leave, not Remove (403 on Remove).
@@ -126,8 +127,8 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
   always gets 403.
 - **Delete:** the owner only, and `confirmName` must match the name exactly (400
   `CONFIRM_NAME_MISMATCH`). One transaction deletes the workspace; the database cascades remove
-  its members, teams and team members, invitations, notes (with their bullets, takeaways, tags,
-  tasks and notifications), tags and audit log. Other workspaces and the users themselves are
+  its members, teams and team members, invitations, notes (with their bullets, takeaways, tags
+  and notifications), tasks, tags and audit log. Other workspaces and the users themselves are
   not touched.
 - `GET /api/workspaces/:workspaceId/access` also returns `updateWorkspace` and `deleteWorkspace`
   in `permissions`, so the frontend can show or hide the settings and the delete button.
@@ -193,7 +194,7 @@ and the timestamps always come from the session and the server: a body with `aut
 | Create (`POST /notes`) | any member, as the author. Private by default; `visibility: team` needs a `teamId` of this workspace (404) that the author is in (403 `NOT_IN_TEAM`). Personal workspace: always private (400 `PERSONAL_NOTES_PRIVATE`) | 60 writes per minute per user |
 | Read (`GET /notes/:noteId`) | `canReadNote`, else 404. With bullets and takeaways in order, the caller's tags, and `permissions` (`edit`, `delete`, `changeVisibility`) | 120 reads |
 | Update (`PATCH /notes/:noteId`) | not readable: 404; readable but not `canEditNote` (team members, team leads): 403. Changing `visibility`: the author only (403 `ONLY_AUTHOR_VISIBILITY`), with the same team rules as create. Stale `expectedUpdatedAt`: 409 `NOTE_CONFLICT` (with the current `updatedAt`), nothing saved. Tags are not changed here (tag routes) | 60 writes |
-| Delete (`DELETE /notes/:noteId`) | not readable: 404; not `canDeleteNote`: 403. Hard delete: bullets, takeaways, tag links and tasks go with it | 60 writes |
+| Delete (`DELETE /notes/:noteId`) | not readable: 404; not `canDeleteNote`: 403. Hard delete: bullets, takeaways and tag links go with it; its **tasks stay** without a note (`noteId` set to null, as the takeaway link) | 60 writes |
 | Duplicate (`POST /notes/:noteId/duplicate { title? }`) | `canReadNote`, else 404. A new **private** note of the caller with the content, bullets and takeaways; never the tags, pin or archive state | 60 writes |
 
 ## Tags (`/api/workspaces/:workspaceId/...`, personal)
@@ -216,22 +217,54 @@ Details and the helpers for the notes module: `TAGS.md`.
 - Tags are never written to the activity log (admins must not see them), produce no notifications, and are never logged.
 - Deleting a note removes its tag links (database cascade). Deleting a workspace deletes its tags.
 
-## Tasks (they belong to a note)
+## Tasks (`src/policies/accessPolicies.ts`, Tasks)
 
-Creating a task, assigning one, and an admin completing one all require that the caller **can
-read the note** (see Notes above). So no admin or team lead can act on someone else's private
-note. The assignee and the note's author can always complete their task.
+A task belongs to a workspace and optionally to a source note (and one of its takeaways). It is
+never more visible than its people and its note:
 
-| Action | Allowed |
-| --- | --- |
-| Create a task (unassigned) | anyone who can read the note, so always its author |
-| Assign a task to yourself | whenever you can create the task |
-| Assign a task to someone else | workspace admins and the lead of the note's team, on a note they can read |
-| Who can be the assignee | someone who can read the note: its author, a member of the note's team (team notes), or a workspace admin. On a private note, only its author. Never a deactivated account (400 `MEMBER_DEACTIVATED`) |
-| Complete a task | the assignee, the note's author, or a workspace admin **who can read the note** |
+| Rule | Who | Policy |
+| --- | --- | --- |
+| **Read** a task | its creator, its assignee, and anyone who can read its source note (`canReadNote`). A task without a note: its creator and assignee only. Admins read tasks of team notes through the note rule, nothing more | `canReadTask` / `readableTasksWhere` |
+| See the task's **source note** | only someone who can read the note. Anyone else (an assignee of a private note's task, or after the note became private) gets `sourceNote: null`, `noteHidden: true` and no takeaway id: never the note's title, content or id | `canSeeTaskNote` |
+| **Create** | any member; with a source note, only one they can read (404 otherwise). A takeaway must belong to that note (400 `TAKEAWAY_NOT_IN_NOTE`) | `canCreateTask` |
+| **Edit** title, description, due date, takeaway | the creator and the assignee | `canEditTask` |
+| **Complete / reopen** | the creator and the assignee | `canChangeTaskStatus` |
+| **Reassign / unassign** | the creator and workspace admins (who can read the task). **Never the assignee**: they can't hand the task on or drop it | `canAssignTask` |
+| **Delete** | the creator, and workspace admins who can read the source note (so never a private note's task or a task without a note, unless they created it) | `canDeleteTask` |
+| Who can be the **assignee** | an active member of the task's workspace (not a deactivated account: 400 `MEMBER_DEACTIVATED`); in a Personal workspace, its owner only. Being able to read the note is **not** needed: they see the task without the note | `canBeTaskAssignee` |
 
-The author of a team note who is not the team lead or an admin can create tasks and take them,
-but cannot assign them to others.
+Per role, for a task from a **team note**, created by its author and assigned to a teammate:
+
+| Role | Read | Edit | Status | Reassign | Delete |
+| --- | --- | --- | --- | --- | --- |
+| Creator | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Assignee | ✅ (note shown only if they can read it) | ✅ | ✅ | ❌ 403 | ❌ 403 |
+| Workspace admin | ✅ (through the note) | ❌ 403 | ❌ 403 | ✅ | ✅ |
+| Team lead / team member (not creator or assignee) | ✅ (through the note) | ❌ 403 | ❌ 403 | ❌ 403 | ❌ 403 |
+| Member outside the team | ❌ 404 | ❌ 404 | ❌ 404 | ❌ 404 | ❌ 404 |
+
+For a task from a **private note** or **without a note**, only its creator and assignee see it;
+everyone else (admins too) gets 404. An admin who is the assignee of such a task can edit,
+complete and reassign it, but not delete it.
+
+Lifecycle: a deleted note leaves its tasks without a note; a deleted takeaway leaves the task
+without a takeaway; a member who leaves or is removed has their assigned tasks unassigned
+(their creators keep them); a deactivated assignee keeps their tasks (shown as deactivated); a
+deleted team makes its notes private and the tasks keep their assignees (visible to creator and
+assignee).
+
+### Task routes (`/api/workspaces/:workspaceId/...`, any member; `src/routes/taskRoutes.ts`)
+
+| Action | Allowed | Rate limit |
+| --- | --- | --- |
+| List (`GET /tasks`) | **only tasks the caller can read** (`readableTasksWhere`). Filters: `status` (`open` default, `completed`, `all`), `assignee` (`me`, `unassigned`, an id), `creator` (`me`, an id), `noteId` / `takeawayId` (only notes the caller can read), `dueFrom` / `dueTo`, `overdue`, `dueToday`, `hasDueDate`, `q` (title, 2 to 100 characters, case and accents ignored), `today` (the caller's date, within a day of the server's). `sort` `dueDate` (default, empty last) / `createdAt` / `title` / `completedAt`, `order`, `limit` 1 to 50, opaque `cursor`. Also returns `counts` (open, overdue, dueToday, completed) for the same filters without status/overdue/dueToday | 120 reads per minute per user |
+| Create (`POST /tasks`) | any member (`canCreateTask`); `assignedToId` checked with `canBeTaskAssignee`. `createdById`, `workspaceId`, status and timestamps are refused (400). 500 open tasks per person per workspace (409 `TASK_LIMIT_REACHED`) | 60 writes per minute per user |
+| Read (`GET /tasks/:taskId`) | `canReadTask`, else 404 `Task not found.` | 120 reads |
+| Update (`PATCH /tasks/:taskId`) | each field by its rule: text fields and takeaway `canEditTask` (403 `TASK_EDIT_FORBIDDEN`), `status` `canChangeTaskStatus` (403 `TASK_STATUS_FORBIDDEN`), `assignedToId` `canAssignTask` (403 `TASK_ASSIGN_FORBIDDEN`). A field sent with its current value needs no permission. Not readable: 404 | 60 writes |
+| Complete / reopen (`POST /tasks/:taskId/complete`, `/reopen`) | `canChangeTaskStatus`; `completedAt` and `completedById` are set and cleared by the server | 60 writes |
+| Delete (`DELETE /tasks/:taskId`) | `canDeleteTask` (403 `TASK_DELETE_FORBIDDEN`); not readable: 404 | 60 writes |
+| A note's tasks (`GET /notes/:noteId/tasks`) | the note must be readable (404 otherwise); only the tasks the caller can read | 120 reads |
+| Notes list `taskStatus` (`GET /notes?taskStatus=open|completed|none`) | notes with an open task, with tasks all completed, or with none, counting only tasks the caller can read; inside the notes visibility rule | as the notes list |
 
 ## Settings (`/api/users/me`, the logged-in user only)
 
@@ -284,7 +317,9 @@ Types (stored as a type plus a JSON payload of ids and names; the app translates
 | `REMOVED_FROM_WORKSPACE` | the member | an admin removes them |
 | `OWNERSHIP_TRANSFERRED` | the new owner | the owner transfers ownership |
 | `TEAM_DELETED` | the team's members (with how many notes became private) | an admin deletes the team |
-| `TASK_ASSIGNED` / `TASK_DUE_SOON` | reserved for the tasks module | see `NOTIFICATIONS.md` |
+| `TASK_ASSIGNED` | the new assignee | someone else creates a task for them or reassigns one to them |
+| `TASK_DUE_SOON` | the assignee | an open task is due today or tomorrow (hourly job, once per due date; not to deactivated accounts; Personal workspaces too) |
+| (task notifications removed) | | the task is completed, deleted, or reassigned away (that person's) |
 
 - **Never** to the person who did the action (`notificationRecipients`), never from a Personal
   workspace (`canNotifyAbout`), and each person gets one notification per event.
@@ -321,7 +356,7 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |
 | account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account |
 | notes | `NOTE_CREATED`, `NOTE_DELETED`, `NOTE_VISIBILITY_CHANGED` | **team notes only** (never private ones): creating a team note, deleting one, and any visibility change to or from a team. Metadata: `noteId`, a `noteTitle` snapshot (addresses and links hidden), team ids and names, from/to visibility; **never content**. Edits, pins and archives are not recorded. `NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED`, `NOTE_RESTORED` stay reserved and unused |
-| tasks | `TASK_*` | reserved for the tasks module |
+| tasks | `TASK_CREATED`, `TASK_ASSIGNED`, `TASK_COMPLETED`, `TASK_DELETED` | **tasks of team notes only** (never a private note's task or a task without a note): creating, reassigning (to someone or nobody), completing, deleting. Metadata: `taskId`, a `taskTitle` snapshot (addresses and links hidden), `noteId`, the assignee as target; **never the description**. Edits and reopening are not recorded; `TASK_UPDATED` and `TASK_REOPENED` stay reserved |
 | tags | `TAG_*` | **never recorded**: tags are personal, so admins must not see them (the names stay reserved and unused) |
 
 - **Same transaction:** every entry is written inside the action's own transaction, so the
@@ -371,7 +406,10 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | Owning 10 team workspaces already | 409 `WORKSPACE_LIMIT` |
 | Deleting with a `confirmName` that is not exactly the workspace name | 400 `CONFIRM_NAME_MISMATCH` |
 | Assigning a task to someone outside the workspace (by a caller allowed to assign) | 400 `Choose a member of this workspace.` |
-| Assigning a task to a workspace member who cannot read the note (by a caller allowed to assign) | 400 `Choose someone who can access this note.` |
+| Assigning a task to anyone but yourself in a Personal workspace | 400 `In your Personal space, tasks can only be assigned to you.` |
+| A takeaway that isn't one of the task's note (or a note the caller can't see) | 400 `TAKEAWAY_NOT_IN_NOTE` |
+| Creating a task over 500 open ones in a workspace | 409 `TASK_LIMIT_REACHED` |
+| Changing a task field the caller's role can't change | 403 `TASK_EDIT_FORBIDDEN` / `TASK_STATUS_FORBIDDEN` / `TASK_ASSIGN_FORBIDDEN` / `TASK_DELETE_FORBIDDEN` |
 | Adding a deactivated account to a team, assigning it a task, or making it owner | 400 `MEMBER_DEACTIVATED` |
 | Wrong current password (Settings) | 400 `INVALID_CURRENT_PASSWORD` |
 | New password equal to the current one | 400 `SAME_PASSWORD` |
@@ -416,9 +454,9 @@ const router = Router({ mergeParams: true }); // mounted under /api/workspaces/:
 router.use(requireAuth, loadWorkspaceContext);
 router.patch("/settings", requireWorkspaceRole("admin"), updateSettings);
 router.post("/teams/:teamId/members", requireTeamLead, addTeamMember);
-router.post("/notes/:noteId/tasks", async (req, res) => {
-  // 404 / 403 / 400 as described above; null assigneeId means unassigned.
-  await assertCanCreateTask(workspaceAccessOf(req), parseId(req.params.noteId) ?? 0, assigneeId);
+router.post("/tasks/:taskId/watch", async (req, res) => {
+  // 404 if the caller can't read the task (canReadTask, readableTasksWhere for lists).
+  // A new assignee: assertTaskAssignee(access, assigneeId) gives the 400s described above.
 });
 router.get("/notes/:noteId", async (req, res) => {
   const id = parseId(req.params.noteId) ?? 0;

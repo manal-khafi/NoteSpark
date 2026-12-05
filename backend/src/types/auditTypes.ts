@@ -30,7 +30,8 @@ export const AUDIT_ACTIONS = {
     "GOOGLE_LINKED",
   ],
   // Notes: only team notes are recorded, and only NOTE_RECORDED_ACTIONS (see AUDIT_LOG.md); the
-  // other note names stay reserved. Tasks are reserved for the tasks module. TAG_* stay unused:
+  // other note names stay reserved. Tasks: only tasks of team notes, and only TASK_CREATED,
+  // TASK_ASSIGNED, TASK_COMPLETED and TASK_DELETED (taskService.ts). TAG_* stay unused:
   // tags are personal and are never recorded (admins must not see them).
   notes: [
     "NOTE_CREATED",

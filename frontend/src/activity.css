@@ -170,3 +170,7 @@
     flex-basis: calc(50% - 6px);
   }
 }
+.activity-icon.tasks {
+  background: #dff3f9;
+  color: #023047;
+}

@@ -1,0 +1,239 @@
+/* Tasks for real accounts (tasks/ServerTasks.tsx, tasks/taskUi.tsx, tasks/NoteTasks.tsx).
+   Palette: navy #023047, teal #219EBC, light blue #8ECAE6, yellow #FFB703, orange #FB8500.
+   Logical properties only, so the layout follows right-to-left languages. */
+
+.server-tasks .task-main,
+.note-tasks .task-main {
+  text-align: start;
+}
+
+.task-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 0 0 16px;
+  color: #4b6575;
+  font-size: 13px;
+  min-height: 20px;
+}
+.task-counts span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.task-counts strong {
+  color: #023047;
+  font-weight: 650;
+}
+.task-counts .overdue strong {
+  color: #b45200;
+}
+
+.task-search-row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-block-end: 12px;
+  flex-wrap: wrap;
+}
+.task-search-row .notes-search {
+  flex: 1;
+  min-width: 220px;
+}
+.task-search-row .button[aria-pressed="true"] {
+  background: #219ebc;
+  border-color: #219ebc;
+  color: white;
+}
+
+.task-toolbar .notes-dates {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #4b6575;
+}
+
+.task-list {
+  background: white;
+  border: 1px solid #e3e9ee;
+  border-radius: 11px;
+  padding: 0 20px;
+}
+.task-list ul,
+.note-task-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.server-tasks .task-row,
+.note-tasks .task-row {
+  gap: 14px;
+}
+.server-tasks .task-main strong,
+.note-tasks .task-main strong {
+  font-size: 14px;
+}
+.server-tasks .task-main > span,
+.note-tasks .task-main > span {
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.server-tasks .due-label,
+.note-tasks .due-label,
+.task-side-panel .due-label {
+  font-size: 12px;
+}
+.server-tasks .checkbox,
+.note-tasks .checkbox,
+.task-side-panel .checkbox {
+  width: 20px;
+  height: 20px;
+}
+.checkbox:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.task-row.completed .task-main strong {
+  text-decoration: line-through;
+  color: #7a8f9b;
+}
+.checkbox:focus-visible,
+.task-main:focus-visible {
+  outline: 2px solid #219ebc;
+  outline-offset: 2px;
+}
+
+.task-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #023047;
+  min-width: 0;
+  max-width: 180px;
+}
+.task-person > span[dir] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-person.unassigned {
+  color: #7a8f9b;
+}
+.task-person .avatar.small {
+  background: #8ecae6;
+  color: #023047;
+}
+.task-deactivated {
+  font-size: 10px;
+  border: 1px solid #c9d5dc;
+  border-radius: 4px;
+  padding: 1px 5px;
+  color: #4b6575;
+  white-space: nowrap;
+}
+
+.task-warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  background: #fff4d6;
+  border-inline-start: 3px solid #ffb703;
+  color: #023047;
+  border-radius: 6px;
+  padding: 9px 11px;
+  font-size: 13px;
+  margin: 0;
+}
+
+.task-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.task-form-row > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .task-form-row {
+    grid-template-columns: 1fr;
+  }
+}
+.task-source {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-side-panel .task-details {
+  gap: 14px;
+}
+.task-side-panel .eyebrow {
+  font-size: 11px;
+  margin: 0;
+}
+.task-side-panel .eyebrow:focus {
+  outline: none;
+}
+.task-panel-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 13px;
+  color: #023047;
+}
+.task-save-state {
+  margin-inline-start: auto;
+  font-size: 12px;
+  color: #2b7a63;
+}
+.task-save-state.unsaved {
+  color: #b45200;
+}
+.task-save-state.saving {
+  color: #4b6575;
+}
+.task-title-input {
+  font-size: 20px;
+  font-weight: 550;
+  color: #023047;
+}
+.task-meta {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 16px;
+  align-items: center;
+  font-size: 12px;
+  color: #6c8595;
+}
+.task-meta .text-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  justify-self: start;
+}
+.task-private-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #023047;
+}
+
+.note-tasks .note-task-add {
+  display: flex;
+  gap: 8px;
+  margin-block-start: 10px;
+}
+.note-tasks .note-task-add input {
+  flex: 1;
+}
+.takeaway-task {
+  align-self: flex-start;
+  color: #219ebc;
+}

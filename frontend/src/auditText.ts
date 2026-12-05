@@ -3,7 +3,7 @@ import type { AuditEntry } from "./types/auditTypes";
 
 // The sentence for one activity entry, in the current language, from its action and metadata.
 
-export type AuditCategoryIcon = "workspace" | "members" | "teams" | "invitations" | "notes" | "account" | "other";
+export type AuditCategoryIcon = "workspace" | "members" | "teams" | "invitations" | "notes" | "tasks" | "account" | "other";
 
 const ACCOUNT_ACTIONS = [
   "USER_REGISTERED",
@@ -21,6 +21,7 @@ export function auditCategory(action: string): AuditCategoryIcon {
   if (action.startsWith("TEAM_")) return "teams";
   if (action.startsWith("INVITATION_")) return "invitations";
   if (action.startsWith("NOTE_")) return "notes";
+  if (action.startsWith("TASK_")) return "tasks";
   return ACCOUNT_ACTIONS.includes(action) ? "account" : "other";
 }
 
@@ -101,6 +102,19 @@ export function auditSentence(entry: AuditEntry): string {
       return m.fromVisibility === "team"
         ? t("{actor} moved the note {note} from {from} to {team}", { actor, note: text(m.noteTitle), from: text(m.fromTeamName), team })
         : t("{actor} shared the note {note} with {team}", { actor, note: text(m.noteTitle), team });
+    // Tasks of team notes only (others are never recorded). The title is a snapshot.
+    case "TASK_CREATED":
+      return entry.target.name
+        ? t("{actor} created the task {task} for {target}", { actor, task: text(m.taskTitle), target })
+        : t("{actor} created the task {task}", { actor, task: text(m.taskTitle) });
+    case "TASK_ASSIGNED":
+      return entry.target.name
+        ? t("{actor} assigned the task {task} to {target}", { actor, task: text(m.taskTitle), target })
+        : t("{actor} unassigned the task {task}", { actor, task: text(m.taskTitle) });
+    case "TASK_COMPLETED":
+      return t("{actor} completed the task {task}", { actor, task: text(m.taskTitle) });
+    case "TASK_DELETED":
+      return t("{actor} deleted the task {task}", { actor, task: text(m.taskTitle) });
     // Account events, shown to the user themselves.
     case "USER_REGISTERED":
       return m.method === "google" ? t("You created your account with Google") : t("You created your account");

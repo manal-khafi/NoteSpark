@@ -148,6 +148,9 @@ export const listNotesQuery = z
       // false (default): active notes; true: archived only; all: both.
       archived: z.enum(["true", "false", "all"], { error: "archived must be true, false or all." }).default("false"),
       pinned: bool("pinned").optional(),
+      // Notes with an open task, with tasks all completed, or with no task (only tasks the
+      // caller can read count).
+      taskStatus: z.enum(["open", "completed", "none"], { error: "taskStatus must be open, completed or none." }).optional(),
       // "me" or a member's id.
       authorId: z.union([z.literal("me"), numericId("Invalid authorId.")]).optional(),
       createdFrom: date("createdFrom").optional(),

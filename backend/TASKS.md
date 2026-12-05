@@ -1,0 +1,97 @@
+# Tasks
+
+A task belongs to a workspace and can come from a note (and one of that note's takeaways) or
+stand alone. Who can do what is in `ACCESS_RULES.md` (Tasks); this file covers the data, the
+dates, the reminders and the helpers for later features.
+
+| File | What it does |
+| --- | --- |
+| `src/routes/taskRoutes.ts` | the routes under `/api/workspaces/:workspaceId` |
+| `src/controllers/taskController.ts` | reads the request, calls the service |
+| `src/services/taskService.ts` | create, read, update, delete, list, the helpers, the due-soon job |
+| `src/validators/taskValidator.ts` | bodies and list filters (strict: unknown fields are refused) |
+| `src/types/taskTypes.ts` | limits and response types |
+| `src/policies/accessPolicies.ts` (Tasks) | `canReadTask`, `canEditTask`, `canAssignTask`, ... |
+| `src/services/accessService.ts` | `readableTasksWhere`, `assertTaskAssignee` |
+| `tests/taskRoutes.test.ts` | the routes, rules, lifecycle, notifications, audit and helpers |
+
+## Data
+
+- `workspaceId` (required), `noteId` and `takeawayId` (optional, `SET NULL` when the note or
+  takeaway is deleted: the task stays), `createdById`, `assignedToId` (optional, `SET NULL`),
+  `completedById` and `completedAt` (set and cleared by the server with the status).
+- `title` 1 to 200 characters, `description` up to 5,000, both plain text (the app shows them
+  as text, never as HTML).
+- `dueDate` is a **date without time** (Postgres `DATE`, sent as `YYYY-MM-DD`). A task due on
+  March 18 is due on March 18 wherever the person is: nothing is converted between time zones.
+- `dueSoonNotifiedFor` (`DATE`): the due date the last reminder was sent for (see below).
+- 500 open tasks per person per workspace (counted on the tasks they created; 409
+  `TASK_LIMIT_REACHED`). Completed tasks don't count.
+
+## "Today", overdue and due today
+
+A date has no time zone, but "today" does. The list and the task endpoints accept `today`
+(`YYYY-MM-DD`, the caller's local date; the app always sends it). It must be within one day of
+the server's UTC date (the widest gap between time zones), otherwise 400. Without it the server's
+UTC date is used. A task is **overdue** when it is open and its due date is before today, and
+**due today** when it is open and due today.
+
+## Due-soon reminders (`TASK_DUE_SOON`)
+
+`scheduleDueSoonReminders()` (started in `src/server.ts`) runs `sendDueSoonReminders()` at startup
+and then every hour (`setInterval(...).unref()`).
+
+- It reminds the assignee of every **open** task due **today or tomorrow, by the server's UTC
+  date**. The server doesn't know each person's time zone, so "tomorrow" gives everyone at least
+  several hours' notice: someone in UTC-10 gets the reminder in the afternoon of the day before,
+  someone in UTC+14 on the morning of the due day at the latest.
+- **Once per due date:** one `UPDATE ... RETURNING` claims the tasks and sets
+  `dueSoonNotifiedFor` to the due date, so two runs or two servers can't send it twice. Changing
+  the due date (or the assignee) clears the mark, so the new date gets its own reminder.
+- Never to a deactivated account; never for a completed task (completing removes the reminder),
+  never when there is no assignee. Personal workspaces get them too.
+- The payload has the task id, a title snapshot, the workspace and the due date: never the note.
+
+## Notifications and audit
+
+See `NOTIFICATIONS.md` (Tasks) and `AUDIT_LOG.md` (Tasks): `TASK_ASSIGNED` to a new assignee
+(never to oneself), removed when the task is completed, deleted or reassigned away; audit
+entries only for tasks of team notes. Notifications and the audit log never hold the
+description, and logs never print titles, descriptions or names.
+
+## Helpers for the calendar and the dashboard
+
+Both apply the read rules (`readableTasksWhere`), and hide notes the caller can't read exactly
+as the API does (`sourceNote: null`, `noteHidden: true`).
+
+```ts
+import { getTaskCountsForUser, listTasksForRange } from "./services/taskService";
+
+// Tasks due from `from` to `to` (YYYY-MM-DD, both included), soonest first, at most 1,000.
+// filters.status: "open" | "completed" | "all" (default all).
+// filters.scope: "involved" (default: tasks userId created or is assigned to) or "readable"
+// (every task the caller can read, for a team calendar).
+const items = await listTasksForRange(access, access.userId, "2026-03-01", "2026-03-31", { status: "open" });
+
+// { open, overdue, dueToday, completed } of the tasks assigned to userId that the caller can read.
+const counts = await getTaskCountsForUser(access, access.userId, "2026-03-18");
+```
+
+`access` comes from `workspaceAccessOf(req)` (or `loadWorkspaceAccess`). Pass the caller's own
+date as `today` where you have it; the default is the server's UTC date.
+
+## Lifecycle
+
+| Event | Tasks |
+| --- | --- |
+| Note deleted | kept, without a note (and without the takeaway) |
+| Takeaway deleted | kept, without the takeaway |
+| Note made private / team deleted | kept with their assignee; people who can't read the note anymore see it hidden |
+| Member leaves or is removed | their assigned tasks in that workspace become unassigned, in the same transaction; their task notifications there are removed; tasks they created stay |
+| Account deactivated | keeps its tasks; shown as deactivated; can't be given new ones; no reminders |
+| Workspace deleted | its tasks are deleted |
+
+## Notes list
+
+`GET /notes?taskStatus=open|completed|none` keeps notes with an open task, with tasks that are
+all completed, or with no task, counting only the tasks the caller can read.

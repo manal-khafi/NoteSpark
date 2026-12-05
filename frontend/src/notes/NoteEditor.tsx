@@ -18,6 +18,7 @@ import {
 } from "../types/noteTypes";
 import type { NoteChanges, NoteDetail, NoteItem, NoteType, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
+import NoteTasks from "../tasks/NoteTasks";
 import ItemList, { type DraftItem } from "./ItemList";
 
 // The editor for real accounts. Changes are saved about 2 seconds after the last keystroke,
@@ -105,6 +106,9 @@ export default function NoteEditor({
   const [tagError, setTagError] = useState("");
   const [dialog, setDialog] = useState<"delete" | "leave" | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  // A takeaway whose "Create a task" button was pressed.
+  const [taskFrom, setTaskFrom] = useState<{ id: number; content: string } | null>(null);
+  const clearTaskFrom = useCallback(() => setTaskFrom(null), []);
 
   const handleError = useCallback(
     (e: unknown): string => {
@@ -630,8 +634,18 @@ export default function NoteEditor({
               max={MAX_TAKEAWAYS}
               readOnly={!canEdit}
               onChange={(takeaways) => setDraft((d) => ({ ...d, takeaways }))}
+              onCreateTask={saved ? (item) => setTaskFrom({ id: item.id, content: item.content }) : undefined}
             />
           </div>
+          {saved && (
+            <NoteTasks
+              workspaceId={workspaceId}
+              note={{ id: saved.id, title: saved.title, visibility: saved.visibility }}
+              fromTakeaway={taskFrom}
+              onTakeawayHandled={clearTaskFrom}
+              onNotify={onNotify}
+            />
+          )}
         </section>
       </div>
 

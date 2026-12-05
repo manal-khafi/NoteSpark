@@ -51,6 +51,21 @@ for (const userId of notificationRecipients([assigneeId], access.userId)) {
 
 `createNotifications([...])` creates several at once (one insert).
 
+## Tasks
+
+- `TASK_ASSIGNED` goes to the new assignee when someone else creates a task for them or
+  reassigns one to them (never when you assign yourself). Payload: `taskId`, a `taskTitle`
+  snapshot, `workspaceId`, `workspaceName`, `assignerName` (addresses and links hidden). Only
+  `taskId` is stored with it, never the note id, so an assignee who can't read the note learns
+  nothing about it.
+- `TASK_DUE_SOON` goes to the assignee of an open task due today or tomorrow, from the hourly
+  job (`scheduleDueSoonReminders` in `taskService.ts`, started in `src/server.ts`). Payload:
+  `taskId`, `taskTitle`, `workspaceId`, `workspaceName`, `dueDate`. It is sent once per due date
+  (the task's `dueSoonNotifiedFor` column) and in Personal workspaces too: it is a reminder,
+  not news about someone else. See `TASKS.md`.
+- Both are removed when the task is completed or deleted, and the previous assignee's when it
+  is reassigned or when they leave the workspace.
+
 ## Cleanup
 
 `scheduleNotificationCleanup()` (started in `src/server.ts`) deletes read notifications older
