@@ -59,6 +59,15 @@ See `NOTIFICATIONS.md` (Tasks) and `AUDIT_LOG.md` (Tasks): `TASK_ASSIGNED` to a 
 entries only for tasks of team notes. Notifications and the audit log never hold the
 description, and logs never print titles, descriptions or names.
 
+## Tasks from AI suggestions
+
+The AI apply step (`AI.md`) creates the suggested tasks the person kept through
+`createTaskIn(tx, access, input)`: every rule of `createTask` (note access, assignee, the 500
+open-task limit, the `TASK_CREATED` audit entry for team notes) inside the apply transaction, so
+one failing task saves nothing. After the commit, `finishCreatedTask` sends `TASK_ASSIGNED` as
+usual. `createTask` itself is these two steps. A suggested task whose title (ignoring case and
+spaces) matches a task already on the note is skipped.
+
 ## Helpers for the calendar and the dashboard
 
 Both apply the read rules (`readableTasksWhere`), and hide notes the caller can't read exactly

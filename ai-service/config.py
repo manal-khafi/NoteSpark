@@ -24,17 +24,25 @@ class AiConfig:
     llm_api_key: str = ""
     llm_model: str = "gpt-4o-mini"
     llm_timeout_seconds: float = 7.0
+    # "production" (from AI_SERVICE_ENV, or NODE_ENV) requires AI_SERVICE_TOKEN.
+    environment: str = "development"
+
+    @property
+    def is_production(self) -> bool:
+        return self.environment == "production"
 
     @classmethod
     def from_env(cls, overrides: dict | None = None) -> "AiConfig":
         raw = overrides or {}
 
         def get_str(key: str, default: str) -> str:
-            value = raw.get(key, os.environ.get(key, default))
-            return str(value).strip() if value is not None else default
+            # Unset or empty (as docker compose passes an unset ${VAR:-}) means the default.
+            value = raw.get(key, os.environ.get(key))
+            text = str(value).strip() if value is not None else ""
+            return text or default
 
-        port_val = raw.get("PORT", os.environ.get("PORT", "5000"))
-        timeout_val = raw.get("LLM_TIMEOUT_SECONDS", os.environ.get("LLM_TIMEOUT_SECONDS", "7"))
+        port_val = get_str("PORT", "5000")
+        timeout_val = get_str("LLM_TIMEOUT_SECONDS", "7")
         try:
             port = int(port_val)
         except (TypeError, ValueError):
@@ -54,4 +62,5 @@ class AiConfig:
             llm_api_key=get_str("LLM_API_KEY", ""),
             llm_model=get_str("LLM_MODEL", "gpt-4o-mini"),
             llm_timeout_seconds=timeout,
+            environment=(get_str("AI_SERVICE_ENV", "") or get_str("NODE_ENV", "development")).lower(),
         )

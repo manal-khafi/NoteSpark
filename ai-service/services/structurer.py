@@ -75,7 +75,7 @@ def _clean_tasks(items: object, raw_content: str) -> list[ExtractedTask]:
 def structure_note_request(req: StructureNoteRequest, config: AiConfig) -> StructureNoteResponse:
     language: Language = detect_language(req.rawContent, req.language)
     heuristic = HeuristicProvider()
-    llm_provider = build_llm_provider(config)
+    llm_provider = build_llm_provider(config) if req.allowExternal else None
 
     if llm_provider is not None:
         try:

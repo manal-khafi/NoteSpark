@@ -26,6 +26,9 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASS: ${SMTP_PASS:-}
       EMAIL_FROM: ${EMAIL_FROM:-NoteSpark <no-reply@notespark.local>}
+      # The AI service, inside Docker only. The token is shared with ai-service (root .env).
+      AI_SERVICE_URL: http://ai-service:5000
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
@@ -36,6 +39,31 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      ai-service:
+        condition: service_started
+
+  # The Python AI service (see backend/AI.md). No published port: only the backend reaches it,
+  # at http://ai-service:5000. With no AI variable set it runs offline (built-in rules) and
+  # sends nothing outside. An external model is used only if LLM_PROVIDER and LLM_API_KEY are
+  # set in the root .env, and only after the person accepts the notice in the app.
+  ai-service:
+    build: ./ai-service
+    environment:
+      AI_SERVICE_ENV: ${AI_SERVICE_ENV:-development}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   # Catches every email sent in development. SMTP (1025) is only reachable inside Docker;
   # the inbox is at http://localhost:8025.

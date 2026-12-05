@@ -101,22 +101,45 @@ export type AiSuggestedTask = {
   dueDate: string | null;
 };
 
+// Who built the suggestions: an external model, the AI service's own rules, or (the AI service
+// was not available) the backend's basic rules. See backend/AI.md.
+export type AiSource = "llm" | "ai-service-heuristic" | "backend-fallback";
+
 export type StructureNoteInput = {
-  expectedUpdatedAt?: string;
-  mode?: StructureMode;
-  saveTasks?: boolean;
   language?: "en" | "fr" | "ar";
+  // The person accepted the external-provider notice.
+  allowExternal?: boolean;
 };
 
-export type StructureNoteResult = {
+// Suggestions only: nothing is saved until applyStructure.
+export type StructurePreview = {
+  suggestions: { bullets: string[]; takeaways: string[]; tasks: AiSuggestedTask[] };
+  source: AiSource;
+  fallbackUsed: boolean;
+  truncated: boolean;
+  contentLimit: number;
+  noteUpdatedAt: string;
+  skippedDuplicateTasks: number;
+  linkedTasksByTakeaway: Record<string, number>;
+};
+
+export type ApplyStructureInput = {
+  mode: StructureMode;
+  expectedUpdatedAt: string;
+  bullets: string[];
+  takeaways: string[];
+  tasks: AiSuggestedTask[];
+  confirmReplace?: boolean;
+};
+
+export type ApplyStructureResult = {
   note: NoteDetail;
-  suggestedTasks: AiSuggestedTask[];
   createdTasks: unknown[];
   skippedDuplicateTasks: number;
-  source: "ai" | "fallback";
-  provider: "openai_compatible" | "heuristic";
-  fallbackReason?: "unavailable" | "timeout" | "invalid_response" | "llm_fallback";
+  unlinkedTasks: number;
 };
+
+export type AiStatus = { mode: "local" | "external" };
 
 // "relevance" only applies with a search; without one the list uses "updatedAt".
 export type NoteSort = "relevance" | "updatedAt" | "createdAt" | "title";

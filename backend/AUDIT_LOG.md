@@ -65,6 +65,8 @@ are never recorded. The metadata holds `noteId`, a `noteTitle` snapshot (passed 
 and names, and `fromVisibility` / `toVisibility`. **Never the content**, bullets or takeaways.
 `NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED` and `NOTE_RESTORED` stay reserved and unused.
 The entries are written in the note action's transaction, like every other entry.
+Applying AI suggestions (`AI.md`) is an edit of bullets and takeaways, so it records nothing for
+the note; the tasks it creates get their usual `TASK_CREATED` entries (team notes only).
 
 ## Tasks: team-note tasks only
 

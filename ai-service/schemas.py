@@ -47,6 +47,8 @@ class StructureNoteRequest(BaseModel):
     title: str | None = Field(default=None, max_length=MAX_TITLE_CHARS)
     noteType: NoteType = "general"
     language: Language | None = None
+    # The person agreed to the external-provider notice. Without it no external model is called.
+    allowExternal: bool = False
 
     @field_validator("rawContent")
     @classmethod

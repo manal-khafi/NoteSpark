@@ -240,42 +240,51 @@ export async function resolveTaskNotifications(taskId: number, userIds?: number[
 // Create, read, update, delete
 
 export async function createTask(access: WorkspaceAccess, input: CreateTaskInput): Promise<TaskDetail> {
-  const { fresh, row } = await prisma.$transaction(async (tx) => {
-    const fresh = await freshAccess(tx, access);
-    // One creation at a time per person, so the open-task limit holds.
-    await tx.$queryRaw`SELECT id FROM users WHERE id = ${fresh.userId} FOR UPDATE`;
-    let note: NoteResource | null = null;
-    if (input.noteId) {
-      const found = await tx.note.findFirst({ where: { id: input.noteId, workspaceId: fresh.workspaceId }, select: noteSelect });
-      note = noteResourceOf(found);
-      if (!note || !canReadNote(fresh, note)) throw new HttpError(404, NOTE_NOT_FOUND);
-    }
-    if (!canCreateTask(fresh, note)) throw new HttpError(404, NOTE_NOT_FOUND);
-    if (input.takeawayId) {
-      const takeaway = await tx.takeaway.findFirst({ where: { id: input.takeawayId, noteId: input.noteId }, select: { id: true } });
-      if (!takeaway) throw new HttpError(400, TAKEAWAY_NOT_IN_NOTE, "TAKEAWAY_NOT_IN_NOTE");
-    }
-    if (input.assignedToId) await assertTaskAssignee(fresh, input.assignedToId, tx);
-    const open = await tx.task.count({ where: { workspaceId: fresh.workspaceId, createdById: fresh.userId, status: "open" } });
-    if (open >= OPEN_TASK_LIMIT) throw new HttpError(409, TASK_LIMIT_REACHED, "TASK_LIMIT_REACHED");
-    const row = await tx.task.create({
-      data: {
-        workspaceId: fresh.workspaceId,
-        createdById: fresh.userId,
-        noteId: input.noteId ?? null,
-        takeawayId: input.takeawayId ?? null,
-        assignedToId: input.assignedToId ?? null,
-        title: input.title,
-        description: input.description ?? null,
-        dueDate: input.dueDate ? dayDate(input.dueDate) : null,
-      },
-      select: detailSelect,
-    });
-    await recordTask(tx, fresh, "TASK_CREATED", row, row.assignedToId);
-    return { fresh, row };
-  });
+  const { fresh, row } = await prisma.$transaction((tx) => createTaskIn(tx, access, input));
+  return finishCreatedTask(fresh, row);
+}
+
+// After the transaction that created the task has committed: its assignment notification.
+export async function finishCreatedTask(fresh: WorkspaceAccess, row: DetailRow): Promise<TaskDetail> {
   await notifySafely(() => notifyAssigned(row, fresh.userId));
   return toDetail(fresh, row);
+}
+
+// Every rule of createTask (note access, takeaway, assignee, open-task limit, audit) inside the
+// caller's transaction, so the AI apply step can create several tasks all-or-nothing.
+export async function createTaskIn(tx: Db, access: WorkspaceAccess, input: CreateTaskInput) {
+  const fresh = await freshAccess(tx, access);
+  // One creation at a time per person, so the open-task limit holds.
+  await tx.$queryRaw`SELECT id FROM users WHERE id = ${fresh.userId} FOR UPDATE`;
+  let note: NoteResource | null = null;
+  if (input.noteId) {
+    const found = await tx.note.findFirst({ where: { id: input.noteId, workspaceId: fresh.workspaceId }, select: noteSelect });
+    note = noteResourceOf(found);
+    if (!note || !canReadNote(fresh, note)) throw new HttpError(404, NOTE_NOT_FOUND);
+  }
+  if (!canCreateTask(fresh, note)) throw new HttpError(404, NOTE_NOT_FOUND);
+  if (input.takeawayId) {
+    const takeaway = await tx.takeaway.findFirst({ where: { id: input.takeawayId, noteId: input.noteId }, select: { id: true } });
+    if (!takeaway) throw new HttpError(400, TAKEAWAY_NOT_IN_NOTE, "TAKEAWAY_NOT_IN_NOTE");
+  }
+  if (input.assignedToId) await assertTaskAssignee(fresh, input.assignedToId, tx);
+  const open = await tx.task.count({ where: { workspaceId: fresh.workspaceId, createdById: fresh.userId, status: "open" } });
+  if (open >= OPEN_TASK_LIMIT) throw new HttpError(409, TASK_LIMIT_REACHED, "TASK_LIMIT_REACHED");
+  const row = await tx.task.create({
+    data: {
+      workspaceId: fresh.workspaceId,
+      createdById: fresh.userId,
+      noteId: input.noteId ?? null,
+      takeawayId: input.takeawayId ?? null,
+      assignedToId: input.assignedToId ?? null,
+      title: input.title,
+      description: input.description ?? null,
+      dueDate: input.dueDate ? dayDate(input.dueDate) : null,
+    },
+    select: detailSelect,
+  });
+  await recordTask(tx, fresh, "TASK_CREATED", row, row.assignedToId);
+  return { fresh, row };
 }
 
 export async function getTask(access: WorkspaceAccess, taskId: number, today?: string): Promise<TaskDetail> {

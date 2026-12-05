@@ -1,11 +1,11 @@
 import { Router } from "express";
-import { postStructureNote } from "../controllers/aiController";
+import { postApplyStructure, postStructureNote } from "../controllers/aiController";
 import { getNotes, getOneNote, patchNote, postDuplicate, postNote, removeNote } from "../controllers/noteController";
 import { loadWorkspaceContext } from "../middlewares/accessMiddleware";
 import { requireAuth } from "../middlewares/authMiddleware";
-import { aiStructureLimiter, noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
+import { aiApplyLimiter, aiStructureLimiter, noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
 import { validateBody } from "../middlewares/validateMiddleware";
-import { structureNoteRequestSchema } from "../validators/aiValidator";
+import { applyStructureRequestSchema, structureNoteRequestSchema } from "../validators/aiValidator";
 import { createNoteSchema, duplicateNoteSchema, updateNoteSchema } from "../validators/noteValidator";
 
 // Mounted at /api/workspaces/:workspaceId. Any member (Personal workspaces too); what each one
@@ -29,4 +29,13 @@ noteRoutes.post(
   aiStructureLimiter,
   validateBody(structureNoteRequestSchema),
   postStructureNote,
+);
+// Writes the suggestions the person kept (bullets, takeaways, tasks) in one transaction.
+noteRoutes.post(
+  "/notes/:noteId/structure/apply",
+  requireAuth,
+  loadWorkspaceContext,
+  aiApplyLimiter,
+  validateBody(applyStructureRequestSchema),
+  postApplyStructure,
 );

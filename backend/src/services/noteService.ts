@@ -294,6 +294,32 @@ export async function updateNote(access: WorkspaceAccess, noteId: number, input:
   });
 }
 
+// For the AI apply step (aiService), inside its own transaction: the note locked, with the same
+// checks as updateNote (404 not readable, 403 not editable, 409 stale expectedUpdatedAt).
+export async function lockEditableNote(tx: Db, access: WorkspaceAccess, noteId: number, expectedUpdatedAt: string) {
+  const fresh = await freshAccess(tx, access, false);
+  const note = await lockedReadableNote(tx, fresh, noteId);
+  if (!canEditNote(fresh, note)) throw new HttpError(403, FORBIDDEN);
+  if (new Date(expectedUpdatedAt).getTime() !== note.updatedAt.getTime()) {
+    throw new HttpError(409, NOTE_CONFLICT, "NOTE_CONFLICT", { updatedAt: note.updatedAt.toISOString() });
+  }
+  return { fresh, note };
+}
+
+// Writes new bullet and takeaway lists (same rules as updateNote; rawContent untouched).
+export async function writeNoteItems(
+  tx: Db,
+  fresh: WorkspaceAccess,
+  noteId: number,
+  bullets: NoteItemInput[],
+  takeaways: NoteItemInput[],
+): Promise<NoteDetail> {
+  await replaceItems(tx, "bullets", noteId, bullets);
+  await replaceItems(tx, "takeaways", noteId, takeaways);
+  const updated = await tx.note.update({ where: { id: noteId }, data: { updatedAt: new Date() }, select: detailSelect });
+  return toDetail(tx, fresh, updated);
+}
+
 // Hard delete: bullets, takeaways, tag links and tasks go with it (database cascade).
 export async function deleteNote(access: WorkspaceAccess, noteId: number): Promise<void> {
   await prisma.$transaction(async (tx) => {

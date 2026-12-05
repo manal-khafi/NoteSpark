@@ -210,3 +210,6 @@ export const taskReadLimiter = perUserMinuteLimiter(120);
 export const taskWriteLimiter = perUserMinuteLimiter(60);
 // AI structuring: 15 requests a minute per user.
 export const aiStructureLimiter = perUserMinuteLimiter(15);
+// Applying AI suggestions: 30 a minute per user. The AI status: 60 a minute per user.
+export const aiApplyLimiter = perUserMinuteLimiter(30);
+export const aiStatusLimiter = perUserMinuteLimiter(60);

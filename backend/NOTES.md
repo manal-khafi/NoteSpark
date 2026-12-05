@@ -127,8 +127,8 @@ log; no notifications.
 - **Tasks:** when tasks exist, search can match task titles the same way: one more `EXISTS`
   in `fieldMatches` (rank after takeaways) and a `task` value in `matchedIn`. Tasks made from a
   takeaway can then link to the matched takeaway by its stable id.
-- **AI:** AI-made bullets and takeaways are saved through `updateNote`, so they are searchable
-  with nothing more to do. A "smart" search (meaning, not words) would be a separate endpoint
+- **AI:** AI-made bullets and takeaways are saved as ordinary items (`writeNoteItems`, see
+  AI.md), so they are searchable with nothing more to do. A "smart" search (meaning, not words) would be a separate endpoint
   that still starts from the readable ids, like this one.
 - **Across workspaces:** not built. It would run the same search once per workspace the caller
   belongs to (each with its own `readableNotesWhere`) and merge the results by rank; the
@@ -138,25 +138,15 @@ log; no notifications.
 
 Search: see "Search" above.
 
-### AI: filling bullets and takeaways from `rawContent`
+### AI: built (see `AI.md`)
 
-The AI service should be a separate module (`aiService.ts`) that never writes notes itself:
-
-1. Load the note with the caller's access: `assertCanEditNote(access, noteId)` (only editors
-   may replace the structure), then read `rawContent`.
-2. Generate the lists, then save them through the normal update so every rule applies:
-   ```ts
-   await updateNote(access, noteId, {
-     bullets: generated.bullets,          // strings: new items, replacing the old list
-     takeaways: generated.takeaways,
-     expectedUpdatedAt: note.updatedAt.toISOString(), // don't overwrite a concurrent edit
-   });
-   ```
-   The same limits apply (200 bullets, 50 takeaways, 1,000 characters each); trim or cut the
-   generated lists to fit. `rawContent` is never changed by the AI ("your original is always
-   kept").
-3. Never send note content to logs or to the audit log. The editor already has a place for
-   it: the "A little more clarity" panel, which can show a "Structure with AI" button again.
+"Structure with AI" is two steps. `POST /notes/:noteId/structure` returns suggestions and
+changes nothing; `POST /notes/:noteId/structure/apply` writes the ones the person kept, with
+their tasks, in one transaction. Both need `canEditNote` (404 / 403 like Update). Apply uses
+`lockEditableNote` (the same checks as `updateNote`, including `expectedUpdatedAt`) and
+`writeNoteItems` (the same item rules: ids kept, limits). `rawContent` is never changed and is
+never logged or audited; applying is a content edit, so like any edit of bullets and takeaways
+it records no audit entry.
 
 ### Tasks: built (see `TASKS.md`)
 

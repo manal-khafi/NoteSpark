@@ -61,6 +61,18 @@ export const createTaskSchema = z
   )
   .refine((body) => !body.takeawayId || body.noteId, TAKEAWAY_NEEDS_NOTE);
 
+// A task suggested by the AI and accepted in the apply step: the same fields and limits as a
+// new task; the note is the one being structured.
+export const suggestedTaskSchema = z.strictObject(
+  {
+    title,
+    description: description.nullable().optional(),
+    dueDate: dateOnly(DUE_DATE_ERROR).nullable().optional(),
+    assignedToId: id("Choose a member of this workspace.").nullable().optional(),
+  },
+  { error: "Invalid task." },
+);
+
 export const updateTaskSchema = z
   .strictObject(
     {
