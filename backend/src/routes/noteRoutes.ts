@@ -2,7 +2,7 @@ import { Router } from "express";
 import { getNotes, getOneNote, patchNote, postDuplicate, postNote, removeNote } from "../controllers/noteController";
 import { loadWorkspaceContext } from "../middlewares/accessMiddleware";
 import { requireAuth } from "../middlewares/authMiddleware";
-import { noteReadLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
+import { noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
 import { validateBody } from "../middlewares/validateMiddleware";
 import { createNoteSchema, duplicateNoteSchema, updateNoteSchema } from "../validators/noteValidator";
 
@@ -13,7 +13,8 @@ export const noteRoutes = Router({ mergeParams: true });
 const read = [requireAuth, loadWorkspaceContext, noteReadLimiter];
 const write = [requireAuth, loadWorkspaceContext, noteWriteLimiter];
 
-noteRoutes.get("/notes", ...read, getNotes);
+// With q (search), the search limiter counts the request instead of the read limiter.
+noteRoutes.get("/notes", ...read, noteSearchLimiter, getNotes);
 noteRoutes.post("/notes", ...write, validateBody(createNoteSchema), postNote);
 noteRoutes.get("/notes/:noteId", ...read, getOneNote);
 noteRoutes.patch("/notes/:noteId", ...write, validateBody(updateNoteSchema), patchNote);
