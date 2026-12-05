@@ -8,6 +8,7 @@ import TagPicker from "../components/TagPicker";
 import * as memberService from "../services/memberService";
 import * as noteService from "../services/noteService";
 import * as tagService from "../services/tagService";
+import * as taskService from "../services/taskService";
 import {
   MAX_BULLETS,
   MAX_TAKEAWAYS,
@@ -16,7 +17,7 @@ import {
   NOTE_TYPES,
   NOTE_TYPE_LABELS,
 } from "../types/noteTypes";
-import type { NoteChanges, NoteDetail, NoteItem, NoteType, Visibility } from "../types/noteTypes";
+import type { AiSuggestedTask, NoteChanges, NoteDetail, NoteItem, NoteType, StructureMode, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
 import NoteTasks from "../tasks/NoteTasks";
 import ItemList, { type DraftItem } from "./ItemList";
@@ -104,8 +105,15 @@ export default function NoteEditor({
   const [myTags, setMyTags] = useState<TagRef[]>([]);
   const [noteTags, setNoteTags] = useState<TagRef[]>([]);
   const [tagError, setTagError] = useState("");
-  const [dialog, setDialog] = useState<"delete" | "leave" | null>(null);
+  const [dialog, setDialog] = useState<"delete" | "leave" | "ai-mode" | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [aiState, setAiState] = useState<"idle" | "loading" | "error">("idle");
+  const [aiError, setAiError] = useState("");
+  const [aiNotice, setAiNotice] = useState("");
+  const [suggestedTasks, setSuggestedTasks] = useState<AiSuggestedTask[]>([]);
+  const [addingSuggestedIdx, setAddingSuggestedIdx] = useState<number | null>(null);
+  const [addingAllSuggested, setAddingAllSuggested] = useState(false);
+  const [tasksReloadKey, setTasksReloadKey] = useState(0);
   // A takeaway whose "Create a task" button was pressed.
   const [taskFrom, setTaskFrom] = useState<{ id: number; content: string } | null>(null);
   const clearTaskFrom = useCallback(() => setTaskFrom(null), []);
@@ -207,6 +215,8 @@ export default function NoteEditor({
           note = await noteService.updateNote(workspaceId, base.id, { ...body, expectedUpdatedAt: base.updatedAt });
         }
         setSaved(note);
+        latest.current.saved = note;
+        latest.current.dirty = false;
         setDraft((d) => ({
           ...d,
           bullets: withIds(d.bullets, sentBullets, note.bullets),
@@ -303,6 +313,122 @@ export default function NoteEditor({
     } finally {
       setBusyAction(false);
     }
+  };
+
+  const runStructure = async (mode: StructureMode) => {
+    setDialog(null);
+    const current = latest.current;
+    if (!current.canEdit || aiState === "loading") return;
+    if (!current.draft.rawContent.trim()) {
+      onNotify("Add a few rough notes first.");
+      return;
+    }
+    if (!current.saved || current.dirty) {
+      if (!cleanTitle(current.draft.title)) {
+        setError(current.saved ? "Use a title between 1 and 200 characters." : "Add a title to save this note");
+        return;
+      }
+      const savedOk = await save();
+      if (!savedOk || !latest.current.saved) return;
+    }
+    const base = latest.current.saved!;
+    setAiState("loading");
+    setAiError("");
+    setAiNotice("");
+    try {
+      const res = await noteService.structureNote(workspaceId, base.id, {
+        expectedUpdatedAt: base.updatedAt,
+        mode,
+        saveTasks: false,
+      });
+      setSaved(res.note);
+      latest.current.saved = res.note;
+      // Only bullets and takeaways update; draft.rawContent is never overwritten.
+      setDraft((d) => ({
+        ...d,
+        bullets: toItems(res.note.bullets),
+        takeaways: toItems(res.note.takeaways),
+      }));
+      setSuggestedTasks(res.suggestedTasks);
+      if (res.source === "fallback") {
+        setAiNotice(
+          "Basic offline structuring was used because the AI service wasn’t available. Please review the items below.",
+        );
+      } else if (res.provider === "heuristic") {
+        setAiNotice("Heuristic structuring was used (no LLM configured). Please review the items below.");
+      }
+      setAiState("idle");
+      onNotify("A little more clarity. Your structured notes are ready.");
+    } catch (e) {
+      if (noteService.isConflict(e)) {
+        setAiState("idle");
+        setStatus("conflict");
+      } else {
+        setAiState("error");
+        setAiError(handleError(e));
+      }
+    }
+  };
+
+  const handleStructureClick = () => {
+    if (!draft.rawContent.trim()) {
+      onNotify("Add a few rough notes first.");
+      return;
+    }
+    if (filled(draft.bullets).length > 0 || filled(draft.takeaways).length > 0) {
+      setDialog("ai-mode");
+      return;
+    }
+    void runStructure("append");
+  };
+
+  const addSuggestedTask = async (task: AiSuggestedTask, index: number) => {
+    if (!saved || addingSuggestedIdx !== null || addingAllSuggested) return;
+    setAddingSuggestedIdx(index);
+    setAiError("");
+    try {
+      await taskService.createTask(workspaceId, {
+        title: task.title,
+        ...(task.description ? { description: task.description } : {}),
+        ...(task.dueDate ? { dueDate: task.dueDate } : {}),
+        noteId: saved.id,
+      });
+      setSuggestedTasks((items) => items.filter((_, i) => i !== index));
+      setTasksReloadKey((k) => k + 1);
+      onNotify(tr("Task added: {p0}", { p0: task.title }));
+    } catch (e) {
+      setAiError(taskService.taskErrorMessage(e));
+    } finally {
+      setAddingSuggestedIdx(null);
+    }
+  };
+
+  const addAllSuggestedTasks = async () => {
+    if (!saved || !suggestedTasks.length || addingSuggestedIdx !== null || addingAllSuggested) return;
+    setAddingAllSuggested(true);
+    setAiError("");
+    const remaining: AiSuggestedTask[] = [];
+    let addedCount = 0;
+    for (const task of suggestedTasks) {
+      try {
+        await taskService.createTask(workspaceId, {
+          title: task.title,
+          ...(task.description ? { description: task.description } : {}),
+          ...(task.dueDate ? { dueDate: task.dueDate } : {}),
+          noteId: saved.id,
+        });
+        addedCount += 1;
+      } catch (e) {
+        remaining.push(task);
+        if (!addedCount) setAiError(taskService.taskErrorMessage(e));
+      }
+    }
+    setSuggestedTasks(remaining);
+    if (addedCount > 0) {
+      setTasksReloadKey((k) => k + 1);
+      onNotify(tr("{p0} added", { p0: localNumber(addedCount) }));
+    }
+    setAddingAllSuggested(false);
   };
 
   if (loading || loadError) {
@@ -596,19 +722,59 @@ export default function NoteEditor({
               {tr("{p0} words", { p0: localNumber(words) })}{" "}
               <span>{tr("· Your original is always kept")}</span>
             </span>
+            {canEdit && (
+              <button
+                type="button"
+                className="button primary"
+                disabled={aiState === "loading" || busyAction || status === "saving" || status === "conflict" || gone}
+                onClick={handleStructureClick}
+              >
+                <Icon name="spark" size={17} />
+                {aiState === "loading" ? tr("Finding the clarity...") : tr("Structure with AI")}
+              </button>
+            )}
           </div>
         </section>
         <section className="panel structured-panel">
           <div className="editor-panel-title">
             <span className="editor-heading-icon ai">
-              <Icon name="list" size={19} />
+              <Icon name="spark" size={19} />
             </span>
             <div>
               <h2>{tr("A little more clarity")}</h2>
               <p>{tr("Your thinking, organized. Always yours to edit.")}</p>
             </div>
           </div>
-          <div className="structured-section">
+          {aiNotice && (
+            <p className="subtle" role="status">
+              {tr(aiNotice)}
+            </p>
+          )}
+          {aiState === "loading" ? (
+            <div className="ai-loading" role="status">
+              <span className="loading-spark">
+                <Icon name="spark" size={30} />
+              </span>
+              <h3>{tr("Connecting the dots...")}</h3>
+              <p>{tr("Your original notes are safe and sound.")}</p>
+              {[85, 100, 65, 90, 75].map((w, i) => (
+                <div className="skeleton" key={i} style={{ width: `${w}%` }} />
+              ))}
+            </div>
+          ) : (
+            <>
+              {aiError && (
+                <div className="ai-error" role="alert">
+                  <strong>{tr("A small spark, not quite a flame.")}</strong>
+                  <p>{tr(aiError)}</p>
+                  <div>
+                    <button type="button" onClick={handleStructureClick}>
+                      {tr("Try again")}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <div className="structured-section">
             <h3>
               <Icon name="list" size={17} />
               {tr("Bullet points ")}
@@ -644,7 +810,57 @@ export default function NoteEditor({
               fromTakeaway={taskFrom}
               onTakeawayHandled={clearTaskFrom}
               onNotify={onNotify}
+              reloadKey={tasksReloadKey}
             />
+          )}
+          {saved && suggestedTasks.length > 0 && (
+            <div className="structured-section">
+              <h3>
+                <Icon name="spark" size={17} />
+                {tr("Suggested next steps")}{" "}
+                <span>{localNumber(suggestedTasks.length)}</span>
+                {suggestedTasks.length > 1 && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={addingAllSuggested || addingSuggestedIdx !== null}
+                    onClick={() => void addAllSuggestedTasks()}
+                  >
+                    {addingAllSuggested ? <Spinner /> : <Icon name="plus" size={13} />}
+                    {tr("Add all")}
+                  </button>
+                )}
+              </h3>
+              {suggestedTasks.map((task, idx) => (
+                <div className="suggested-task" key={`${task.title}-${idx}`}>
+                  <span dir="auto">
+                    {task.title}
+                    {task.dueDate ? ` (${task.dueDate})` : ""}
+                  </span>
+                  <div className="item-actions">
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={addingAllSuggested || addingSuggestedIdx !== null}
+                      onClick={() => void addSuggestedTask(task, idx)}
+                    >
+                      {addingSuggestedIdx === idx ? <Spinner /> : <Icon name="plus" size={13} />}
+                      {tr("Add task")}
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={addingAllSuggested || addingSuggestedIdx === idx}
+                      onClick={() => setSuggestedTasks((items) => items.filter((_, i) => i !== idx))}
+                    >
+                      {tr("Dismiss")}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+            </>
           )}
         </section>
       </div>
@@ -689,6 +905,34 @@ export default function NoteEditor({
           }}
           handleError={handleError}
         />
+      )}
+
+      {dialog === "ai-mode" && (
+        <Dialog
+          title={tr("Add to existing items?")}
+          busy={aiState === "loading"}
+          onClose={() => setDialog(null)}
+          onSubmit={() => void runStructure("append")}
+          actions={
+            <>
+              <button type="button" className="button" onClick={() => setDialog(null)}>
+                {tr("Cancel")}
+              </button>
+              <button type="button" className="button" onClick={() => void runStructure("replace")}>
+                {tr("Replace existing items")}
+              </button>
+              <button type="submit" className="button primary" autoFocus>
+                {tr("Add only new items")}
+              </button>
+            </>
+          }
+        >
+          <p>
+            {tr(
+              "You already have structured items on this note. Add only new non-duplicate points, or replace the current list? Your rough notes are never changed.",
+            )}
+          </p>
+        </Dialog>
       )}
 
       {dialog === "leave" && (

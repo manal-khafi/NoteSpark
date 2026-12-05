@@ -1,6 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
-import type { NoteChanges, NoteDetail, NoteFilters, NoteInput, NotePage } from "../types/noteTypes";
+import type { NoteChanges, NoteDetail, NoteFilters, NoteInput, NotePage, StructureNoteInput, StructureNoteResult } from "../types/noteTypes";
 import { NOTE_PAGE_SIZE, searchText } from "../types/noteTypes";
 
 // Notes of a workspace. The session cookie identifies the author; the server decides who can
@@ -70,6 +70,18 @@ export async function deleteNote(workspaceId: number, noteId: number): Promise<v
 export async function duplicateNote(workspaceId: number, noteId: number): Promise<NoteDetail> {
   const { data } = await api.post<{ note: NoteDetail }>(`${base(workspaceId)}/${noteId}/duplicate`, {});
   return data.note;
+}
+
+// Structures rawContent into bullets, takeaways, and suggested tasks without overwriting rawContent.
+export async function structureNote(
+  workspaceId: number,
+  noteId: number,
+  input: StructureNoteInput = {},
+): Promise<StructureNoteResult> {
+  const { data } = await api.post<StructureNoteResult>(`${base(workspaceId)}/${noteId}/structure`, input, {
+    timeout: 20_000,
+  });
+  return data;
 }
 
 export const isConflict = (error: unknown) => (error as Partial<ApiError> | null)?.code === "NOTE_CONFLICT";

@@ -16,12 +16,14 @@ export default function NoteTasks({
   fromTakeaway,
   onTakeawayHandled,
   onNotify,
+  reloadKey = 0,
 }: {
   workspaceId: number;
   note: { id: number; title: string; visibility: "private" | "team" };
   fromTakeaway: { id: number; content: string } | null;
   onTakeawayHandled: () => void;
   onNotify: (text: string) => void;
+  reloadKey?: number;
 }) {
   useI18n();
   const inputId = useId();
@@ -43,7 +45,7 @@ export default function NoteTasks({
   }, [workspaceId, note.id]);
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, reloadKey]);
 
   const add = async (e: FormEvent) => {
     e.preventDefault();

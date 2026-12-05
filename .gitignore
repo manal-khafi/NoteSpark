@@ -9,3 +9,10 @@ build/
 !.env.example
 # Rendered email previews (npm run emails:preview in backend/)
 email-previews/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
