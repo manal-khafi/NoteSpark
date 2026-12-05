@@ -86,6 +86,7 @@ export const isTaskGone = (error: unknown) => {
 // sentence about who may do it (ACCESS_RULES.md, Tasks).
 const CODE_MESSAGES: Record<string, string> = {
   TASK_EDIT_FORBIDDEN: "Only the task’s creator or assignee can change it.",
+  TASK_DUE_DATE_FORBIDDEN: "Only the task’s creator or assignee can change its due date.",
   TASK_STATUS_FORBIDDEN: "Only the task’s creator or assignee can complete or reopen it.",
   TASK_ASSIGN_FORBIDDEN: "Only the task’s creator or a workspace admin can change who it is assigned to.",
   TASK_DELETE_FORBIDDEN: "Only the task’s creator, or an admin who can read its note, can delete it.",

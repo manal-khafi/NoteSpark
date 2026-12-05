@@ -68,6 +68,8 @@ export type NoteDetail = Omit<
   "preview" | "bulletCount" | "takeawayCount" | "matchedIn" | "titleMatches" | "snippet"
 > & {
   rawContent: string;
+  // The note's day (YYYY-MM-DD), shown on the calendar.
+  noteDate: string;
   bullets: NoteItem[];
   takeaways: NoteItem[];
   permissions: { edit: boolean; delete: boolean; changeVisibility: boolean };
@@ -84,9 +86,11 @@ export type NoteInput = {
   teamId?: number;
   bullets: NoteItemInput[];
   takeaways: NoteItemInput[];
+  // The note's day (YYYY-MM-DD), for the calendar; set when the note is created.
+  noteDate?: string;
 };
 
-export type NoteChanges = Partial<Omit<NoteInput, "teamId">> & {
+export type NoteChanges = Partial<Omit<NoteInput, "teamId" | "noteDate">> & {
   teamId?: number | null;
   isPinned?: boolean;
   isArchived?: boolean;

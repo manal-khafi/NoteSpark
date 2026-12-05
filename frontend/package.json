@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "format": "oxfmt"
+    "format": "oxfmt",
+    "test": "node --test src/workspaceAccess.test.ts src/calendar/calendarDates.test.ts"
   },
   "dependencies": {
     "axios": "^1.21.1",

@@ -213,3 +213,5 @@ export const aiStructureLimiter = perUserMinuteLimiter(15);
 // Applying AI suggestions: 30 a minute per user. The AI status: 60 a minute per user.
 export const aiApplyLimiter = perUserMinuteLimiter(30);
 export const aiStatusLimiter = perUserMinuteLimiter(60);
+// Calendar: 60 reads a minute per user (its own count).
+export const calendarReadLimiter = perUserMinuteLimiter(60);

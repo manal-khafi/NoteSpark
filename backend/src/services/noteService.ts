@@ -81,6 +81,7 @@ const listSelect = {
 
 const detailSelect = {
   ...listSelect,
+  noteDate: true,
   rawContent: true,
   bullets: { select: itemSelect, orderBy: bulletOrder },
   takeaways: { select: itemSelect, orderBy: takeawayOrder },
@@ -113,6 +114,7 @@ async function toDetail(db: Db, access: WorkspaceAccess, row: DetailRow): Promis
     rawContent: row.rawContent,
     bullets: row.bullets,
     takeaways: row.takeaways,
+    noteDate: row.noteDate.toISOString().slice(0, 10),
     tags: tags.get(row.id) ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -220,6 +222,8 @@ export async function createNote(access: WorkspaceAccess, input: CreateNoteInput
         rawContent: input.rawContent,
         visibility: team ? "team" : "private",
         teamId: team?.id ?? null,
+        // Midnight UTC of that day (the calendar reads the UTC date); now when left out.
+        ...(input.noteDate ? { noteDate: new Date(`${input.noteDate}T00:00:00.000Z`) } : {}),
         bullets: { create: input.bullets.map((entry, position) => ({ content: entry.content, position })) },
         takeaways: { create: input.takeaways.map((entry, position) => ({ content: entry.content, position })) },
       },

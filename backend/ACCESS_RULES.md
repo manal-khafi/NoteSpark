@@ -4,8 +4,8 @@ Who can do what in a workspace. The rules live in `src/policies/accessPolicies.t
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
 `src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
 `tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
-`tests/invitationRoutes.test.ts`, `tests/tagRoutes.test.ts`, `tests/noteRoutes.test.ts` and `tests/taskRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
-`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts`, `src/routes/tagRoutes.ts`, `src/routes/noteRoutes.ts` and `src/routes/taskRoutes.ts`.
+`tests/invitationRoutes.test.ts`, `tests/tagRoutes.test.ts`, `tests/noteRoutes.test.ts`, `tests/taskRoutes.test.ts` and `tests/calendarRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts`, `src/routes/tagRoutes.ts`, `src/routes/noteRoutes.ts`, `src/routes/taskRoutes.ts` and `src/routes/calendarRoutes.ts`.
 
 ## Roles
 
@@ -235,7 +235,8 @@ never more visible than its people and its note:
 | **Read** a task | its creator, its assignee, and anyone who can read its source note (`canReadNote`). A task without a note: its creator and assignee only. Admins read tasks of team notes through the note rule, nothing more | `canReadTask` / `readableTasksWhere` |
 | See the task's **source note** | only someone who can read the note. Anyone else (an assignee of a private note's task, or after the note became private) gets `sourceNote: null`, `noteHidden: true` and no takeaway id: never the note's title, content or id | `canSeeTaskNote` |
 | **Create** | any member; with a source note, only one they can read (404 otherwise). A takeaway must belong to that note (400 `TAKEAWAY_NOT_IN_NOTE`) | `canCreateTask` |
-| **Edit** title, description, due date, takeaway | the creator and the assignee | `canEditTask` |
+| **Edit** title, description, takeaway | the creator and the assignee | `canEditTask` |
+| **Change the due date** (calendar drag, "Move to...", the panel's date field) | the creator and the assignee | `canChangeTaskDueDate` |
 | **Complete / reopen** | the creator and the assignee | `canChangeTaskStatus` |
 | **Reassign / unassign** | the creator and workspace admins (who can read the task). **Never the assignee**: they can't hand the task on or drop it | `canAssignTask` |
 | **Delete** | the creator, and workspace admins who can read the source note (so never a private note's task or a task without a note, unless they created it) | `canDeleteTask` |
@@ -268,11 +269,19 @@ assignee).
 | List (`GET /tasks`) | **only tasks the caller can read** (`readableTasksWhere`). Filters: `status` (`open` default, `completed`, `all`), `assignee` (`me`, `unassigned`, an id), `creator` (`me`, an id), `noteId` / `takeawayId` (only notes the caller can read), `dueFrom` / `dueTo`, `overdue`, `dueToday`, `hasDueDate`, `q` (title, 2 to 100 characters, case and accents ignored), `today` (the caller's date, within a day of the server's). `sort` `dueDate` (default, empty last) / `createdAt` / `title` / `completedAt`, `order`, `limit` 1 to 50, opaque `cursor`. Also returns `counts` (open, overdue, dueToday, completed) for the same filters without status/overdue/dueToday | 120 reads per minute per user |
 | Create (`POST /tasks`) | any member (`canCreateTask`); `assignedToId` checked with `canBeTaskAssignee`. `createdById`, `workspaceId`, status and timestamps are refused (400). 500 open tasks per person per workspace (409 `TASK_LIMIT_REACHED`) | 60 writes per minute per user |
 | Read (`GET /tasks/:taskId`) | `canReadTask`, else 404 `Task not found.` | 120 reads |
-| Update (`PATCH /tasks/:taskId`) | each field by its rule: text fields and takeaway `canEditTask` (403 `TASK_EDIT_FORBIDDEN`), `status` `canChangeTaskStatus` (403 `TASK_STATUS_FORBIDDEN`), `assignedToId` `canAssignTask` (403 `TASK_ASSIGN_FORBIDDEN`). A field sent with its current value needs no permission. Not readable: 404 | 60 writes |
+| Update (`PATCH /tasks/:taskId`) | each field by its rule: title, description and takeaway `canEditTask` (403 `TASK_EDIT_FORBIDDEN`), `dueDate` `canChangeTaskDueDate` (403 `TASK_DUE_DATE_FORBIDDEN`; the calendar's drag sends only this field, and it is the only way to change a due date), `status` `canChangeTaskStatus` (403 `TASK_STATUS_FORBIDDEN`), `assignedToId` `canAssignTask` (403 `TASK_ASSIGN_FORBIDDEN`; the current assignee sent again needs no permission). Not readable: 404 | 60 writes |
 | Complete / reopen (`POST /tasks/:taskId/complete`, `/reopen`) | `canChangeTaskStatus`; `completedAt` and `completedById` are set and cleared by the server | 60 writes |
 | Delete (`DELETE /tasks/:taskId`) | `canDeleteTask` (403 `TASK_DELETE_FORBIDDEN`); not readable: 404 | 60 writes |
 | A note's tasks (`GET /notes/:noteId/tasks`) | the note must be readable (404 otherwise); only the tasks the caller can read | 120 reads |
 | Notes list `taskStatus` (`GET /notes?taskStatus=open|completed|none`) | notes with an open task, with tasks all completed, or with none, counting only tasks the caller can read; inside the notes visibility rule | as the notes list |
+
+## Calendar (`src/routes/calendarRoutes.ts`, see `CALENDAR.md`)
+
+| Action | Allowed | Rate limit |
+| --- | --- | --- |
+| Read (`GET /api/workspaces/:workspaceId/calendar`) | any member, Personal workspaces too. **Only what the caller can read**: tasks through `listTasksForRange` (`readableTasksWhere`; a task whose note the caller can't read shows with `noteHidden: true` and nothing of the note), notes through `readableNotesWhere` (never another person's private note; archived left out unless asked). Tags are the caller's own. Each task carries `canEdit` / `canChangeDate` (`canEditTask` / `canChangeTaskDueDate`), each note `canEdit` (`canEditNote`). Range up to 62 days (400 `CALENDAR_RANGE_TOO_LARGE`), at most 1,000 events (`truncated`). Not audited | 60 reads per minute per user (own limiter) |
+| Move a task to another day | the existing `PATCH /tasks/:taskId` with `{ dueDate }`: `canChangeTaskDueDate` (403 `TASK_DUE_DATE_FORBIDDEN`) | 60 writes (tasks) |
+| Create on a day | the existing `POST /tasks` (`dueDate`) and `POST /notes` (`noteDate`), with their own rules | as tasks / notes |
 
 ## Settings (`/api/users/me`, the logged-in user only)
 
@@ -417,7 +426,8 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | Assigning a task to anyone but yourself in a Personal workspace | 400 `In your Personal space, tasks can only be assigned to you.` |
 | A takeaway that isn't one of the task's note (or a note the caller can't see) | 400 `TAKEAWAY_NOT_IN_NOTE` |
 | Creating a task over 500 open ones in a workspace | 409 `TASK_LIMIT_REACHED` |
-| Changing a task field the caller's role can't change | 403 `TASK_EDIT_FORBIDDEN` / `TASK_STATUS_FORBIDDEN` / `TASK_ASSIGN_FORBIDDEN` / `TASK_DELETE_FORBIDDEN` |
+| Changing a task field the caller's role can't change | 403 `TASK_EDIT_FORBIDDEN` / `TASK_DUE_DATE_FORBIDDEN` / `TASK_STATUS_FORBIDDEN` / `TASK_ASSIGN_FORBIDDEN` / `TASK_DELETE_FORBIDDEN` |
+| A calendar range over 62 days | 400 `CALENDAR_RANGE_TOO_LARGE` |
 | Adding a deactivated account to a team, assigning it a task, or making it owner | 400 `MEMBER_DEACTIVATED` |
 | Wrong current password (Settings) | 400 `INVALID_CURRENT_PASSWORD` |
 | New password equal to the current one | 400 `SAME_PASSWORD` |

@@ -94,5 +94,7 @@ export type NoteDetail = Omit<
   rawContent: string;
   bullets: NoteItem[];
   takeaways: NoteItem[];
+  // The note's day (YYYY-MM-DD), shown on the calendar.
+  noteDate: string;
   permissions: NotePermissions;
 };

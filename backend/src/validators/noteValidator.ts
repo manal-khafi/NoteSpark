@@ -14,6 +14,7 @@ import {
   NOTE_TYPES,
   VISIBILITIES,
 } from "../types/noteTypes";
+import { isCalendarDate } from "../utils/calendarDate";
 import { foldText } from "../utils/searchText";
 import { tagFilterQuery } from "./tagValidator";
 
@@ -75,6 +76,8 @@ const noteType = z.enum(NOTE_TYPES, { error: "Choose a note type." });
 const visibility = z.enum(VISIBILITIES, { error: "Choose private or team." });
 const teamId = id("Choose a team to share this note with.");
 
+export const NOTE_DATE_ERROR = "Use a note date like 2026-03-18.";
+
 // The client never chooses the author, the workspace or the timestamps: anything else in the
 // body (authorId, userId, workspaceId, createdAt...) is refused with "Invalid request.".
 export const createNoteSchema = z
@@ -87,6 +90,9 @@ export const createNoteSchema = z
       teamId: teamId.optional(),
       bullets: items(MAX_BULLETS, BULLETS_ERROR).default([]),
       takeaways: items(MAX_TAKEAWAYS, TAKEAWAYS_ERROR).default([]),
+      // The note's day (a lecture or meeting date, YYYY-MM-DD), for the calendar. Today (UTC)
+      // when left out.
+      noteDate: z.string({ error: NOTE_DATE_ERROR }).refine(isCalendarDate, NOTE_DATE_ERROR).optional(),
     },
     { error: "Invalid request." },
   )

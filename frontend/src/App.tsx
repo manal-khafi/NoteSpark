@@ -12,6 +12,7 @@ import { WorkspaceActivity } from "./ActivityLog";
 import TagManager from "./TagManager";
 import ServerNotes from "./notes/ServerNotes";
 import ServerTasks from "./tasks/ServerTasks";
+import ServerCalendar from "./calendar/ServerCalendar";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -678,7 +679,17 @@ function WorkspaceApp() {
   };
   // Real accounts: "New note" opens the server notes editor (the demo creates a local note).
   const [startServerNote, setStartServerNote] = useState(false);
-  const clearStartServerNote = useCallback(() => setStartServerNote(false), []);
+  // A new note's day, when it comes from the calendar.
+  const [startServerNoteDate, setStartServerNoteDate] = useState<string | null>(null);
+  const clearStartServerNote = useCallback(() => {
+    setStartServerNote(false);
+    setStartServerNoteDate(null);
+  }, []);
+  const newServerNoteOn = useCallback((day: string) => {
+    setStartServerNoteDate(day);
+    setStartServerNote(true);
+    setPage("Notes");
+  }, []);
   // Real accounts: a note opened from a task, and a task opened from a notification.
   const [openServerNote, setOpenServerNote] = useState<number | null>(null);
   const clearOpenServerNote = useCallback(() => setOpenServerNote(null), []);
@@ -1185,11 +1196,14 @@ function WorkspaceApp() {
             <ServerNotes
               key={hub.space.serverId}
               startNew={startServerNote}
+              newNoteDate={startServerNoteDate}
               onStarted={clearStartServerNote}
               openNoteId={openServerNote}
               onOpenedNote={clearOpenServerNote}
               onNotify={notify}
             />
+          ) : page === "Calendar" && hub.serverSession && hub.space.serverId !== undefined ? (
+            <ServerCalendar key={hub.space.serverId} onOpenNote={openNoteFromTask} onNewNote={newServerNoteOn} onNotify={notify} />
           ) : page === "Tasks" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerTasks
               key={hub.space.serverId}

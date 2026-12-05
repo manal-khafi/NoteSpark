@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "../App";
-import { localNumber, t as tr, useI18n } from "../i18n";
+import { localDate, localNumber, t as tr, useI18n } from "../i18n";
+import { localToday } from "../calendar/calendarDates";
 import { relativeTime } from "../notificationText";
 import { useWorkspace } from "../WorkspaceHub";
 import { Dialog, ErrorText, LoadState, Spinner } from "../WorkspacePeople";
@@ -76,8 +77,11 @@ export default function NoteEditor({
   onOpen,
   onDeleted,
   onNotify,
+  newNoteDate,
 }: {
   noteId: number | null;
+  // A new note's day (from the calendar); the user's today when left out.
+  newNoteDate?: string;
   onBack: () => void;
   onCreated: (id: number) => void;
   onOpen: (id: number) => void;
@@ -202,6 +206,8 @@ export default function NoteEditor({
             ...(vis.visibility === "team" && vis.teamId ? { teamId: vis.teamId } : {}),
             bullets: toInput(current.bullets),
             takeaways: toInput(current.takeaways),
+            // The user's own day, not the server's (UTC) one.
+            noteDate: newNoteDate ?? localToday(),
           });
           onCreated(note.id);
         } else {
@@ -511,6 +517,13 @@ export default function NoteEditor({
         aria-invalid={!hasTitle && !isNew ? true : undefined}
         onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
       />
+
+      {(saved || newNoteDate) && (
+        <p className="subtle note-date">
+          <Icon name="calendar" size={14} />
+          {tr("Note date: {p0}", { p0: localDate(saved?.noteDate ?? newNoteDate!, { dateStyle: "long" }) })}
+        </p>
+      )}
 
       <div className="editor-metadata">
         <label htmlFor={ids.type} className="sr-only">

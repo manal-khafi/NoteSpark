@@ -23,6 +23,15 @@ import type { TestUser } from "./memberTestUtils";
 // Runs against the development database with unique users; afterAll deletes only what this
 // file created. Notifications and the audit log run for real; email is mocked.
 const queries = vi.hoisted(() => ({ count: 0 }));
+
+// Prisma sends query events asynchronously, a little after each query: wait until none has
+// arrived for 100 ms, so a count covers exactly one request (under a busy parallel run too).
+async function settle() {
+  for (let last = -1; last !== queries.count; ) {
+    last = queries.count;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+}
 vi.mock("../src/lib/prismaClient", async () => {
   const { PrismaClient } = await import("@prisma/client");
   const client = new PrismaClient({ log: [{ emit: "event", level: "query" }] });
@@ -55,7 +64,7 @@ type Task = {
   completedAt: string | null;
   description?: string | null;
   completedBy?: { id: number } | null;
-  permissions: { edit: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
+  permissions: { edit: boolean; changeDueDate: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
 };
 
 const TODAY = utcToday();
@@ -337,15 +346,15 @@ describe("permission table", () => {
     // An admin assigned a standalone task can edit, complete and reassign it, but not delete it.
     const t4 = await create(mate, base, { assignedToId: admin.id });
     expect((await patch(admin, base, t4.id, { title: "Edited" })).status).toBe(200);
-    expect((await get(admin, base, t4.id)).body.task.permissions).toEqual({ edit: true, changeStatus: true, assign: true, delete: false });
+    expect((await get(admin, base, t4.id)).body.task.permissions).toEqual({ edit: true, changeDueDate: true, changeStatus: true, assign: true, delete: false });
     expect((await call(admin).delete(`${base}/tasks/${t4.id}`)).status).toBe(403);
   });
 
   it("permissions in the response follow the table", async () => {
     const { admin, author, mate, base, task } = await teamTask();
-    expect((await get(author, base, task.id)).body.task.permissions).toEqual({ edit: true, changeStatus: true, assign: true, delete: true });
-    expect((await get(mate, base, task.id)).body.task.permissions).toEqual({ edit: true, changeStatus: true, assign: false, delete: false });
-    expect((await get(admin, base, task.id)).body.task.permissions).toEqual({ edit: false, changeStatus: false, assign: true, delete: true });
+    expect((await get(author, base, task.id)).body.task.permissions).toEqual({ edit: true, changeDueDate: true, changeStatus: true, assign: true, delete: true });
+    expect((await get(mate, base, task.id)).body.task.permissions).toEqual({ edit: true, changeDueDate: true, changeStatus: true, assign: false, delete: false });
+    expect((await get(admin, base, task.id)).body.task.permissions).toEqual({ edit: false, changeDueDate: false, changeStatus: false, assign: true, delete: true });
   });
 
   it("a takeaway can only be linked by someone who sees the note, and only one of that note", async () => {
@@ -484,9 +493,11 @@ describe("list", () => {
   it("uses the same number of queries for 3 tasks and 30 (no N+1)", async () => {
     const { author, mate, base, teamNote } = await setup();
     const count = async () => {
+      await settle();
       queries.count = 0;
       const res = await call(author).get(`${base}/tasks?limit=50&q=work`);
       expect(res.status).toBe(200);
+      await settle();
       return { queries: queries.count, tasks: res.body.tasks.length };
     };
     const add = async (n: number) => {
