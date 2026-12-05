@@ -13,7 +13,7 @@ list of actions are in `ACCESS_RULES.md` (Activity log).
 | `userId` | the actor (the person who did it); RESTRICT, so a user with entries can't be hard-deleted |
 | `workspaceId` | the workspace, or null for account events (and for `WORKSPACE_DELETED`) |
 | `action` | one of `AUDIT_ACTIONS` in `src/types/auditTypes.ts` |
-| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user` (later `note`, `task`, `tag`) |
+| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user` (later `note`, `task`) |
 | `metadata` | JSON: ids, names, roles, counts and flags, plus `actorName` and (if there is a target person) `targetUserId` and `targetName` |
 | `createdAt` | when |
 
@@ -22,7 +22,7 @@ metadata, in English, French or Arabic. No text is stored.
 
 ## Recording an action (for example from the notes and tasks module)
 
-1. The names are already reserved in `AUDIT_ACTIONS` (`NOTE_*`, `TASK_*`, `TAG_*`); add one there
+1. The names are already reserved in `AUDIT_ACTIONS` (`NOTE_*`, `TASK_*`); add one there
    if you need another.
 2. Call `record` **inside your transaction**, with its `tx`, after the change:
 
@@ -53,6 +53,14 @@ await prisma.$transaction(async (tx) => {
 5. Add the sentence for each new action in `frontend/src/auditText.ts` and the three locale files.
 
 Account events (no workspace) leave out `workspaceId`; they are shown to the user in Settings.
+
+## Tags are never recorded
+
+Tags are personal organisation data: each one belongs to one user, and workspace admins (who
+read the Activity log) must never see them. So creating, renaming, recoloring or deleting a tag,
+and putting tags on a note, write **no** audit entry. `TAG_CREATED`, `TAG_UPDATED` and
+`TAG_DELETED` stay reserved in `AUDIT_ACTIONS` and are deliberately unused; don't call `record`
+from `tagService.ts`. See `TAGS.md`.
 
 ## Retention
 

@@ -4,8 +4,8 @@ Who can do what in a workspace. The rules live in `src/policies/accessPolicies.t
 functions) and are enforced by `src/middlewares/accessMiddleware.ts` and the helpers in
 `src/services/accessService.ts`. Tests: `tests/accessPolicies.test.ts`, `tests/accessRoutes.test.ts`,
 `tests/workspaceRoutes.test.ts`, `tests/memberRoutes.test.ts`, `tests/teamRoutes.test.ts` and
-`tests/invitationRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
-`src/routes/teamRoutes.ts` and `src/routes/invitationRoutes.ts`.
+`tests/invitationRoutes.test.ts` and `tests/tagRoutes.test.ts`. Routes: `src/routes/workspaceRoutes.ts`, `src/routes/memberRoutes.ts`,
+`src/routes/teamRoutes.ts`, `src/routes/invitationRoutes.ts` and `src/routes/tagRoutes.ts`.
 
 ## Roles
 
@@ -175,6 +175,26 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
 
 When a team is deleted its notes become private (see Teams above), so only their author can read them.
 
+## Tags (`/api/workspaces/:workspaceId/...`, personal)
+
+A tag belongs to **one user in one workspace**. Nobody else ever sees it: not other members, not
+workspace admins or team leads, and not on a shared team note (each person sees only their own
+tags on it). Personal workspaces work the same way. Policies: `canManageTag` and `canTagNote`.
+Details and the helpers for the notes module: `TAGS.md`.
+
+| Action | Allowed | Rate limit |
+| --- | --- | --- |
+| List my tags (`GET /tags`) | any member; only the caller's own tags in this workspace, each with `noteCount` (only notes the caller can read now). Also returns `limits` | — |
+| Create a tag (`POST /tags { name, color? }`) | any member, for themselves. Name trimmed, inner spaces collapsed, 1 to 30 characters, no leading `#`; unique per user and workspace **in any case** (409 `TAG_EXISTS`); 100 per user per workspace (409 `TAG_LIMIT_REACHED`). `color`: `neutral` (default), `navy`, `teal`, `lightBlue`, `yellow`, `orange` | 60 writes per minute per user |
+| Rename / recolor (`PATCH /tags/:tagId { name?, color? }`) | the tag's owner only (`canManageTag`); anyone else 404. Same validation; a new name in another case of the same tag is allowed | same |
+| Delete (`DELETE /tags/:tagId`) | the tag's owner only; anyone else 404. Removes its links to notes, **never the notes** | same |
+| Replace my tags on a note (`PUT /notes/:noteId/tags { tagIds }`) | anyone who can **read** the note (`canTagNote` = `canReadNote`), otherwise 404 `Note not found.`. Every id must be one of the caller's tags in this workspace, otherwise 404 `Tag not found.` and nothing changes. At most 10 per note per user (400). Other people's tags on the note are untouched; the note itself (and its `updatedAt`) never changes | same |
+| Attach by name (`POST /notes/:noteId/tags { name, color? }`) | same as above. Uses the caller's tag with that name in any case (200), or creates it (201, counts toward the 100). 11th tag on the note: 409 `NOTE_TAG_LIMIT_REACHED`, and no tag is created | same |
+
+- A tag id of another user, of another workspace, unknown or malformed: always the same **404 `Tag not found.`**
+- Tags are never written to the activity log (admins must not see them), produce no notifications, and are never logged.
+- Deleting a note removes its tag links (database cascade). Deleting a workspace deletes its tags.
+
 ## Tasks (they belong to a note)
 
 Creating a task, assigning one, and an admin completing one all require that the caller **can
@@ -279,7 +299,8 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | teams | `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`, `TEAM_MEMBER_ADDED`, `TEAM_MEMBER_REMOVED`, `TEAM_ROLE_CHANGED` | the team actions (a rename to the same name or the same team role writes nothing; leaving a team yourself is recorded) |
 | invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |
 | account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account |
-| notes, tasks, tags | `NOTE_*`, `TASK_*`, `TAG_*` | reserved for the notes and tasks module |
+| notes, tasks | `NOTE_*`, `TASK_*` | reserved for the notes and tasks module |
+| tags | `TAG_*` | **never recorded**: tags are personal, so admins must not see them (the names stay reserved and unused) |
 
 - **Same transaction:** every entry is written inside the action's own transaction, so the
   action and its entry can't disagree. If the entry can't be written, the action is rolled
@@ -339,6 +360,10 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | Reactivating an account an administrator deactivated | 403 `ACCOUNT_DEACTIVATED_BY_ADMIN` |
 | Reactivating with Google using an old Google sign-in | 401 `GOOGLE_REAUTH_REQUIRED` |
 | Someone else's notification, or a missing one | 404 `Notification not found.` |
+| Someone else's tag, a tag of another workspace, or a missing one | 404 `Tag not found.` |
+| A tag name already used by the caller in this workspace, in any case | 409 `TAG_EXISTS` |
+| A 101st tag in a workspace | 409 `TAG_LIMIT_REACHED` |
+| More than 10 of the caller's tags on one note | 400 (`PUT`) / 409 `NOTE_TAG_LIMIT_REACHED` (`POST`) |
 | Answering someone else's invitation by id | 404 `Invitation not found.` |
 | Invalid notification list query (`limit` over 50, bad cursor...) | 400 |
 | Too many attempts | 429 |

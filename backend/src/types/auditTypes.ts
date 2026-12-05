@@ -30,7 +30,8 @@ export const AUDIT_ACTIONS = {
     "ACCOUNT_REACTIVATED",
     "GOOGLE_LINKED",
   ],
-  // Reserved for the notes, tasks and tags module.
+  // Reserved for the notes and tasks module. TAG_* stay unused: tags are personal and are never
+  // recorded (admins must not see them; see AUDIT_LOG.md).
   notes: ["NOTE_CREATED", "NOTE_UPDATED", "NOTE_DELETED", "NOTE_SHARED", "NOTE_ARCHIVED", "NOTE_RESTORED"],
   tasks: ["TASK_CREATED", "TASK_UPDATED", "TASK_DELETED", "TASK_ASSIGNED", "TASK_COMPLETED", "TASK_REOPENED"],
   tags: ["TAG_CREATED", "TAG_UPDATED", "TAG_DELETED"],

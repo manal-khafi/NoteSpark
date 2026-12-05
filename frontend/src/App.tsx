@@ -9,6 +9,7 @@ import WorkspaceInvitations from "./WorkspaceInvitations";
 import { ServerInvitation } from "./InvitationPage";
 import { NotificationBell, ServerNotificationsPage, useNotificationFeed } from "./NotificationCenter";
 import { WorkspaceActivity } from "./ActivityLog";
+import TagManager from "./TagManager";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -1642,7 +1643,10 @@ function WorkspaceApp() {
                   }}
                 />
               )}
-              {page === "Tags" && (
+              {page === "Tags" && hub.serverSession && hub.space.serverId !== undefined && (
+                <TagManager key={hub.space.serverId} search={search} onNotify={notify} />
+              )}
+              {page === "Tags" && !hub.serverSession && (
                 <>
                   <div className="panel tag-create">
                     <div>
