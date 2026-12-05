@@ -13,17 +13,17 @@ list of actions are in `ACCESS_RULES.md` (Activity log).
 | `userId` | the actor (the person who did it); RESTRICT, so a user with entries can't be hard-deleted |
 | `workspaceId` | the workspace, or null for account events (and for `WORKSPACE_DELETED`) |
 | `action` | one of `AUDIT_ACTIONS` in `src/types/auditTypes.ts` |
-| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user` (later `note`, `task`) |
+| `entityType`, `entityId` | what it was about: `workspace`, `member`, `team`, `invitation`, `user`, `note` (later `task`) |
 | `metadata` | JSON: ids, names, roles, counts and flags, plus `actorName` and (if there is a target person) `targetUserId` and `targetName` |
 | `createdAt` | when |
 
 The app builds the sentence ("Sara changed Omar's role to Admin") from the action and the
 metadata, in English, French or Arabic. No text is stored.
 
-## Recording an action (for example from the notes and tasks module)
+## Recording an action (for example from the tasks module)
 
-1. The names are already reserved in `AUDIT_ACTIONS` (`NOTE_*`, `TASK_*`); add one there
-   if you need another.
+1. The names are already reserved in `AUDIT_ACTIONS` (`TASK_*`); add one there if you need
+   another.
 2. Call `record` **inside your transaction**, with its `tx`, after the change:
 
 ```ts
@@ -53,6 +53,18 @@ await prisma.$transaction(async (tx) => {
 5. Add the sentence for each new action in `frontend/src/auditText.ts` and the three locale files.
 
 Account events (no workspace) leave out `workspaceId`; they are shown to the user in Settings.
+
+## Notes: team notes only
+
+`noteService.ts` records `NOTE_CREATED`, `NOTE_DELETED` and `NOTE_VISIBILITY_CHANGED`
+(`NOTE_RECORDED_ACTIONS`), and only when a **team** note is involved: creating a team note,
+deleting one, and sharing a note with a team, moving it to another team or making a team note
+private. A private note is never recorded, whatever happens to it, and edits, pins and archives
+are never recorded. The metadata holds `noteId`, a `noteTitle` snapshot (passed through
+`safeName`, so addresses and links become `…` and a title can never block a save), team ids
+and names, and `fromVisibility` / `toVisibility`. **Never the content**, bullets or takeaways.
+`NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED` and `NOTE_RESTORED` stay reserved and unused.
+The entries are written in the note action's transaction, like every other entry.
 
 ## Tags are never recorded
 

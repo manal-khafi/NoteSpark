@@ -99,6 +99,9 @@
 .activity-icon.invitations {
   background: #fde7d3;
 }
+.activity-icon.notes {
+  background: #dcf0f6;
+}
 .activity-icon.account {
   background: #ecf2f5;
 }

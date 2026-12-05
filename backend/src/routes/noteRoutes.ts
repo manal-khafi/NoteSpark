@@ -1,0 +1,21 @@
+import { Router } from "express";
+import { getNotes, getOneNote, patchNote, postDuplicate, postNote, removeNote } from "../controllers/noteController";
+import { loadWorkspaceContext } from "../middlewares/accessMiddleware";
+import { requireAuth } from "../middlewares/authMiddleware";
+import { noteReadLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
+import { validateBody } from "../middlewares/validateMiddleware";
+import { createNoteSchema, duplicateNoteSchema, updateNoteSchema } from "../validators/noteValidator";
+
+// Mounted at /api/workspaces/:workspaceId. Any member (Personal workspaces too); what each one
+// can do is decided per note by the access policies (ACCESS_RULES.md, Notes). The tags of a
+// note have their own routes (tagRoutes: PUT / POST /notes/:noteId/tags).
+export const noteRoutes = Router({ mergeParams: true });
+const read = [requireAuth, loadWorkspaceContext, noteReadLimiter];
+const write = [requireAuth, loadWorkspaceContext, noteWriteLimiter];
+
+noteRoutes.get("/notes", ...read, getNotes);
+noteRoutes.post("/notes", ...write, validateBody(createNoteSchema), postNote);
+noteRoutes.get("/notes/:noteId", ...read, getOneNote);
+noteRoutes.patch("/notes/:noteId", ...write, validateBody(updateNoteSchema), patchNote);
+noteRoutes.delete("/notes/:noteId", ...write, removeNote);
+noteRoutes.post("/notes/:noteId/duplicate", ...write, validateBody(duplicateNoteSchema), postDuplicate);

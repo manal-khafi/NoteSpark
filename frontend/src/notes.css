@@ -1,0 +1,180 @@
+/* Notes for real accounts (src/notes/*). Builds on the demo's note card and editor styles in
+   index.css, so both look the same. Logical properties keep it right in Arabic (RTL).
+   Palette: navy #023047, teal #219EBC, light blue #8ECAE6, yellow #FFB703, orange #FB8500. */
+
+.server-notes-grid,
+.note-card-tags {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.server-notes-grid > li {
+  min-width: 0;
+  display: flex;
+}
+.server-note-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+}
+.server-note-card:focus-within {
+  outline: 3px solid #fb8500;
+  outline-offset: 3px;
+}
+.server-note-card.is-archived {
+  border-top-color: #b8c4cc;
+  background: #fbfcfd;
+}
+/* The title button covers the whole card, so a click anywhere opens the note, while keyboard
+   and screen reader users get one clear control. */
+.note-card-open {
+  all: unset;
+  cursor: pointer;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.note-card-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.note-card-open:focus-visible {
+  outline: none;
+}
+.note-card-flags {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.note-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 600;
+  color: #9a5a00;
+}
+.note-card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.note-card-counts {
+  font-size: 9px;
+  color: #6b8291;
+  margin-top: 10px;
+}
+.server-note-card .note-card-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.note-card-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.note-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.note-visibility.team {
+  color: #1a7f99;
+}
+.note-author {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Filters */
+.notes-toolbar .filter-group {
+  flex-wrap: wrap;
+}
+.notes-tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.notes-tag-filter .tag-picker {
+  flex: 1 1 320px;
+  max-width: 560px;
+}
+.notes-results {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.notes-more {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+/* Editor */
+.server-editor .saved-status {
+  margin-inline-start: auto;
+  margin-left: unset;
+}
+.note-save-dirty,
+.note-save-saving {
+  color: #9a5a00;
+}
+.note-save-dirty > span,
+.note-save-saving > span {
+  background: #ffb703 !important;
+}
+.note-save-error,
+.note-save-conflict {
+  color: #b3541e;
+  font-weight: 600;
+}
+.note-save-error > span,
+.note-save-conflict > span {
+  background: #fb8500 !important;
+}
+.note-banners {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.note-meta {
+  font-size: 10px;
+}
+.note-hint {
+  margin-top: 8px;
+  font-size: 10px;
+}
+.note-tags-row {
+  margin: 18px 0 22px;
+  max-width: 640px;
+}
+.note-save-error {
+  margin-bottom: 18px;
+}
+.note-items-empty {
+  font-size: 10px;
+  margin-bottom: 8px;
+}
+.server-editor .editable-item textarea[readonly],
+.server-editor .raw-textarea[readonly],
+.server-editor .note-title-input[readonly] {
+  background: transparent;
+}

@@ -50,6 +50,12 @@ export function canDeleteNote(access: WorkspaceAccess, note: NoteResource): bool
   return canEditNote(access, note);
 }
 
+// Sharing a note with a team or making it private again: its author only (never admins, even
+// though they can edit team notes). Where it may go is canShareNoteWithTeam below.
+export function canChangeNoteVisibility(access: WorkspaceAccess, note: NoteResource): boolean {
+  return inWorkspace(access, note) && ownsNote(access, note);
+}
+
 // The owner, with a team of the same workspace that the owner belongs to.
 // Never in a personal workspace (it has no teams).
 export function canShareNoteWithTeam(

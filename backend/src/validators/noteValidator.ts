@@ -1,0 +1,176 @@
+import { z } from "zod";
+import {
+  MAX_BULLETS,
+  MAX_TAKEAWAYS,
+  NOTE_CONTENT_MAX,
+  NOTE_ITEM_MAX,
+  NOTE_PAGE_DEFAULT,
+  NOTE_PAGE_MAX,
+  NOTE_SORTS,
+  NOTE_TITLE_MAX,
+  NOTE_TYPES,
+  VISIBILITIES,
+} from "../types/noteTypes";
+import { tagFilterQuery } from "./tagValidator";
+
+// Plain text only: stored as given (trimmed), never as HTML; the app shows it as text.
+// Postgres text can't hold NUL characters, so they are refused.
+
+export const TITLE_ERROR = `Use a title between 1 and ${NOTE_TITLE_MAX} characters.`;
+export const CONTENT_ERROR = `Your notes can be up to ${NOTE_CONTENT_MAX.toLocaleString("en-US")} characters.`;
+export const ITEM_ERROR = `Each item can be up to ${NOTE_ITEM_MAX.toLocaleString("en-US")} characters.`;
+export const BULLETS_ERROR = `A note can have up to ${MAX_BULLETS} bullet points.`;
+export const TAKEAWAYS_ERROR = `A note can have up to ${MAX_TAKEAWAYS} key takeaways.`;
+export const TEAM_REQUIRED = "Choose a team to share this note with.";
+export const TEAM_NOT_ALLOWED = "A private note has no team.";
+export const TEAM_NEEDS_VISIBILITY = "Send visibility with teamId.";
+export const NOTE_UPDATE_EMPTY = "Nothing to change.";
+
+const chars = (value: string) => Array.from(value).length;
+const noNul = (value: string) => !value.includes("\u0000");
+
+const id = (message: string) =>
+  z.number({ error: message }).int(message).positive(message).max(2_147_483_647, message);
+
+// One line: runs of spaces (and new lines) become one space.
+const title = z
+  .string({ error: TITLE_ERROR })
+  .transform((value) => value.replace(/\s+/g, " ").trim())
+  .refine((value) => value.length > 0 && chars(value) <= NOTE_TITLE_MAX, TITLE_ERROR)
+  .refine(noNul, TITLE_ERROR);
+
+const rawContent = z
+  .string({ error: CONTENT_ERROR })
+  .transform((value) => value.trim())
+  .refine((value) => chars(value) <= NOTE_CONTENT_MAX && noNul(value), CONTENT_ERROR);
+
+const itemContent = z
+  .string({ error: ITEM_ERROR })
+  .transform((value) => value.trim())
+  .refine((value) => value.length > 0 && chars(value) <= NOTE_ITEM_MAX && noNul(value), ITEM_ERROR);
+
+// A bullet or takeaway: a string (a new item), or { id?, content } to keep an existing item's id.
+const item = z.preprocess(
+  (value) => (typeof value === "string" ? { content: value } : value),
+  z.strictObject({ id: id("Unknown item.").optional(), content: itemContent }, { error: ITEM_ERROR }),
+);
+
+const items = (max: number, message: string) =>
+  z
+    .array(item, { error: message })
+    .max(max, message)
+    .refine((list) => {
+      const ids = list.flatMap((entry) => (entry.id ? [entry.id] : []));
+      return new Set(ids).size === ids.length;
+    }, "Each item can appear only once.");
+
+const noteType = z.enum(NOTE_TYPES, { error: "Choose a note type." });
+const visibility = z.enum(VISIBILITIES, { error: "Choose private or team." });
+const teamId = id("Choose a team to share this note with.");
+
+// The client never chooses the author, the workspace or the timestamps: anything else in the
+// body (authorId, userId, workspaceId, createdAt...) is refused with "Invalid request.".
+export const createNoteSchema = z
+  .strictObject(
+    {
+      title,
+      noteType: noteType.default("general"),
+      rawContent: rawContent.default(""),
+      visibility: visibility.default("private"),
+      teamId: teamId.optional(),
+      bullets: items(MAX_BULLETS, BULLETS_ERROR).default([]),
+      takeaways: items(MAX_TAKEAWAYS, TAKEAWAYS_ERROR).default([]),
+    },
+    { error: "Invalid request." },
+  )
+  .refine((body) => body.visibility !== "team" || body.teamId !== undefined, TEAM_REQUIRED)
+  .refine((body) => body.visibility !== "private" || body.teamId === undefined, TEAM_NOT_ALLOWED)
+  // A new note has no items yet, so ids mean nothing here.
+  .refine((body) => [...body.bullets, ...body.takeaways].every((entry) => !entry.id), "Unknown item.");
+
+export const updateNoteSchema = z
+  .strictObject(
+    {
+      title: title.optional(),
+      noteType: noteType.optional(),
+      rawContent: rawContent.optional(),
+      visibility: visibility.optional(),
+      // null (or left out) with visibility private.
+      teamId: teamId.nullable().optional(),
+      isPinned: z.boolean({ error: "isPinned must be true or false." }).optional(),
+      isArchived: z.boolean({ error: "isArchived must be true or false." }).optional(),
+      bullets: items(MAX_BULLETS, BULLETS_ERROR).optional(),
+      takeaways: items(MAX_TAKEAWAYS, TAKEAWAYS_ERROR).optional(),
+      // The note's updatedAt as the client last saw it: 409 NOTE_CONFLICT when it has changed since.
+      expectedUpdatedAt: z.iso.datetime({ error: "Invalid expectedUpdatedAt." }).optional(),
+    },
+    { error: "Invalid request." },
+  )
+  .refine(
+    ({ expectedUpdatedAt: _ignored, ...changes }) => Object.values(changes).some((value) => value !== undefined),
+    NOTE_UPDATE_EMPTY,
+  )
+  .refine((body) => body.teamId === undefined || body.visibility !== undefined, TEAM_NEEDS_VISIBILITY)
+  .refine((body) => body.visibility !== "team" || typeof body.teamId === "number", TEAM_REQUIRED)
+  .refine((body) => body.visibility !== "private" || !body.teamId, TEAM_NOT_ALLOWED);
+
+export const duplicateNoteSchema = z.strictObject({ title: title.optional() }, { error: "Invalid request." });
+
+// ---------------------------------------------------------------------------
+// GET /notes
+
+const LIMIT_ERROR = `limit must be a number from 1 to ${NOTE_PAGE_MAX}.`;
+const bool = (name: string) =>
+  z.enum(["true", "false"], { error: `${name} must be true or false.` }).transform((value) => value === "true");
+// An ISO date (2026-03-18) or date and time.
+const date = (label: string) =>
+  z
+    .string({ error: `Invalid ${label} date.` })
+    .regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2}))?$/, `Invalid ${label} date.`)
+    .transform((value) => new Date(value))
+    .refine((value) => !Number.isNaN(value.getTime()), `Invalid ${label} date.`);
+const numericId = (message: string) =>
+  z.string({ error: message }).regex(/^[1-9]\d{0,9}$/, message).transform(Number).pipe(id(message));
+
+export const listNotesQuery = z
+  .strictObject(
+    {
+      visibility: visibility.optional(),
+      teamId: numericId("Invalid teamId.").optional(),
+      noteType: noteType.optional(),
+      // false (default): active notes; true: archived only; all: both.
+      archived: z.enum(["true", "false", "all"], { error: "archived must be true, false or all." }).default("false"),
+      pinned: bool("pinned").optional(),
+      // "me" or a member's id.
+      authorId: z.union([z.literal("me"), numericId("Invalid authorId.")]).optional(),
+      createdFrom: date("createdFrom").optional(),
+      createdTo: date("createdTo").optional(),
+      tagId: z.string().optional(),
+      tagIds: z.string().optional(),
+      tagMatch: z.string().optional(),
+      sort: z.enum(NOTE_SORTS, { error: "sort must be updatedAt, createdAt or title." }).default("updatedAt"),
+      // Default: newest first for dates, A to Z for titles.
+      order: z.enum(["asc", "desc"], { error: "order must be asc or desc." }).optional(),
+      limit: z.coerce
+        .number({ error: LIMIT_ERROR })
+        .int(LIMIT_ERROR)
+        .min(1, LIMIT_ERROR)
+        .max(NOTE_PAGE_MAX, LIMIT_ERROR)
+        .default(NOTE_PAGE_DEFAULT),
+      cursor: z.string().max(500, "Invalid cursor.").optional(),
+    },
+    { error: "Unknown filter." },
+  )
+  .transform(({ tagId, tagIds, tagMatch, ...rest }, ctx) => {
+    const tags = tagFilterQuery.safeParse({ tagId, tagIds, tagMatch });
+    if (!tags.success) {
+      ctx.addIssue({ code: "custom", message: tags.error.issues[0]?.message ?? "Invalid tag filter." });
+      return z.NEVER;
+    }
+    return { ...rest, order: rest.order ?? (rest.sort === "title" ? "asc" : "desc"), tags: tags.data };
+  });
+
+export type CreateNoteInput = z.infer<typeof createNoteSchema>;
+export type UpdateNoteInput = z.infer<typeof updateNoteSchema>;
+export type NoteItemInput = { id?: number; content: string };
+export type ListNotesQuery = z.infer<typeof listNotesQuery>;
