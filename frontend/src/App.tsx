@@ -554,7 +554,7 @@ export default function App() {
 
 function WorkspaceApp() {
   const hub = useWorkspace();
-  const { user, space, team, role, authMode, setAuthMode } = hub;
+  const { user, space, team, role, authMode } = hub;
   const personal = space.personal;
   const [allNotes, setNotes] = useScopedState("notes");
   const [allTasks, setTasks] = useScopedState("tasks");
@@ -971,7 +971,6 @@ function WorkspaceApp() {
             onGoogleCredential={hub.signInWithGoogleOutcome}
             onReactivate={hub.reactivate}
             notice={hub.authNotice}
-            onExplore={() => setAuthMode(null)}
           />
         </div>
       </div>
@@ -1161,7 +1160,7 @@ function WorkspaceApp() {
                     }}
                   >
                     <Icon name="logout" size={16} />
-                    {tr("Sign out / View login")}
+                    {tr("Sign out")}
                   </button>
                 </div>
               )}

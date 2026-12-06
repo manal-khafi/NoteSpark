@@ -160,7 +160,6 @@ export default function AuthFlow({
   initialMode,
   onComplete,
   onGoogleCredential,
-  onExplore,
   brand,
   invitedEmail = "",
   verifyToken = null,
@@ -175,7 +174,6 @@ export default function AuthFlow({
   onReactivate: (input: { email: string; password: string } | { credential: string }) => Promise<string>;
   // A message for the login screen, such as "Your account is deactivated".
   notice?: string;
-  onExplore: () => void;
   brand: ReactNode;
   invitedEmail?: string;
   // Token from a verification link, when the app was opened from one.
@@ -857,10 +855,6 @@ export default function AuthFlow({
           </button>
         )
       )}
-      <button type="button" className="text-button" onClick={onExplore}>
-        {tr("Explore the demo instead ")}
-        <span aria-hidden="true">→</span>
-      </button>
     </form>
   );
 }

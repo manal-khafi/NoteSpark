@@ -1246,15 +1246,6 @@ export default function WorkspaceHub({
                   <option value="invalid">{tr("Invalid link")}</option>
                 </select>
               </label>
-              {signedIn && (
-                <button
-                  className="text-button"
-                  disabled={inviteBusy}
-                  onClick={() => setSignedIn(false)}
-                >
-                  {tr("Demo: view while logged out")}
-                </button>
-              )}
             </div>
             <p className="hub-fineprint">
               {tr("Simulated invitation. Links work only in this open demo session.")}

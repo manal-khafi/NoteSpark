@@ -27,7 +27,6 @@ const notoSansArabic = Noto_Sans_Arabic({
 
 export const metadata: Metadata = {
   title: "NoteSpark",
-  icons: { icon: "/favicon.png" },
 };
 
 // lang and dir are set by the app (i18n.tsx) once it knows the saved language.
