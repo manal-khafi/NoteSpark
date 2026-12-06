@@ -12,7 +12,7 @@
     "start": "next start -p 5173",
     "typecheck": "tsc --noEmit",
     "format": "oxfmt",
-    "test": "node --test src/workspaceAccess.test.ts src/calendar/calendarDates.test.ts"
+    "test": "node --test src/workspaceAccess.test.ts src/calendar/calendarDates.test.ts src/notes/aiSourceLabel.test.ts"
   },
   "dependencies": {
     "axios": "^1.21.1",

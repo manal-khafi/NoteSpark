@@ -15,19 +15,16 @@ function checkProductionSettings(): void {
 // One line about the optional features, without any value.
 async function reportFeatures(): Promise<void> {
   const { envConfig } = await import("./config/envConfig");
-  let ai = "not configured";
-  if (process.env.AI_SERVICE_URL?.trim()) {
-    try {
-      const headers: Record<string, string> = envConfig.aiService.token ? { Authorization: `Bearer ${envConfig.aiService.token}` } : {};
-      const response = await fetch(`${envConfig.aiService.url}/health`, { headers, signal: AbortSignal.timeout(3_000) });
-      ai = response.ok ? "reachable" : "not reachable";
-    } catch {
-      ai = "not reachable";
-    }
-  }
+  const { diagnoseAiService } = await import("./services/aiService");
+  const ai = await diagnoseAiService().catch(() => null);
+  const aiText = !ai || !ai.configured
+    ? "not configured"
+    : !ai.reachable
+      ? "not reachable"
+      : `reachable, token ${ai.authOk === true ? "accepted" : ai.authOk === false ? "REJECTED" : "not checked"}, mode ${ai.mode}`;
   console.log(
     `Features: Google sign-in ${envConfig.googleClientId ? "on" : "off"}; email ${envConfig.email.provider}; ` +
-      `AI service ${ai}; trust proxy ${envConfig.trustProxy}; IP debug ${envConfig.ipDebug ? "ON" : "off"}.`,
+      `AI service ${aiText}; trust proxy ${envConfig.trustProxy}; IP debug ${envConfig.ipDebug ? "ON" : "off"}.`,
   );
 }
 

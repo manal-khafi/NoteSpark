@@ -217,3 +217,15 @@ export const aiStatusLimiter = perUserMinuteLimiter(60);
 export const calendarReadLimiter = perUserMinuteLimiter(60);
 // Dashboard: 60 reads a minute per user (its own count).
 export const dashboardReadLimiter = perUserMinuteLimiter(60);
+
+// GET /api/health/ai calls the AI service: 30 a minute per IP (the result is also cached 10 s).
+export const healthAiLimiter = rateLimit({
+  windowMs: 60_000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skip: () => envConfig.isTest,
+  handler: (_req, res) => {
+    res.status(429).json({ message: "Too many requests. Please wait a moment and try again." });
+  },
+});

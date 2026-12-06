@@ -108,6 +108,16 @@ export type AiSuggestedTask = {
 // Who built the suggestions: an external model, the AI service's own rules, or (the AI service
 // was not available) the backend's basic rules. See backend/AI.md.
 export type AiSource = "llm" | "ai-service-heuristic" | "backend-fallback";
+// Why the backend built the suggestions itself (backend-fallback), or llm_fallback when the AI
+// service's own rules answered because its model failed. Categories only, never details.
+export type AiFallbackReason =
+  | "not_configured"
+  | "unreachable"
+  | "timeout"
+  | "unauthorized"
+  | "bad_response"
+  | "invalid_payload"
+  | "llm_fallback";
 
 export type StructureNoteInput = {
   language?: "en" | "fr" | "ar";
@@ -120,6 +130,7 @@ export type StructurePreview = {
   suggestions: { bullets: string[]; takeaways: string[]; tasks: AiSuggestedTask[] };
   source: AiSource;
   fallbackUsed: boolean;
+  fallbackReason?: AiFallbackReason;
   truncated: boolean;
   contentLimit: number;
   noteUpdatedAt: string;

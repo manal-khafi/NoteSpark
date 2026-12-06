@@ -2,7 +2,6 @@ import type { NoteDetail } from "./noteTypes";
 import type { TaskDetail } from "./taskTypes";
 
 export const AI_MAX_TASKS = 20;
-export const AI_DEFAULT_TIMEOUT_MS = 8_000;
 export const AI_RATE_LIMIT_PER_MIN = 15;
 export const AI_APPLY_RATE_LIMIT_PER_MIN = 30;
 // At most this many characters of rawContent are sent to the AI service; the rest is cut.
@@ -15,7 +14,17 @@ export type AiProvider = "openai_compatible" | "heuristic";
 // model configured, not allowed, or the model failed). backend-fallback: the AI service was
 // unreachable, slow or invalid, and the backend's basic rules built it.
 export type AiSource = "llm" | "ai-service-heuristic" | "backend-fallback";
-export type FallbackReason = "unavailable" | "timeout" | "invalid_response" | "llm_fallback";
+// Why the result did not come from the external model, when it did not (safe to show and log):
+// - not_configured: no AI_SERVICE_URL in production;
+// - unreachable: no connection (DNS, refused, reset: wrong host, port, BIND or private network);
+// - timeout: no answer within AI_SERVICE_TIMEOUT_MS;
+// - unauthorized: the AI service answered 401/403 (AI_SERVICE_TOKEN differs or is missing);
+// - bad_response: any other non-2xx status;
+// - invalid_payload: a 2xx answer that is not valid JSON or not the expected shape;
+// - llm_fallback: the AI service answered, but its external model failed (its rules answered).
+export const AI_SERVICE_FAILURES = ["not_configured", "unreachable", "timeout", "unauthorized", "bad_response", "invalid_payload"] as const;
+export type AiServiceFailure = (typeof AI_SERVICE_FAILURES)[number];
+export type FallbackReason = AiServiceFailure | "llm_fallback";
 export type AiMode = "local" | "external";
 
 export type AiSuggestedTask = {
@@ -65,3 +74,12 @@ export type ApplyStructureResult = {
 };
 
 export type AiStatus = { mode: AiMode };
+
+// GET /api/health/ai: no URL, host, token or model, only yes/no answers.
+export type AiServiceDiagnosis = {
+  configured: boolean;
+  reachable: boolean;
+  // null: not checked (unreachable) or the AI service is too old to have /api/v1/auth-check.
+  authOk: boolean | null;
+  mode: "heuristic" | "llm" | null;
+};

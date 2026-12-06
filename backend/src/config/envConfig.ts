@@ -74,6 +74,10 @@ export const envConfig = {
   },
   // Python Flask AI service (I2). Optional: falls back gracefully if unavailable or unconfigured.
   aiService: {
+    // Production uses the AI service only when AI_SERVICE_URL is set (never a localhost default).
+    get configured(): boolean {
+      return Boolean(process.env.AI_SERVICE_URL?.trim()) || process.env.NODE_ENV !== "production";
+    },
     get url(): string {
       return (process.env.AI_SERVICE_URL?.trim() || DEV_AI_SERVICE_URL).replace(/\/+$/, "");
     },

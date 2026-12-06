@@ -72,6 +72,14 @@ def create_app(test_config: dict | None = None) -> Flask:
             }
         ), 200
 
+    @app.get("/api/v1/auth-check")
+    def auth_check():
+        # Lets the backend check its AI_SERVICE_TOKEN without sending a note (/health is open).
+        cfg: AiConfig = app.config["AI_CONFIG"]
+        if not _authorized(cfg):
+            return jsonify({"message": "Unauthorized."}), 401
+        return jsonify({"status": "ok"}), 200
+
     @app.post("/api/v1/notes/structure")
     def structure():
         cfg: AiConfig = app.config["AI_CONFIG"]

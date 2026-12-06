@@ -111,16 +111,16 @@ describe("structure: a preview that never changes the note", () => {
       { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "openai_compatible")), source: "llm", fallbackUsed: false },
       { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "heuristic")), source: "ai-service-heuristic", fallbackUsed: false },
       { mock: () => mockFlaskJson(flaskBody(SUGGESTION, "heuristic", true)), source: "ai-service-heuristic", fallbackUsed: true, reason: "llm_fallback" },
-      { mock: () => mockFlaskJson({ ...SUGGESTION, unexpected: 1 }), source: "backend-fallback", fallbackUsed: true, reason: "invalid_response" },
-      { mock: () => mockFlaskJson({ message: "Unauthorized." }, 401), source: "backend-fallback", fallbackUsed: true, reason: "invalid_response" },
-      { mock: () => mockFlaskJson({ message: "AI service error." }, 500), source: "backend-fallback", fallbackUsed: true, reason: "unavailable" },
+      { mock: () => mockFlaskJson({ ...SUGGESTION, unexpected: 1 }), source: "backend-fallback", fallbackUsed: true, reason: "invalid_payload" },
+      { mock: () => mockFlaskJson({ message: "Unauthorized." }, 401), source: "backend-fallback", fallbackUsed: true, reason: "unauthorized" },
+      { mock: () => mockFlaskJson({ message: "AI service error." }, 500), source: "backend-fallback", fallbackUsed: true, reason: "bad_response" },
       {
         mock: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Object.assign(new Error("slow"), { name: "TimeoutError" }))),
         source: "backend-fallback",
         fallbackUsed: true,
         reason: "timeout",
       },
-      { mock: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED"))), source: "backend-fallback", fallbackUsed: true, reason: "unavailable" },
+      { mock: () => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("ECONNREFUSED"))), source: "backend-fallback", fallbackUsed: true, reason: "unreachable" },
     ];
     for (const c of cases) {
       c.mock();
@@ -210,6 +210,104 @@ describe("structure: a preview that never changes the note", () => {
     for (const body of [{ mode: "replace" }, { saveTasks: true }, { rawContent: "x" }, { allowExternal: "yes" }]) {
       expect((await structure(author, base, note.id, body)).status).toBe(400);
     }
+  });
+});
+
+// Node's fetch wraps network errors: TypeError("fetch failed") with the system code in `cause`.
+const networkError = (code: string) => Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error(`connect ${code}`), { code }) });
+
+describe("AI service failures: one category each, one safe log line, a precise reason for the banner", () => {
+  const saved = { url: process.env.AI_SERVICE_URL, nodeEnv: process.env.NODE_ENV };
+  afterEach(() => {
+    if (saved.url === undefined) delete process.env.AI_SERVICE_URL;
+    else process.env.AI_SERVICE_URL = saved.url;
+    process.env.NODE_ENV = saved.nodeEnv;
+  });
+
+  async function failWith(mock: () => void) {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base, { title: "PRIVATE_TITLE", rawContent: "PRIVATE_CONTENT about the launch.\nTODO: PRIVATE_TASK." });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    warn.mockClear();
+    mock();
+    const res = await structure(author, base, note.id);
+    expect(res.status).toBe(200);
+    expect(res.body.source).toBe("backend-fallback");
+    expect(res.body.fallbackUsed).toBe(true);
+    expect(res.body.suggestions.bullets.length).toBeGreaterThan(0);
+    const lines = warn.mock.calls.map((args) => args.join(" ")).filter((line) => line.includes("ai_service_call_failed"));
+    expect(lines).toHaveLength(1);
+    const logged = JSON.parse(lines[0]);
+    // Never the token, the note or its title.
+    expect(lines[0]).not.toMatch(/PRIVATE_|test-shared-token|Bearer/);
+    return { reason: res.body.fallbackReason, logged };
+  }
+
+  it.each([
+    ["ECONNREFUSED (wrong port or BIND)", "ECONNREFUSED"],
+    ["ENOTFOUND (wrong private host name)", "ENOTFOUND"],
+    ["EAI_AGAIN (DNS not ready)", "EAI_AGAIN"],
+    ["ECONNRESET", "ECONNRESET"],
+  ])("unreachable: %s", async (_label, code) => {
+    process.env.AI_SERVICE_URL = "http://ai-service.railway.internal:5000/";
+    process.env.AI_SERVICE_TOKEN = "test-shared-token";
+    const { reason, logged } = await failWith(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(networkError(code))));
+    expect(reason).toBe("unreachable");
+    expect(logged).toEqual({ level: "warn", event: "ai_service_call_failed", reason: "unreachable", code, target: "ai-service.railway.internal:5000" });
+  });
+
+  it("unreachable: the code is read from several tried addresses (IPv4 and IPv6)", async () => {
+    const error = Object.assign(new TypeError("fetch failed"), { cause: { name: "AggregateError", errors: [{ code: "ECONNREFUSED" }, { code: "ECONNREFUSED" }] } });
+    const { reason, logged } = await failWith(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(error)));
+    expect(reason).toBe("unreachable");
+    expect(logged.code).toBe("ECONNREFUSED");
+  });
+
+  it("timeout", async () => {
+    const { reason, logged } = await failWith(() => vi.stubGlobal("fetch", vi.fn().mockRejectedValue(Object.assign(new Error("slow"), { name: "TimeoutError" }))));
+    expect(reason).toBe("timeout");
+    expect(logged).toMatchObject({ reason: "timeout" });
+    expect(logged).not.toHaveProperty("status");
+  });
+
+  it.each([401, 403])("unauthorized: %i (the tokens differ)", async (status) => {
+    process.env.AI_SERVICE_TOKEN = "test-shared-token";
+    const { reason, logged } = await failWith(() => mockFlaskJson({ message: "Unauthorized." }, status));
+    expect(reason).toBe("unauthorized");
+    expect(logged).toMatchObject({ reason: "unauthorized", status });
+  });
+
+  it.each([400, 404, 413, 500, 502, 503])("bad_response: %i", async (status) => {
+    const { reason, logged } = await failWith(() => mockFlaskJson({ message: "x" }, status));
+    expect(reason).toBe("bad_response");
+    expect(logged).toMatchObject({ reason: "bad_response", status });
+  });
+
+  it("invalid_payload: not JSON, or not the expected shape", async () => {
+    const notJson = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => { throw new SyntaxError("Unexpected token <"); } });
+    expect((await failWith(() => vi.stubGlobal("fetch", notJson))).reason).toBe("invalid_payload");
+    expect((await failWith(() => mockFlaskJson({ bullets: "not a list" }))).reason).toBe("invalid_payload");
+  });
+
+  it("not_configured: production without AI_SERVICE_URL never calls a localhost default", async () => {
+    delete process.env.AI_SERVICE_URL;
+    process.env.NODE_ENV = "production";
+    const fetchMock = vi.fn();
+    const { reason, logged } = await failWith(() => vi.stubGlobal("fetch", fetchMock));
+    process.env.NODE_ENV = saved.nodeEnv;
+    expect(reason).toBe("not_configured");
+    expect(logged.reason).toBe("not_configured");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("an answer from the AI service is never replaced by the backend's basic structure", async () => {
+    const { author, base } = await setup();
+    const note = await makeNote(author, base);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mockFlaskJson(flaskBody(SUGGESTION, "heuristic", true));
+    const res = await structure(author, base, note.id);
+    expect(res.body).toMatchObject({ source: "ai-service-heuristic", fallbackUsed: true, fallbackReason: "llm_fallback" });
+    expect(warn.mock.calls.flat().join(" ")).not.toContain("ai_service_call_failed");
   });
 });
 

@@ -5,6 +5,8 @@ import {
   AI_CONTENT_LIMIT,
   AI_MAX_TASKS,
   type AiLanguage,
+  type AiServiceDiagnosis,
+  type AiServiceFailure,
   type AiSource,
   type AiStatus,
   type AiSuggestedTask,
@@ -176,10 +178,46 @@ function aiHeaders(): Record<string, string> {
   return headers;
 }
 
-function backendFallback(rawContent: string, reason: FallbackReason, language?: AiLanguage): AiFetchResult {
-  // The reason only (never content): see backend/AI.md.
-  console.warn(`AI service fallback (${reason})`);
-  return { payload: buildFallbackStructure(rawContent, language), source: "backend-fallback", fallbackUsed: true, fallbackReason: reason };
+// "host:port" of the AI service, for logs: never the path, the token or anything else.
+export function aiServiceTarget(url = envConfig.aiService.url): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}:${parsed.port || (parsed.protocol === "https:" ? "443" : "80")}`;
+  } catch {
+    return "invalid-url";
+  }
+}
+
+export type AiCallFailure = { reason: AiServiceFailure; status?: number; code?: string };
+
+// A thrown fetch error as a category. Node's fetch wraps network errors as "fetch failed" with
+// the system code in `cause` (or in `cause.errors` when several addresses were tried).
+export function classifyFetchError(error: unknown): AiCallFailure {
+  const err = error as { name?: string; code?: string; cause?: { code?: string; name?: string; errors?: { code?: string }[] } };
+  if (err?.name === "TimeoutError" || err?.name === "AbortError") return { reason: "timeout" };
+  const code = err?.cause?.code ?? err?.cause?.errors?.find((e) => e?.code)?.code ?? err?.code;
+  const safeCode = typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : undefined;
+  return { reason: "unreachable", ...(safeCode ? { code: safeCode } : {}) };
+}
+
+// One structured line per failure: the category, the status or system code, and host:port.
+// Never the token, the note, its title or anything about the user.
+export function logAiServiceFailure(failure: AiCallFailure): void {
+  console.warn(
+    JSON.stringify({
+      level: "warn",
+      event: "ai_service_call_failed",
+      reason: failure.reason,
+      ...(failure.status ? { status: failure.status } : {}),
+      ...(failure.code ? { code: failure.code } : {}),
+      target: aiServiceTarget(),
+    }),
+  );
+}
+
+function backendFallback(rawContent: string, failure: AiCallFailure, language?: AiLanguage): AiFetchResult {
+  logAiServiceFailure(failure);
+  return { payload: buildFallbackStructure(rawContent, language), source: "backend-fallback", fallbackUsed: true, fallbackReason: failure.reason };
 }
 
 async function fetchStructuredFromFlask(
@@ -189,32 +227,42 @@ async function fetchStructuredFromFlask(
   language: AiLanguage | undefined,
   allowExternal: boolean,
 ): Promise<AiFetchResult> {
-  const { url, timeoutMs } = envConfig.aiService;
+  const { configured, url, timeoutMs } = envConfig.aiService;
+  if (!configured) return backendFallback(rawContent, { reason: "not_configured" }, language);
+  let response: Response;
   try {
-    const response = await fetch(`${url}/api/v1/notes/structure`, {
+    response = await fetch(`${url}/api/v1/notes/structure`, {
       method: "POST",
       headers: aiHeaders(),
       body: JSON.stringify({ rawContent, title, noteType, allowExternal, ...(language ? { language } : {}) }),
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!response.ok) {
-      return backendFallback(rawContent, response.status >= 400 && response.status < 500 ? "invalid_response" : "unavailable", language);
-    }
-    const parsed = aiServiceResponseSchema.safeParse(await response.json());
-    if (!parsed.success) return backendFallback(rawContent, "invalid_response", language);
-
-    if (parsed.data.meta?.provider === "openai_compatible") return { payload: parsed.data, source: "llm", fallbackUsed: false };
-    const llmFailed = Boolean(parsed.data.meta?.fallbackUsed);
-    return {
-      payload: parsed.data,
-      source: "ai-service-heuristic",
-      fallbackUsed: llmFailed,
-      ...(llmFailed ? { fallbackReason: "llm_fallback" as const } : {}),
-    };
   } catch (error) {
-    const isTimeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-    return backendFallback(rawContent, isTimeout ? "timeout" : "unavailable", language);
+    return backendFallback(rawContent, classifyFetchError(error), language);
   }
+  if (!response.ok) {
+    const reason = response.status === 401 || response.status === 403 ? "unauthorized" : "bad_response";
+    return backendFallback(rawContent, { reason, status: response.status }, language);
+  }
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch (error) {
+    // A body cut off by the timeout is a timeout, not an invalid answer.
+    const failure = classifyFetchError(error);
+    return backendFallback(rawContent, failure.reason === "timeout" ? failure : { reason: "invalid_payload" }, language);
+  }
+  const parsed = aiServiceResponseSchema.safeParse(body);
+  if (!parsed.success) return backendFallback(rawContent, { reason: "invalid_payload" }, language);
+
+  if (parsed.data.meta?.provider === "openai_compatible") return { payload: parsed.data, source: "llm", fallbackUsed: false };
+  const llmFailed = Boolean(parsed.data.meta?.fallbackUsed);
+  return {
+    payload: parsed.data,
+    source: "ai-service-heuristic",
+    fallbackUsed: llmFailed,
+    ...(llmFailed ? { fallbackReason: "llm_fallback" as const } : {}),
+  };
 }
 
 // At most AI_CONTENT_LIMIT characters (code points, so no character is split) leave the backend.
@@ -251,6 +299,39 @@ export async function getAiStatus(): Promise<AiStatus> {
   const status: AiStatus = { mode: external ? "external" : "local" };
   statusCache = { status, at: Date.now() };
   return status;
+}
+
+// ---------------------------------------------------------------------------
+// Diagnosis (GET /api/health/ai and the startup line): configured? reachable? token accepted?
+// which mode? Two cheap GETs with a short timeout, cached briefly so the route stays cheap.
+
+const DIAGNOSIS_TIMEOUT_MS = 2_000;
+const DIAGNOSIS_TTL_MS = 10_000;
+let diagnosisCache: { result: AiServiceDiagnosis; at: number } | null = null;
+
+export function resetAiDiagnosisCache() {
+  diagnosisCache = null;
+}
+
+export async function diagnoseAiService(): Promise<AiServiceDiagnosis> {
+  if (diagnosisCache && Date.now() - diagnosisCache.at < DIAGNOSIS_TTL_MS) return diagnosisCache.result;
+  const { configured, url } = envConfig.aiService;
+  let result: AiServiceDiagnosis = { configured, reachable: false, authOk: null, mode: null };
+  if (configured) {
+    const get = (path: string) => fetch(`${url}${path}`, { headers: aiHeaders(), signal: AbortSignal.timeout(DIAGNOSIS_TIMEOUT_MS) });
+    const [health, auth] = await Promise.allSettled([get("/health"), get("/api/v1/auth-check")]);
+    if (health.status === "fulfilled" && health.value.ok) {
+      const body = (await health.value.json().catch(() => null)) as { provider?: unknown } | null;
+      result = { ...result, reachable: true, mode: body?.provider === "openai_compatible" ? "llm" : "heuristic" };
+    }
+    if (auth.status === "fulfilled") {
+      const status = auth.value.status;
+      // 404: an AI service from before /api/v1/auth-check existed; the token cannot be checked.
+      result = { ...result, reachable: true, authOk: status === 401 || status === 403 ? false : status === 404 ? null : auth.value.ok };
+    }
+  }
+  diagnosisCache = { result, at: Date.now() };
+  return result;
 }
 
 // ---------------------------------------------------------------------------

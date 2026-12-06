@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { envConfig } from "../config/envConfig";
 import { prisma } from "../lib/prismaClient";
+import { healthAiLimiter } from "../middlewares/rateLimitMiddleware";
+import { diagnoseAiService } from "../services/aiService";
 
 // Mounted at /api/health. No login, no rate limit, and nothing about versions or settings.
 export const healthRoutes = Router();
@@ -44,4 +46,10 @@ healthRoutes.get("/client-ip", (req, res, next) => {
   const header = req.get("x-forwarded-for") ?? "";
   const forwardedForEntries = header ? header.split(",").filter((part) => part.trim()).length : 0;
   res.json({ ip: req.ip ?? null, forwardedForEntries });
+});
+
+// The AI service, for troubleshooting (not part of /ready: the app works without it, with its
+// basic fallback). Only yes/no answers and the mode: never the URL, host, token or model.
+healthRoutes.get("/ai", healthAiLimiter, async (_req, res) => {
+  res.json(await diagnoseAiService());
 });

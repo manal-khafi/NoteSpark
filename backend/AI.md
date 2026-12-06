@@ -34,8 +34,14 @@ never changed.
      was unreachable, slow, refused the token or answered something invalid: the backend's own
      basic rules built it).
    - `fallbackUsed`: true when the intended path failed (`backend-fallback`, or a configured
-     model that failed), with `fallbackReason` (`unavailable`, `timeout`, `invalid_response`,
-     `llm_fallback`).
+     model that failed), with `fallbackReason`, a category safe to show (never a host, status or
+     token). For `backend-fallback`: `not_configured` (no `AI_SERVICE_URL` in production),
+     `unreachable` (DNS, connection refused or reset), `timeout`, `unauthorized` (401/403: the
+     tokens differ), `bad_response` (any other non-2xx) or `invalid_payload` (not JSON, or not
+     the expected shape). For `ai-service-heuristic`: `llm_fallback` (the model failed). The
+     preview banner names the reason, in English, French and Arabic.
+   - The backend's basic rules are used **only** when the AI service did not give a valid
+     answer; any answer from the AI service (model or its own rules) is shown as it is.
    - Suggested tasks already on the note (same title, ignoring case and spaces) are left out
      (`skippedDuplicateTasks`); a due date is kept only if that date is written in the note.
    - `noteUpdatedAt` (sent back by Apply) and `linkedTasksByTakeaway` (for the replace warning).
@@ -81,8 +87,25 @@ notifications.
   fallback, only a category: `rate_limited` (with Retry-After), `timeout`, `unreachable`,
   `auth_failed`, `not_found`, `too_large`, `http_<status>`, `http_5xx`, `invalid_response`,
   `invalid_json`, `invalid_shape`, `truncated`, `empty`, `error (<type>)`.
+- The backend logs **one** JSON line per failed AI service call, for example
+  `{"level":"warn","event":"ai_service_call_failed","reason":"unauthorized","status":401,"target":"ai-service.railway.internal:5000"}`
+  (`code` such as `ECONNREFUSED` or `ENOTFOUND` for `unreachable`). Only the category, the
+  status or system code and `host:port`.
+- At startup the backend logs `Features: ... AI service <state> ...`, where the state is
+  `not configured`, `not reachable`, or `reachable, token accepted|REJECTED|not checked, mode heuristic|llm`.
 - Logs hold only the fallback reason or an error type: never titles, content, suggestions,
   tokens or keys (backend and AI service; tested).
+
+## Diagnosis: `GET /api/health/ai`
+
+No login, no sensitive data: `{ "configured": bool, "reachable": bool, "authOk": bool | null, "mode": "heuristic" | "llm" | null }`.
+The backend calls the AI service's open `/health` (mode) and its authenticated
+`GET /api/v1/auth-check` (the token, without sending any note), 2 s timeout each, answer cached
+10 s, 30 requests a minute per IP. `authOk: null` means not checked (unreachable, or an AI service
+from before `auth-check`). `mode: "llm"` means a model is configured; a note still goes to it only
+after the person accepts the notice. It is **not** part of `/api/health/ready`: the app works
+without the AI service (basic fallback), so a broken AI service never stops a deploy. Symptoms
+and fixes: DEPLOYMENT.md, "AI troubleshooting".
 
 ## Privacy
 
