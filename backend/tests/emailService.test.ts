@@ -9,7 +9,7 @@ const { sendMail, createTransport } = vi.hoisted(() => {
 });
 vi.mock("nodemailer", () => ({ default: { createTransport } }));
 
-import { BREVO_API_URL, EMAIL_TIMEOUT_MS, EmailSendError, parseSender, sendEmail, smtpTransportOptions } from "../src/services/emailService";
+import { BREVO_API_URL, EMAIL_TIMEOUT_MS, EmailSendError, RESEND_API_URL, parseSender, sendEmail, smtpTransportOptions } from "../src/services/emailService";
 
 const saved = { ...process.env };
 const EMAIL = ["user@example.com", "Subject line", "<p>Hello</p>", "Hello"] as const;
@@ -21,6 +21,77 @@ beforeEach(() => {
 afterEach(() => {
   process.env = { ...saved };
   vi.unstubAllGlobals();
+});
+
+describe("Resend HTTP API (EMAIL_PROVIDER=resend-api)", () => {
+  const KEY = "re_throwaway-test-key";
+  beforeEach(() => {
+    process.env.EMAIL_PROVIDER = "resend-api";
+    process.env.RESEND_API_KEY = KEY;
+    process.env.EMAIL_FROM = "NoteSpark <noreply@mail.notespark.example>";
+  });
+
+  it("posts from, to, subject, HTML and text with a Bearer key and a 10 second timeout", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    vi.stubGlobal("fetch", fetchMock);
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    await sendEmail(...EMAIL);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe(RESEND_API_URL);
+    expect(url).toBe("https://api.resend.com/emails");
+    expect(init.method).toBe("POST");
+    // Compared as a boolean, so a failure never prints the key.
+    expect(init.headers.authorization === `Bearer ${KEY}`).toBe(true);
+    expect(init.headers["content-type"]).toBe("application/json");
+    expect(init.headers).not.toHaveProperty("api-key");
+    expect(timeout).toHaveBeenCalledWith(EMAIL_TIMEOUT_MS);
+    expect(EMAIL_TIMEOUT_MS).toBe(10_000);
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(JSON.parse(init.body)).toEqual({
+      from: "NoteSpark <noreply@mail.notespark.example>",
+      to: ["user@example.com"],
+      subject: "Subject line",
+      html: "<p>Hello</p>",
+      text: "Hello",
+    });
+    expect(init.body.includes(KEY)).toBe(false);
+    expect(createTransport).not.toHaveBeenCalled();
+    timeout.mockRestore();
+  });
+
+  it("fails with a generic error on an error response, without reading it and without retrying", async () => {
+    const read = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 422, json: read, text: read });
+    vi.stubGlobal("fetch", fetchMock);
+    const error = (await sendEmail(...EMAIL).catch((e: unknown) => e)) as Error;
+    expect(error).toBeInstanceOf(EmailSendError);
+    expect(error.message).toBe("provider responded 422");
+    expect(read).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports a timeout or a network error with no recipient, subject or key, once", async () => {
+    const timeout = vi.fn().mockRejectedValue(Object.assign(new Error("aborted due to timeout"), { name: "TimeoutError" }));
+    vi.stubGlobal("fetch", timeout);
+    await expect(sendEmail(...EMAIL)).rejects.toThrow(/^timeout$/);
+    expect(timeout).toHaveBeenCalledTimes(1);
+    const down = vi.fn().mockRejectedValue(new Error(`request to user@example.com "Subject line" failed, Bearer ${KEY}`));
+    vi.stubGlobal("fetch", down);
+    const error = (await sendEmail(...EMAIL).catch((e: unknown) => e)) as Error;
+    expect(error.message).toBe("network error");
+    const leaked = [EMAIL[0], EMAIL[1], KEY].filter((v) => `${error.message} ${error.stack}`.includes(v));
+    expect(leaked.length).toBe(0);
+    expect(down).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses to send without an API key", async () => {
+    process.env.RESEND_API_KEY = " ";
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(sendEmail(...EMAIL)).rejects.toThrow("RESEND_API_KEY is not set");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
 
 describe("Brevo HTTP API (EMAIL_PROVIDER=brevo-api)", () => {

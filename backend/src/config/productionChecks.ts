@@ -31,6 +31,8 @@ export function productionConfigProblems(env: Env): string[] {
   if (!from || from === DEV_EMAIL_FROM) problems.push("EMAIL_FROM must be set to a verified sender address.");
   if (!(EMAIL_PROVIDERS as readonly string[]).includes(provider)) {
     problems.push(`EMAIL_PROVIDER must be one of: ${EMAIL_PROVIDERS.join(", ")}.`);
+  } else if (provider === "resend-api") {
+    if (!value(env, "RESEND_API_KEY")) problems.push("RESEND_API_KEY is missing (EMAIL_PROVIDER=resend-api).");
   } else if (provider === "brevo-api") {
     if (!value(env, "BREVO_API_KEY")) problems.push("BREVO_API_KEY is missing (EMAIL_PROVIDER=brevo-api).");
   } else {

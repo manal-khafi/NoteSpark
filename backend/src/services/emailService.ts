@@ -3,14 +3,17 @@ import type { Transporter } from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
 import { envConfig } from "../config/envConfig";
 
-// Every email the app sends goes through sendEmail. Two transports (EMAIL_PROVIDER):
+// Every email the app sends goes through sendEmail. Three transports (EMAIL_PROVIDER):
 // - "smtp" (default): nodemailer, Mailpit in development;
-// - "brevo-api": Brevo's HTTP API, for hosts that block outbound SMTP.
+// - "resend-api": Resend's HTTP API (recommended in production, see DEPLOYMENT.md);
+// - "brevo-api": Brevo's HTTP API.
+// The HTTP APIs work on hosts that block outbound SMTP.
 // Callers send in the background and log only a generic reason: never the recipient, the
 // subject, the content or a provider's response. Failures are not retried (a retry after a
 // timeout could send the same email twice).
 
 export const BREVO_API_URL = "https://api.brevo.com/v3/smtp/email";
+export const RESEND_API_URL = "https://api.resend.com/emails";
 export const EMAIL_TIMEOUT_MS = 10_000;
 
 // A failure without details: the message holds only the kind of failure (and an HTTP status).
@@ -57,31 +60,44 @@ function getTransporter(): Transporter {
   return transporter.transport;
 }
 
-async function sendWithBrevo(to: string, subject: string, html: string, text: string): Promise<void> {
-  const apiKey = envConfig.email.brevoApiKey;
-  if (!apiKey) throw new EmailSendError("BREVO_API_KEY is not set");
+// One POST to an email API, with a timeout. No retry; the response body is never read (it can
+// echo the request), and errors carry only a generic reason.
+async function postEmail(url: string, headers: Record<string, string>, body: unknown): Promise<void> {
   let response: Response;
   try {
-    response = await fetch(BREVO_API_URL, {
+    response = await fetch(url, {
       method: "POST",
-      headers: { accept: "application/json", "content-type": "application/json", "api-key": apiKey },
-      body: JSON.stringify({
-        sender: parseSender(envConfig.email.from),
-        to: [{ email: to }],
-        subject,
-        htmlContent: html,
-        textContent: text,
-      }),
+      headers: { accept: "application/json", "content-type": "application/json", ...headers },
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
     });
   } catch (error) {
     throw new EmailSendError(error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network error");
   }
-  // The body is not read: it can echo the request.
   if (!response.ok) throw new EmailSendError(`provider responded ${response.status}`);
 }
 
+async function sendWithResend(to: string, subject: string, html: string, text: string): Promise<void> {
+  const apiKey = envConfig.email.resendApiKey;
+  if (!apiKey) throw new EmailSendError("RESEND_API_KEY is not set");
+  await postEmail(RESEND_API_URL, { authorization: `Bearer ${apiKey}` }, { from: envConfig.email.from, to: [to], subject, html, text });
+}
+
+async function sendWithBrevo(to: string, subject: string, html: string, text: string): Promise<void> {
+  const apiKey = envConfig.email.brevoApiKey;
+  if (!apiKey) throw new EmailSendError("BREVO_API_KEY is not set");
+  await postEmail(BREVO_API_URL, { "api-key": apiKey }, {
+    sender: parseSender(envConfig.email.from),
+    to: [{ email: to }],
+    subject,
+    htmlContent: html,
+    textContent: text,
+  });
+}
+
 export async function sendEmail(to: string, subject: string, html: string, text: string): Promise<void> {
-  if (envConfig.email.provider === "brevo-api") return sendWithBrevo(to, subject, html, text);
+  const provider = envConfig.email.provider;
+  if (provider === "resend-api") return sendWithResend(to, subject, html, text);
+  if (provider === "brevo-api") return sendWithBrevo(to, subject, html, text);
   await getTransporter().sendMail({ from: envConfig.email.from, to, subject, html, text });
 }

@@ -27,6 +27,24 @@ describe("productionConfigProblems", () => {
     ).toEqual([]);
   });
 
+  it("accepts Resend with an API key and a sender", () => {
+    expect(problems({ EMAIL_PROVIDER: "resend-api", BREVO_API_KEY: undefined, RESEND_API_KEY: "re_throwaway", EMAIL_FROM: "NoteSpark <noreply@mail.notespark.example>" })).toEqual([]);
+  });
+
+  it("requires RESEND_API_KEY and EMAIL_FROM with resend-api, naming them without their values", () => {
+    const found = problems({ EMAIL_PROVIDER: "resend-api", BREVO_API_KEY: "brevo-value-not-used", RESEND_API_KEY: "  ", EMAIL_FROM: "" });
+    expect(found.some((p) => p.includes("RESEND_API_KEY is missing"))).toBe(true);
+    expect(found.some((p) => p.includes("EMAIL_FROM must be set"))).toBe(true);
+    expect(found.join("\n").includes("brevo-value-not-used")).toBe(false);
+    // No SMTP or Brevo requirement for this provider.
+    expect(found.some((p) => p.includes("SMTP") || p.includes("BREVO"))).toBe(false);
+  });
+
+  it("still refuses SMTP on the Mailpit host when another provider's key is present", () => {
+    const found = problems({ EMAIL_PROVIDER: "smtp", RESEND_API_KEY: "re_throwaway", SMTP_HOST: "mailpit", SMTP_PORT: "587", SMTP_USER: "u", SMTP_PASS: "p" });
+    expect(found.some((p) => p.includes("SMTP_HOST must be set"))).toBe(true);
+  });
+
   it.each([
     ["a short JWT_SECRET", { JWT_SECRET: "too-short" }, "JWT_SECRET must be at least 32"],
     ["no DATABASE_URL", { DATABASE_URL: undefined }, "DATABASE_URL is missing"],

@@ -33,8 +33,8 @@ export const envConfig = {
   get googleClientId(): string {
     return process.env.GOOGLE_CLIENT_ID?.trim() || "";
   },
-  // Outgoing mail (emailService.ts), read on each use. EMAIL_PROVIDER: "smtp" (default) or
-  // "brevo-api" (Brevo's HTTP API, for hosts that block outbound SMTP). The SMTP defaults send to
+  // Outgoing mail (emailService.ts), read on each use. EMAIL_PROVIDER: "smtp" (default),
+  // "resend-api" or "brevo-api" (HTTP APIs, for hosts that block outbound SMTP). The SMTP defaults send to
   // the Mailpit container used in development.
   email: {
     get provider(): EmailProvider {
@@ -49,6 +49,9 @@ export const envConfig = {
     },
     get brevoApiKey(): string {
       return process.env.BREVO_API_KEY?.trim() || "";
+    },
+    get resendApiKey(): string {
+      return process.env.RESEND_API_KEY?.trim() || "";
     },
   },
   smtp: {

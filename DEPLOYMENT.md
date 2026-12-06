@@ -9,7 +9,7 @@ browser ── https://<app>.vercel.app ──► Vercel (Next.js)
                      /api/* rewrite ──► Railway: backend (public URL) ──► Neon (PostgreSQL, SSL)
                                                    │
                                                    └── private network ──► Railway: ai-service (no public URL)
-                                                   └── HTTPS ──► Brevo (email)
+                                                   └── HTTPS ──► Resend or Brevo (email)
 ```
 
 The browser only talks to the Vercel domain. `/api/*` is forwarded by Next.js to the backend
@@ -42,25 +42,107 @@ Keep a private note of every value you create below (a password manager, not the
 5. Free plan behaviour (**to verify** in Neon's pricing page): the compute suspends after a few
    minutes without activity; the first request after that is slower. `/api/health/ready` wakes it.
 
-## (b) Brevo: sending email
+## (b) Email: Resend (recommended), Brevo as an alternative
 
-Railway may block outbound SMTP on lower plans (**to verify** for your plan), so the backend can
-send through Brevo's HTTP API instead: `EMAIL_PROVIDER=brevo-api`.
+Railway may block outbound SMTP on lower plans (**to verify** for your plan), so the backend
+sends through an HTTP API: `EMAIL_PROVIDER=resend-api` (recommended) or `brevo-api`. Both use
+one HTTPS request per email, a 10 second timeout and no retry (a retry could send an email
+twice). The backend never logs recipients, subjects, API keys or the provider's responses; a
+failure is logged as `... email could not be sent: EmailSendError` and the request that
+triggered it (registration, invitation, ...) still succeeds.
 
-1. Create a Brevo account (free plan). Complete the account activation Brevo asks for
-   (**to verify**: Brevo may review new accounts before transactional sending is allowed).
+NoteSpark sends: email verification, welcome, password reset and change, workspace invitations.
+
+### Resend (recommended)
+
+You need a domain you control (DNS access). Resend only sends from **verified domains**: until
+yours is verified you can only send test emails to your own Resend account address
+(**to verify** in Resend's documentation).
+
+1. Create a Resend account.
+2. **Domains → Add domain.** Use a **subdomain** such as `mail.<domain>` (recommended): it keeps
+   the app's sending reputation and DNS records apart from your main domain's mail. Choose the
+   region closest to Railway's (**to verify** which regions are offered).
+3. Add the DNS records Resend shows, exactly as shown (names and values come from the dashboard;
+   the ones below are typical, **to verify**):
+   - **DKIM:** a `TXT` record such as `resend._domainkey.mail.<domain>` with Resend's public key.
+   - **SPF:** an `MX` and a `TXT` (`v=spf1 include:amazonses.com ~all`) record on the bounce
+     subdomain Resend gives (for example `send.mail.<domain>`). They cover the return path, not
+     your main domain's own SPF record: do not merge them into it.
+   - **DMARC (optional, recommended):** a `TXT` record at `_dmarc.<domain>` (or
+     `_dmarc.mail.<domain>`), starting in monitoring mode:
+     `v=DMARC1; p=none; rua=mailto:dmarc-reports@<domain>`. Once real emails pass, consider
+     `p=quarantine`.
+   - Some DNS providers append the domain to the name automatically: enter `resend._domainkey.mail`,
+     not the full name, if yours does.
+4. Click **Verify DNS records** and wait until the domain shows **Verified** (minutes to hours,
+   depending on DNS propagation).
+5. **API Keys → Create API key**, permission **Sending access** (optionally limited to this
+   domain). Copy it once: this is `RESEND_API_KEY` (it starts with `re_`).
+6. Railway, service `backend`:
+   ```
+   EMAIL_PROVIDER=resend-api
+   RESEND_API_KEY=<the key>
+   EMAIL_FROM=NoteSpark <noreply@mail.<domain>>
+   ```
+   The address in `EMAIL_FROM` must be on the verified domain. Production refuses to start
+   without `RESEND_API_KEY` or `EMAIL_FROM`.
+7. Limits (**to verify** on Resend's pricing page): the free plan has been about 3,000 emails per
+   month and 100 per day, with one domain; paid plans start at a monthly price. A request rate
+   limit also applies per API key.
+
+**SMTP instead of the HTTP API** (only if outbound SMTP is allowed on your Railway plan):
+`EMAIL_PROVIDER=smtp`, `SMTP_HOST=smtp.resend.com`, `SMTP_PORT=465` (TLS from the start),
+`SMTP_USER=resend`, `SMTP_PASS=<the API key>`, same `EMAIL_FROM`.
+
+### Brevo (alternative)
+
+No domain of your own is strictly needed, but delivery is better with one.
+
+1. Create a Brevo account (free plan) and complete the activation Brevo asks for (**to verify**:
+   Brevo may review new accounts before transactional sending is allowed).
 2. **Senders, domains & dedicated IPs → Senders → Add a sender**: the name `NoteSpark` and an
-   address you can read. Brevo sends a code to that address: confirm it. A domain is optional;
-   authenticating one (DNS records Brevo gives you: DKIM, DMARC) improves delivery, and mail
-   "from" a free webmail address (Gmail, Outlook) is more likely to land in spam (**to verify**).
-3. **SMTP & API → API keys → Generate a new API key**. This is `BREVO_API_KEY`. (The SMTP key on
+   address you can read; confirm the code Brevo sends to it. Authenticating a domain (DKIM, DMARC
+   records Brevo gives you) improves delivery; mail "from" a free webmail address (Gmail,
+   Outlook) is more likely to land in spam (**to verify**).
+3. **SMTP & API → API keys → Generate a new API key**: this is `BREVO_API_KEY`. (The SMTP key on
    the same page is only for `EMAIL_PROVIDER=smtp` with `smtp-relay.brevo.com`, port 587.)
-4. `EMAIL_FROM` = `NoteSpark <the-verified-address>`; it must be exactly the verified sender.
-5. Free plan limit: about 300 emails per day (**to verify** on Brevo's pricing page). NoteSpark
-   sends: verification, welcome, password reset and change, invitations.
+4. Railway: `EMAIL_PROVIDER=brevo-api`, `BREVO_API_KEY`, and `EMAIL_FROM=NoteSpark <the-verified-address>`
+   (exactly the verified sender).
+5. Free plan limit: about 300 emails per day (**to verify** on Brevo's pricing page).
 
-The backend never logs recipients, subjects or Brevo's responses; a failure is logged as
-`... email could not be sent: EmailSendError` and the request itself still succeeds.
+### Testing a real send from the deployed backend
+
+There is no test-email endpoint; use the app's own flows with an address you can read.
+
+1. After the deploy, the backend log shows `Features: ... email resend-api; ...`.
+2. Open `https://<app>.vercel.app`, **Forgot password**, and enter the address of an account you
+   created (or register a new account with a real address). The page always answers the same
+   way, whether or not an email was sent.
+3. The email should arrive within a minute. In Resend → **Emails** (or Brevo → transactional
+   logs) the message appears as delivered, bounced or failed.
+4. If nothing arrives: look in the backend log for `email could not be sent: EmailSendError`
+   (wrong or missing key, `EMAIL_FROM` not on the verified domain, a limit reached); then the
+   provider's log; then the spam folder.
+5. Open the link in the email: it must start with your `FRONTEND_URL`.
+
+### If emails land in spam
+
+Open the received email's original source ("Show original" in Gmail, "View source" elsewhere)
+and look at the `Authentication-Results` header:
+
+- **SPF** must be `pass`. The checked domain is the return path (Resend's bounce subdomain,
+  e.g. `send.mail.<domain>`). A fail means the `MX`/`TXT` records of step 3 are missing or wrong.
+- **DKIM** must be `pass` with `d=mail.<domain>` (your domain, not the provider's). A fail means
+  the `_domainkey` record is missing, mistyped or not propagated yet.
+- **DMARC** must be `pass`. It passes only when SPF or DKIM passes **and is aligned**: the domain
+  in `EMAIL_FROM` must match the DKIM `d=` domain or the SPF return-path domain (an
+  organizational match is enough: `send.mail.<domain>` aligns with `mail.<domain>` under the
+  default relaxed alignment). With Resend this holds when `EMAIL_FROM` uses the verified domain.
+  An `EMAIL_FROM` on another domain (or a Gmail address) breaks alignment.
+- Other causes: a brand new domain with no sending history (it improves with volume and few
+  complaints), no DMARC record at all, or test emails with near-empty content. Tools such as
+  mail-tester.com score a single message (**to verify** the tool's current terms).
 
 ## (c) Optional: an external model for the AI service
 
@@ -125,7 +207,7 @@ non-root user; SIGTERM stops it cleanly.
 | Restart policy | On failure |
 
 Variables (table in (g)): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `FRONTEND_URL`,
-`TRUST_PROXY`, `EMAIL_PROVIDER`, `EMAIL_FROM`, `BREVO_API_KEY`, `AI_SERVICE_URL`,
+`TRUST_PROXY`, `EMAIL_PROVIDER`, `EMAIL_FROM`, `RESEND_API_KEY` (or `BREVO_API_KEY`), `AI_SERVICE_URL`,
 `AI_SERVICE_TOKEN`, optional `GOOGLE_CLIENT_ID`.
 
 - `AI_SERVICE_URL=http://ai-service.railway.internal:5000` (private network: `<service name>.railway.internal`, plain HTTP inside Railway).
@@ -133,7 +215,7 @@ Variables (table in (g)): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `
 - With missing or development values the server **refuses to start** and the deploy log lists
   each problem by variable name (never the value). Fix them and redeploy.
 - A successful start logs one line such as
-  `Features: Google sign-in on; email brevo-api; AI service reachable; trust proxy 2; IP debug off.`
+  `Features: Google sign-in on; email resend-api; AI service reachable; trust proxy 2; IP debug off.`
 - SIGTERM (redeploys) lets requests in flight finish for up to 10 seconds, then disconnects
   from the database and exits.
 
@@ -183,10 +265,11 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | `FRONTEND_URL` | yes, `https://` | `https://notespark.vercel.app` | CORS, links in emails |
 | `TRUST_PROXY` | yes (a number) | `2` (see (h)) | Client address for rate limits |
 | `ENABLE_IP_DEBUG` | no (off) | `true` briefly | `GET /api/health/client-ip` |
-| `EMAIL_PROVIDER` | no (`smtp`) | `brevo-api` | Email transport |
-| `EMAIL_FROM` | yes | `NoteSpark <verified@example.com>` | Sender |
+| `EMAIL_PROVIDER` | no (`smtp`) | `resend-api` (or `brevo-api`) | Email transport |
+| `EMAIL_FROM` | yes | `NoteSpark <noreply@mail.example.com>` | Sender (verified domain or sender) |
+| `RESEND_API_KEY` | with `resend-api` | `re_***` | Resend HTTP API |
 | `BREVO_API_KEY` | with `brevo-api` | `xkeysib-***` | Brevo HTTP API |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | with `smtp` | `smtp-relay.brevo.com` / `587` / login / SMTP key | SMTP (587 requires STARTTLS in production, 465 is TLS) |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | with `smtp` | `smtp.resend.com` / `465` / `resend` / API key | SMTP (587 requires STARTTLS in production, 465 is TLS) |
 | `AI_SERVICE_URL` | no (AI off without it) | `http://ai-service.railway.internal:5000` | AI service |
 | `AI_SERVICE_TOKEN` | with `AI_SERVICE_URL` | same value as the AI service | Bearer token |
 | `AI_SERVICE_TIMEOUT_MS` | no (8000) | `8000` | AI call timeout |
@@ -238,7 +321,7 @@ Locally (Docker Compose) `TRUST_PROXY=0`: the Next.js dev server does not add th
 ## (i) After deploying: checklist
 
 - [ ] `https://<backend>.up.railway.app/api/health` → `{"status":"ok"}`; `/api/health/ready` → 200.
-- [ ] Backend deploy log: the `Features:` line (email `brevo-api`, AI service `reachable`).
+- [ ] Backend deploy log: the `Features:` line (email `resend-api`, AI service `reachable`).
 - [ ] `https://<app>.vercel.app` shows the login screen; no errors in the browser console.
 - [ ] Register with a real address you can read; the verification email arrives (check spam);
       its link opens `https://<app>.vercel.app/verify-email?...` and verifies.
@@ -268,7 +351,7 @@ database) or check Neon's restore window (**to verify** for the free plan).
 | 401 right after a successful login | The browser is calling the Railway URL directly: `NEXT_PUBLIC_API_URL` must be `/api`. Or `API_PROXY_TARGET` was missing at build time: set it and redeploy Vercel. |
 | CORS error in the console | Same cause: calls must go to `/api` on the Vercel domain. (`FRONTEND_URL` must also be the exact Vercel domain.) |
 | Cookie not kept / logged out on reload | `NODE_ENV` is not `production` on Railway, or the site is opened over `http://`. |
-| Emails not arriving | Log line `... email could not be sent: EmailSendError`: `BREVO_API_KEY` wrong, `EMAIL_FROM` not the verified sender, or the daily limit reached (Brevo dashboard → transactional logs). No error but nothing received: spam folder, sender domain not authenticated. With `smtp`: outbound SMTP blocked by the plan, use `brevo-api`. |
+| Emails not arriving | Log line `... email could not be sent: EmailSendError`: the API key wrong, `EMAIL_FROM` not on the verified domain (Resend) or not the verified sender (Brevo), or a limit reached (provider's email log). No error but nothing received: spam folder, see (b) "If emails land in spam". With `smtp`: outbound SMTP blocked by the plan, use `resend-api`. |
 | Links in emails point to the wrong site | `FRONTEND_URL` on Railway. |
 | AI always "local" or falls back | `Features:` line says `AI service not reachable`: the AI service is not running, `AI_SERVICE_URL` is not `http://ai-service.railway.internal:5000`, `PORT`/`BIND` on the AI service, or the tokens differ (401). |
 | Everyone gets "Too many attempts" | `TRUST_PROXY` too low (all clients share one address): see (h). |
@@ -278,7 +361,7 @@ database) or check Neon's restore window (**to verify** for the free plan).
 
 - Any `.env` file (only the `.env.example` files are tracked).
 - `DATABASE_URL` (contains the database password), `JWT_SECRET`, `AI_SERVICE_TOKEN`,
-  `BREVO_API_KEY`, `SMTP_PASS`, `LLM_API_KEY`, `POSTGRES_PASSWORD`.
+  `RESEND_API_KEY`, `BREVO_API_KEY`, `SMTP_PASS`, `LLM_API_KEY`, `POSTGRES_PASSWORD`.
 - Exports of production data, Neon connection strings, screenshots of variables pages.
 
 These live only in the Railway and Vercel variables pages and your password manager. If one
