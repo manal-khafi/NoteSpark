@@ -16,6 +16,9 @@ const SOURCE_LABELS: Record<AiSource, string> = {
   "ai-service-heuristic": "Basic automatic structure (no AI model is configured)",
   "backend-fallback": "Basic automatic structure (the AI service was not available)",
 };
+// A configured model that failed (rate limit, timeout, invalid answer): the AI service's own
+// rules answered instead. Never shown as a model result.
+const MODEL_FAILED_LABEL = "Basic automatic structure (the AI model was not available)";
 
 // The same matching as the server (aiService normalizeKey): a replaced takeaway with the same
 // text keeps its id and its task links.
@@ -172,7 +175,7 @@ export default function AiPreviewDialog({
       <div className="ai-preview">
         <p className={`ai-source ${preview.source}`}>
           <Icon name="spark" size={15} />
-          {tr(SOURCE_LABELS[preview.source])}
+          {tr(preview.source === "ai-service-heuristic" && preview.fallbackUsed ? MODEL_FAILED_LABEL : SOURCE_LABELS[preview.source])}
         </p>
         <p className="subtle">{tr("Nothing is saved until you apply. Your rough notes are never changed.")}</p>
         {preview.truncated && (

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -17,6 +17,12 @@ from app import create_app
 def make_client(config_overrides: dict | None = None):
     app = create_app({"TESTING": True, **(config_overrides or {})})
     return app.test_client()
+
+
+def llm_response(content: object, status: int = 200, headers: dict | None = None, finish_reason: str = "stop") -> httpx.Response:
+    """A real httpx response, as an OpenAI-compatible provider returns it."""
+    body = {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]} if status < 400 else {"error": {"message": "x"}}
+    return httpx.Response(status, json=body, headers=headers or {}, request=httpx.Request("POST", "https://llm.example/v1/chat/completions"))
 
 
 def test_health_endpoint():
@@ -154,31 +160,22 @@ def test_openai_compatible_provider_success_and_strips_fabricated_due_dates():
         {
             "LLM_PROVIDER": "openai_compatible",
             "LLM_API_KEY": "test-key",
-            "LLM_MODEL": "gpt-4o-mini",
+            "LLM_MODEL": "openai/gpt-oss-20b",
             "LLM_BASE_URL": "https://example.invalid/v1",
         }
     )
-    mock_payload = {
-        "choices": [
+    mock_resp = llm_response(
+        json.dumps(
             {
-                "message": {
-                    "content": json.dumps(
-                        {
-                            "bullets": ["Point A", "Point A", "Point B"],
-                            "takeaways": ["Core insight"],
-                            "tasks": [
-                                {"title": "Review PR", "description": None, "dueDate": "2099-01-01"},
-                                {"title": "Ship docs by 2026-12-22", "description": "Final pass", "dueDate": "2026-12-22"},
-                            ],
-                        }
-                    )
-                }
+                "bullets": ["Point A", "Point A", "Point B"],
+                "takeaways": ["Core insight"],
+                "tasks": [
+                    {"title": "Review PR", "description": None, "dueDate": "2099-01-01"},
+                    {"title": "Ship docs by 2026-12-22", "description": "Final pass", "dueDate": "2026-12-22"},
+                ],
             }
-        ]
-    }
-    mock_resp = MagicMock()
-    mock_resp.json.return_value = mock_payload
-    mock_resp.raise_for_status.return_value = None
+        )
+    )
 
     with patch("httpx.Client.post", return_value=mock_resp):
         res = client.post(
@@ -190,7 +187,7 @@ def test_openai_compatible_provider_success_and_strips_fabricated_due_dates():
     body = res.get_json()
     assert body["meta"] == {
         "provider": "openai_compatible",
-        "model": "gpt-4o-mini",
+        "model": "openai/gpt-oss-20b",
         "fallbackUsed": False,
         "language": "en",
     }
@@ -214,7 +211,8 @@ def test_openai_compatible_failure_falls_back_to_heuristic(side_effect):
         {
             "LLM_PROVIDER": "openai_compatible",
             "LLM_API_KEY": "test-key",
-            "LLM_MODEL": "gpt-4o-mini",
+            "LLM_MODEL": "openai/gpt-oss-20b",
+            "LLM_BASE_URL": "https://example.invalid/v1",
         }
     )
     with patch("httpx.Client.post", side_effect=side_effect):
@@ -236,28 +234,14 @@ def test_clamps_oversized_llm_output_to_notespark_limits():
         {
             "LLM_PROVIDER": "openai_compatible",
             "LLM_API_KEY": "test-key",
+            "LLM_MODEL": "openai/gpt-oss-20b",
+            "LLM_BASE_URL": "https://example.invalid/v1",
         }
     )
     oversized_bullets = [f"Bullet {i} " + ("x" * 1100) for i in range(250)]
     oversized_takeaways = [f"Takeaway {i}" for i in range(80)]
     oversized_tasks = [{"title": f"Task {i} " + ("y" * 300), "description": None, "dueDate": None} for i in range(30)]
-    mock_resp = MagicMock()
-    mock_resp.raise_for_status.return_value = None
-    mock_resp.json.return_value = {
-        "choices": [
-            {
-                "message": {
-                    "content": json.dumps(
-                        {
-                            "bullets": oversized_bullets,
-                            "takeaways": oversized_takeaways,
-                            "tasks": oversized_tasks,
-                        }
-                    )
-                }
-            }
-        ]
-    }
+    mock_resp = llm_response(json.dumps({"bullets": oversized_bullets, "takeaways": oversized_takeaways, "tasks": oversized_tasks}))
     with patch("httpx.Client.post", return_value=mock_resp):
         res = client.post("/api/v1/notes/structure", json={"allowExternal": True, "rawContent": "Some valid note content."})
 
@@ -273,7 +257,7 @@ def test_clamps_oversized_llm_output_to_notespark_limits():
 # ---------------------------------------------------------------------------
 # Service token, production mode and the external-provider consent
 
-LLM_ON = {"LLM_PROVIDER": "openai_compatible", "LLM_API_KEY": "test-key", "LLM_BASE_URL": "https://example.invalid/v1"}
+LLM_ON = {"LLM_PROVIDER": "openai_compatible", "LLM_API_KEY": "test-key", "LLM_BASE_URL": "https://example.invalid/v1", "LLM_MODEL": "openai/gpt-oss-20b"}
 
 
 def test_token_accepts_only_the_exact_bearer_token():
@@ -315,12 +299,15 @@ def test_starts_in_production_with_a_token():
 def test_empty_settings_fall_back_to_safe_defaults():
     from config import AiConfig
 
-    cfg = AiConfig.from_env({"LLM_PROVIDER": "", "LLM_BASE_URL": "", "LLM_MODEL": "", "PORT": "", "LLM_TIMEOUT_SECONDS": "", "AI_SERVICE_ENV": ""})
+    cfg = AiConfig.from_env({"LLM_PROVIDER": "", "LLM_BASE_URL": "", "LLM_MODEL": "", "PORT": "", "LLM_TIMEOUT_SECONDS": "", "LLM_MAX_TOKENS": "", "AI_SERVICE_ENV": ""})
     assert cfg.llm_provider == "heuristic"
-    assert cfg.llm_base_url == "https://api.openai.com/v1"
-    assert cfg.llm_model == "gpt-4o-mini"
+    # No default provider, URL or model: nothing is sent anywhere unless configured.
+    assert cfg.llm_base_url == ""
+    assert cfg.llm_model == ""
+    assert cfg.llm_enabled is False
     assert cfg.port == 5000
-    assert cfg.llm_timeout_seconds == 7.0
+    assert cfg.llm_timeout_seconds == 8.0
+    assert cfg.llm_max_tokens == 2048
 
 
 def test_health_reports_external_only_with_a_configured_model():

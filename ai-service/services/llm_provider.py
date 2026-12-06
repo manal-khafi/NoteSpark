@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
 from typing import Protocol
 
 import httpx
@@ -11,10 +13,26 @@ from schemas import Language, NoteType
 from services.heuristic_provider import extract_explicit_date
 
 _JSON_FENCE_RE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)
+# Some open models write their reasoning inline before the answer.
+_THINK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+
+# Model calls run here so the service can stop waiting at one total deadline (httpx's own
+# timeouts apply to each phase: connect, write, each read). Bounded, so slow providers cannot
+# pile up threads.
+_CALLS = ThreadPoolExecutor(max_workers=8, thread_name_prefix="llm")
+
+
+class LLMError(Exception):
+    """A model call that failed. `category` is safe to log: never content, a key or a URL."""
+
+    def __init__(self, category: str, retry_after: int | None = None):
+        super().__init__(category)
+        self.category = category
+        self.retry_after = retry_after
 
 
 class LLMProvider(Protocol):
-    """Extensible interface for LLM providers (OpenAI-compatible, future Gemini/Ollama)."""
+    """Extensible interface for LLM providers (OpenAI-compatible APIs such as Groq)."""
 
     name: str
 
@@ -45,8 +63,51 @@ def _build_system_prompt(language: Language, note_type: NoteType) -> str:
     )
 
 
+def _status_category(status: int) -> str:
+    if status == 429:
+        return "rate_limited"
+    if status in (401, 403):
+        return "auth_failed"
+    if status == 404:
+        return "not_found"
+    if status == 413:
+        return "too_large"
+    if 400 <= status < 500:
+        return f"http_{status}"
+    return "http_5xx"
+
+
+def _retry_after(response: httpx.Response) -> int | None:
+    value = response.headers.get("retry-after", "")
+    try:
+        return max(0, min(3600, int(float(value))))
+    except ValueError:
+        return None
+
+
+def parse_model_json(content: object, finish_reason: object = None) -> dict:
+    """The model's answer as a JSON object, or LLMError. Tolerates code fences, inline
+    <think> reasoning and a short preamble; never returns anything that is not an object."""
+    if not isinstance(content, str) or not content.strip():
+        raise LLMError("truncated" if finish_reason == "length" else "empty")
+    text = _JSON_FENCE_RE.sub("", _THINK_RE.sub("", content).strip()).strip()
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        start, end = text.find("{"), text.rfind("}")
+        try:
+            parsed = json.loads(text[start : end + 1]) if 0 <= start < end else None
+        except json.JSONDecodeError:
+            parsed = None
+        if parsed is None:
+            raise LLMError("truncated" if finish_reason == "length" else "invalid_json") from None
+    if not isinstance(parsed, dict):
+        raise LLMError("invalid_shape")
+    return parsed
+
+
 class OpenAICompatibleProvider:
-    """OpenAI-compatible /chat/completions HTTP client."""
+    """OpenAI-compatible /chat/completions HTTP client (Groq by default, see the guide)."""
 
     name = "openai_compatible"
 
@@ -58,38 +119,58 @@ class OpenAICompatibleProvider:
         language: Language,
         config: AiConfig,
     ) -> dict:
-        if not config.llm_api_key:
-            raise RuntimeError("LLM_API_KEY is not configured.")
+        if not config.llm_enabled:
+            raise LLMError("not_configured")
 
         user_prompt = (
             (f"Title: {title}\n" if title else "")
             + f"<raw_notes>\n{raw_content}\n</raw_notes>"
         )
-        payload = {
+        payload: dict = {
             "model": config.llm_model,
             "temperature": 0.2,
+            "max_completion_tokens": config.llm_max_tokens,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": _build_system_prompt(language, note_type)},
                 {"role": "user", "content": user_prompt},
             ],
         }
+        if config.llm_reasoning_effort:
+            payload["reasoning_effort"] = config.llm_reasoning_effort
         headers = {
             "Authorization": f"Bearer {config.llm_api_key}",
             "Content-Type": "application/json",
         }
         url = f"{config.llm_base_url}/chat/completions"
+        deadline = config.llm_timeout_seconds
 
-        with httpx.Client(timeout=config.llm_timeout_seconds) as client:
-            response = client.post(url, json=payload, headers=headers)
-            response.raise_for_status()
+        client = httpx.Client(timeout=httpx.Timeout(deadline, connect=min(deadline, 3.0)))
+        try:
+            future = _CALLS.submit(client.post, url, json=payload, headers=headers)
+            try:
+                response = future.result(timeout=deadline)
+            except FutureTimeout:
+                raise LLMError("timeout") from None
+            except httpx.TimeoutException:
+                raise LLMError("timeout") from None
+            except httpx.RequestError:
+                raise LLMError("unreachable") from None
+        finally:
+            # Also ends a call still in flight after the deadline.
+            client.close()
+
+        if response.status_code >= 400:
+            raise LLMError(_status_category(response.status_code), _retry_after(response) if response.status_code == 429 else None)
+        try:
             data = response.json()
+            choice = data["choices"][0]
+            content = choice["message"].get("content")
+            finish_reason = choice.get("finish_reason")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+            raise LLMError("invalid_response") from None
 
-        content = data["choices"][0]["message"]["content"]
-        cleaned = _JSON_FENCE_RE.sub("", str(content).strip())
-        parsed = json.loads(cleaned)
-        if not isinstance(parsed, dict):
-            raise ValueError("LLM output must be a JSON object.")
+        parsed = parse_model_json(content, finish_reason)
 
         # Defense-in-depth: strip any fabricated dueDate that is not literally present in raw_content.
         tasks = parsed.get("tasks")
@@ -105,7 +186,7 @@ class OpenAICompatibleProvider:
 
 
 def build_llm_provider(config: AiConfig) -> LLMProvider | None:
-    """Factory hook for configurable LLM providers (extensible for Gemini and Ollama)."""
-    if config.llm_provider == "openai_compatible" and config.llm_api_key:
+    """The external model, only when every setting it needs is present; otherwise None (heuristic)."""
+    if config.llm_enabled:
         return OpenAICompatibleProvider()
     return None

@@ -140,6 +140,7 @@
   "Back to notes": "Retour aux notes",
   "Backspace": "Effacer",
   "Basic automatic structure (no AI model is configured)": "Structure automatique simple (aucun modèle d’IA n’est configuré)",
+  "Basic automatic structure (the AI model was not available)": "Structure automatique simple (le modèle d’IA n’était pas disponible)",
   "Basic automatic structure (the AI service was not available)": "Structure automatique simple (le service d’IA n’était pas disponible)",
   "Before we build suggestions": "Avant de préparer les suggestions",
   "Best match": "Meilleure correspondance",

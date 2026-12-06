@@ -1,4 +1,4 @@
-import { DEV_AI_SERVICE_URL, DEV_EMAIL_FROM, DEV_SMTP_HOST, DEV_SMTP_PORT, EMAIL_PROVIDERS, type EmailProvider } from "./defaults";
+import { AI_SERVICE_TIMEOUT_DEFAULT_MS, AI_SERVICE_TIMEOUT_MAX_MS, DEV_AI_SERVICE_URL, DEV_EMAIL_FROM, DEV_SMTP_HOST, DEV_SMTP_PORT, EMAIL_PROVIDERS, type EmailProvider } from "./defaults";
 
 function readJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
@@ -77,9 +77,13 @@ export const envConfig = {
     get url(): string {
       return (process.env.AI_SERVICE_URL?.trim() || DEV_AI_SERVICE_URL).replace(/\/+$/, "");
     },
+    // How long the backend waits for the AI service before using its own fallback. Default 12 s:
+    // above the AI service's total model deadline (LLM_TIMEOUT_SECONDS, 8 s) and at most 18 s,
+    // below the browser's 20 s for AI calls (frontend/src/services/noteService.ts).
     get timeoutMs(): number {
       const parsed = Number(process.env.AI_SERVICE_TIMEOUT_MS);
-      return Number.isFinite(parsed) && parsed >= 1000 ? parsed : 8_000;
+      if (!process.env.AI_SERVICE_TIMEOUT_MS?.trim() || !Number.isFinite(parsed) || parsed < 1000) return AI_SERVICE_TIMEOUT_DEFAULT_MS;
+      return Math.min(parsed, AI_SERVICE_TIMEOUT_MAX_MS);
     },
     get token(): string {
       return process.env.AI_SERVICE_TOKEN?.trim() || "";

@@ -140,6 +140,7 @@
   "Back to notes": "Back to notes",
   "Backspace": "Backspace",
   "Basic automatic structure (no AI model is configured)": "Basic automatic structure (no AI model is configured)",
+  "Basic automatic structure (the AI model was not available)": "Basic automatic structure (the AI model was not available)",
   "Basic automatic structure (the AI service was not available)": "Basic automatic structure (the AI service was not available)",
   "Before we build suggestions": "Before we build suggestions",
   "Best match": "Best match",

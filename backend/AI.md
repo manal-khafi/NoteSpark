@@ -72,8 +72,15 @@ notifications.
 - Rate limits per user: 15 previews a minute, 30 applies a minute, 60 status checks a minute.
 - Content sent to the AI service: at most 20,000 characters (cut at a character, never in the
   middle of one). The AI service itself refuses over 100,000 and bodies over 512 KB.
-- Timeouts: the backend waits `AI_SERVICE_TIMEOUT_MS` (default 8,000 ms) then falls back; the AI
-  service waits `LLM_TIMEOUT_SECONDS` (default 7) for the model then uses its rules.
+- Timeouts, in order: the AI service waits at most `LLM_TIMEOUT_SECONDS` (default 8, a **total**
+  deadline for the whole model call) then uses its rules; the backend waits `AI_SERVICE_TIMEOUT_MS`
+  (default 12,000 ms, at most 18,000) then uses its own fallback; the browser waits 20 s.
+- The model writes at most `LLM_MAX_TOKENS` tokens (default 2048). No retries: a failed call falls
+  back at once (the person can run it again).
+- The AI service logs one startup line with its mode (model and host, never the key) and, on each
+  fallback, only a category: `rate_limited` (with Retry-After), `timeout`, `unreachable`,
+  `auth_failed`, `not_found`, `too_large`, `http_<status>`, `http_5xx`, `invalid_response`,
+  `invalid_json`, `invalid_shape`, `truncated`, `empty`, `error (<type>)`.
 - Logs hold only the fallback reason or an error type: never titles, content, suggestions,
   tokens or keys (backend and AI service; tested).
 
@@ -81,7 +88,7 @@ notifications.
 
 With no external model configured (the default in every example file), nothing leaves our
 servers: the AI service runs inside Docker and uses its own rules. With an external model
-(`LLM_PROVIDER=openai_compatible` and `LLM_API_KEY`), the **title and the first 20,000
+(`LLM_PROVIDER=openai_compatible` with `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`), the **title and the first 20,000
 characters of the note's text** are sent to that provider, and only after the person accepted
 the notice for that request (`allowExternal`). The AI service never calls the model without it,
 even if the status was stale. Choose a provider whose data terms fit (no training on the data,
@@ -96,14 +103,16 @@ unset means the default.
 | Variable | Used by | Default | Meaning |
 | --- | --- | --- | --- |
 | `AI_SERVICE_TOKEN` | backend + AI service | empty | Shared secret: the backend sends `Authorization: Bearer <token>`; the AI service compares it in constant time and answers 401 otherwise. Empty: no check (development only). |
-| `AI_SERVICE_ENV` | AI service | `development` | `production` (or `NODE_ENV=production`): the AI service **refuses to start** without `AI_SERVICE_TOKEN`. |
-| `LLM_PROVIDER` | AI service | empty (heuristic) | `openai_compatible` to use an external model. |
-| `LLM_API_KEY` | AI service | empty | The provider's key. Without it, no external model. |
-| `LLM_BASE_URL` | AI service | `https://api.openai.com/v1` | Any OpenAI-compatible endpoint. |
-| `LLM_MODEL` | AI service | `gpt-4o-mini` | |
-| `LLM_TIMEOUT_SECONDS` | AI service | `7` | |
+| `AI_SERVICE_ENV` | AI service | `development` | `production` (or `NODE_ENV=production`): the AI service **refuses to start** without `AI_SERVICE_TOKEN`, or with a model setting that is incomplete, not `https`, or local/private (Ollama, localhost). |
+| `LLM_PROVIDER` | AI service | empty (heuristic) | `openai_compatible` to use an external model (with the next three). |
+| `LLM_API_KEY` | AI service | empty | The provider's key (secret). |
+| `LLM_BASE_URL` | AI service | empty | OpenAI-compatible base URL, with or without `/chat/completions`. Groq: `https://api.groq.com/openai/v1`. |
+| `LLM_MODEL` | AI service | empty | Groq: `openai/gpt-oss-20b`. |
+| `LLM_TIMEOUT_SECONDS` | AI service | `8` | Total deadline for one model call (1 to 10; larger values are lowered to 10, below the backend's 12 s). |
+| `LLM_MAX_TOKENS` | AI service | `2048` | Most tokens the model may write (256 to 16384). |
+| `LLM_REASONING_EFFORT` | AI service | empty (not sent) | `low`, `medium` or `high` for reasoning models such as gpt-oss. |
 | `AI_SERVICE_URL` | backend | `http://localhost:5000` | Compose sets `http://ai-service:5000`. |
-| `AI_SERVICE_TIMEOUT_MS` | backend | `8000` | From `backend/.env` (at least 1000). |
+| `AI_SERVICE_TIMEOUT_MS` | backend | `12000` | From `backend/.env` (1000 to 18000). |
 
 Compose sets `AI_SERVICE_URL` and `AI_SERVICE_TOKEN` for the backend itself, so values for those
 two in `backend/.env` are overridden. Keys never go in `docker-compose.yml` or any example file.
@@ -130,6 +139,7 @@ two in `backend/.env` are overridden. Keys never go in `docker-compose.yml` or a
 ## Deployment
 
 Step by step (Railway, private networking, the token): `DEPLOYMENT.md` at the repository root.
+The hosted model (Groq) in production: `I2_PRODUCTION_DEPLOYMENT_GUIDE.md`.
 
 - Set `AI_SERVICE_ENV=production` and a long random `AI_SERVICE_TOKEN` (same value for the
   backend); the AI service won't start without it.

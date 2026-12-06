@@ -14,7 +14,9 @@ from config import (
 )
 from schemas import ExtractedTask, Language, StructureMeta, StructureNoteRequest, StructureNoteResponse
 from services.heuristic_provider import HeuristicProvider, detect_language, extract_explicit_date, normalize_key
-from services.llm_provider import build_llm_provider
+from pydantic import ValidationError
+
+from services.llm_provider import LLMError, build_llm_provider
 
 # Operational logger: never log rawContent, titles, bullets, takeaways, or task titles.
 logger = logging.getLogger("ai-service")
@@ -101,9 +103,17 @@ def structure_note_request(req: StructureNoteRequest, config: AiConfig) -> Struc
                         language=language,
                     ),
                 )
-            raise ValueError("Empty LLM response.")
+            raise LLMError("empty")
+        except LLMError as exc:
+            # Category only (and Retry-After seconds on 429): never note text, the key or the URL.
+            suffix = f", retry after {exc.retry_after}s" if exc.retry_after is not None else ""
+            logger.warning("LLM fallback to heuristic: %s%s", exc.category, suffix)
+            fallback_used = True
+        except ValidationError:
+            logger.warning("LLM fallback to heuristic: invalid_shape")
+            fallback_used = True
         except Exception as exc:
-            logger.warning("LLM provider failed (%s); falling back to heuristic.", type(exc).__name__)
+            logger.warning("LLM fallback to heuristic: error (%s)", type(exc).__name__)
             fallback_used = True
     else:
         fallback_used = False

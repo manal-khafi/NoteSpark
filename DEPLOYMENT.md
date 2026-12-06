@@ -146,23 +146,11 @@ and look at the `Authentication-Results` header:
 
 ## (c) Optional: an external model for the AI service
 
-Without it the AI service uses its own rules (offline, nothing leaves the server). This is the
-recommended setup for the course demo. If you turn an external model on, **use only synthetic
-(made-up) notes**: free tiers may keep or use what you send (read each provider's terms).
-
-The service speaks the OpenAI-compatible API (`LLM_PROVIDER=openai_compatible`,
-`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`). Options with a free tier at the time of writing
-(**to verify** each: free tier, base URL, model name, data use):
-
-| Provider | `LLM_BASE_URL` | Notes |
-| --- | --- | --- |
-| Groq | `https://api.groq.com/openai/v1` | Free tier with rate limits; pick a current model from its list. |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/` | Free tier; Google may use free-tier data to improve its products. |
-| OpenRouter | `https://openrouter.ai/api/v1` | Some models marked `:free`; small daily limits. |
-| Mistral | `https://api.mistral.ai/v1` | Free "experiment" plan (**to verify**). |
-
-The in-app notice appears before any note is sent; the backend's `GET /api/ai/status` reports
-`external` only when a key is set.
+Without it the AI service uses its own rules (offline, nothing leaves the server). The chosen
+hosted model is **Groq, `openai/gpt-oss-20b`** (open weights), with OpenRouter as the documented
+alternative: the full steps, variables, verification and limits are in
+**`I2_PRODUCTION_DEPLOYMENT_GUIDE.md`**. The in-app notice appears before any note is sent, and
+`GET /api/ai/status` reports `external` only when the model is fully configured.
 
 ## (d) Railway: backend and ai-service
 
@@ -272,7 +260,7 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASS` | with `smtp` | `smtp.resend.com` / `465` / `resend` / API key | SMTP (587 requires STARTTLS in production, 465 is TLS) |
 | `AI_SERVICE_URL` | no (AI off without it) | `http://ai-service.railway.internal:5000` | AI service |
 | `AI_SERVICE_TOKEN` | with `AI_SERVICE_URL` | same value as the AI service | Bearer token |
-| `AI_SERVICE_TIMEOUT_MS` | no (8000) | `8000` | AI call timeout |
+| `AI_SERVICE_TIMEOUT_MS` | no (12000) | `12000` | How long the backend waits for the AI service, 1000–18000 ms. Keep the order: AI service model deadline 8 s < backend 12 s < browser 20 s. |
 | `GOOGLE_CLIENT_ID` | no | `123-abc.apps.googleusercontent.com` | Google sign-in |
 
 ### AI service (Railway service `ai-service`)

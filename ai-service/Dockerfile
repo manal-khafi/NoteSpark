@@ -19,4 +19,4 @@ EXPOSE 5000
 
 # BIND: the address to listen on (default 0.0.0.0; [::] for an IPv6 private network such as
 # Railway's). PORT: set by the host (default 5000). exec: gunicorn gets SIGTERM directly.
-CMD ["sh", "-c", "exec gunicorn --bind \"${BIND:-0.0.0.0}:${PORT:-5000}\" --workers 2 --timeout 30 --graceful-timeout 10 'app:create_app()'"]
+CMD ["sh", "-c", "exec gunicorn --bind \"${BIND:-0.0.0.0}:${PORT:-5000}\" --workers 2 --threads 4 --timeout 30 --graceful-timeout 10 'app:create_app()'"]

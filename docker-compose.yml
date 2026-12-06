@@ -49,8 +49,9 @@ services:
 
   # The Python AI service (see backend/AI.md). No published port: only the backend reaches it,
   # at http://ai-service:5000. With no AI variable set it runs offline (built-in rules) and
-  # sends nothing outside. An external model is used only if LLM_PROVIDER and LLM_API_KEY are
-  # set in the root .env, and only after the person accepts the notice in the app.
+  # sends nothing outside. An external model is used only if LLM_PROVIDER, LLM_API_KEY,
+  # LLM_BASE_URL and LLM_MODEL are all set in the root .env, and only after the person accepts the
+  # notice in the app.
   ai-service:
     build:
       context: ./ai-service
@@ -65,6 +66,8 @@ services:
       LLM_API_KEY: ${LLM_API_KEY:-}
       LLM_MODEL: ${LLM_MODEL:-}
       LLM_TIMEOUT_SECONDS: ${LLM_TIMEOUT_SECONDS:-}
+      LLM_MAX_TOKENS: ${LLM_MAX_TOKENS:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
     expose:
       - "5000"
     healthcheck:

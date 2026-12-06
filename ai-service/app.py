@@ -13,6 +13,9 @@ from services.structurer import structure_note_request
 
 # Privacy: never log note content, titles, bullets, takeaways, or task text.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+# httpx logs every request at INFO ("HTTP Request: POST <url> <status>"): keep only its warnings, so
+# the only per-request line is our own fallback category.
+logging.getLogger("httpx").setLevel(logging.WARNING)
 logger = logging.getLogger("ai-service")
 
 
@@ -27,15 +30,34 @@ def _authorized(config: AiConfig) -> bool:
     return bool(token) and hmac.compare_digest(token.encode("utf-8"), config.service_token.encode("utf-8"))
 
 
+def _log_mode(cfg: AiConfig) -> None:
+    """One line at startup: which mode is active. Model and host are not secrets; the key is never logged."""
+    for problem in cfg.config_problems():
+        logger.warning("Configuration: %s", problem)
+    if cfg.llm_enabled:
+        effort = f", reasoning effort {cfg.llm_reasoning_effort}" if cfg.llm_reasoning_effort else ""
+        logger.info(
+            "AI mode: external model %s at %s (deadline %gs, max %d tokens%s); local rules as fallback.",
+            cfg.llm_model, cfg.llm_host, cfg.llm_timeout_seconds, cfg.llm_max_tokens, effort,
+        )
+    elif cfg.llm_requested:
+        logger.warning("AI mode: local rules only; external model not configured, missing: %s.", ", ".join(cfg.llm_missing))
+    else:
+        logger.info("AI mode: local rules only (no external model configured).")
+
+
 def create_app(test_config: dict | None = None) -> Flask:
     app = Flask(__name__)
     # Slightly above MAX_RAW_CONTENT_CHARS JSON overhead.
     app.config["MAX_CONTENT_LENGTH"] = 512 * 1024
     ai_config = AiConfig.from_env(test_config)
-    if ai_config.is_production and not ai_config.service_token:
-        # Never run open in production: the backend must authenticate.
-        raise RuntimeError("AI_SERVICE_TOKEN is required when AI_SERVICE_ENV or NODE_ENV is production.")
+    if ai_config.is_production:
+        # Never run open or half-configured in production (names only, never values).
+        problems = ai_config.production_problems()
+        if problems:
+            raise RuntimeError("Invalid production configuration: " + " ".join(problems))
     app.config["AI_CONFIG"] = ai_config
+    _log_mode(ai_config)
 
     @app.get("/health")
     def health():
@@ -44,7 +66,7 @@ def create_app(test_config: dict | None = None) -> Flask:
             {
                 "status": "ok",
                 "service": "ai-service",
-                "provider": cfg.llm_provider if cfg.llm_api_key else "heuristic",
+                "provider": "openai_compatible" if cfg.llm_enabled else "heuristic",
                 # True when notes may be sent to an external model (the backend's privacy notice).
                 "external": build_llm_provider(cfg) is not None,
             }
