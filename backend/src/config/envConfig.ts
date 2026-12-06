@@ -1,3 +1,5 @@
+import { DEV_AI_SERVICE_URL, DEV_EMAIL_FROM, DEV_SMTP_HOST, DEV_SMTP_PORT, EMAIL_PROVIDERS, type EmailProvider } from "./defaults";
+
 function readJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
   if (!secret) {
@@ -31,18 +33,46 @@ export const envConfig = {
   get googleClientId(): string {
     return process.env.GOOGLE_CLIENT_ID?.trim() || "";
   },
-  // Outgoing mail. The defaults send to the Mailpit container used in development.
+  // Outgoing mail (emailService.ts), read on each use. EMAIL_PROVIDER: "smtp" (default) or
+  // "brevo-api" (Brevo's HTTP API, for hosts that block outbound SMTP). The SMTP defaults send to
+  // the Mailpit container used in development.
+  email: {
+    get provider(): EmailProvider {
+      const raw = process.env.EMAIL_PROVIDER?.trim().toLowerCase() || "smtp";
+      if (!(EMAIL_PROVIDERS as readonly string[]).includes(raw)) {
+        throw new Error(`EMAIL_PROVIDER must be one of: ${EMAIL_PROVIDERS.join(", ")}.`);
+      }
+      return raw as EmailProvider;
+    },
+    get from(): string {
+      return process.env.EMAIL_FROM?.trim() || DEV_EMAIL_FROM;
+    },
+    get brevoApiKey(): string {
+      return process.env.BREVO_API_KEY?.trim() || "";
+    },
+  },
   smtp: {
-    host: process.env.SMTP_HOST?.trim() || "mailpit",
-    port: Number(process.env.SMTP_PORT) || 1025,
-    user: process.env.SMTP_USER?.trim() || "",
-    pass: process.env.SMTP_PASS || "",
-    from: process.env.EMAIL_FROM?.trim() || "NoteSpark <no-reply@notespark.local>",
+    get host(): string {
+      return process.env.SMTP_HOST?.trim() || DEV_SMTP_HOST;
+    },
+    get port(): number {
+      return Number(process.env.SMTP_PORT) || DEV_SMTP_PORT;
+    },
+    get user(): string {
+      return process.env.SMTP_USER?.trim() || "";
+    },
+    get pass(): string {
+      return process.env.SMTP_PASS || "";
+    },
+  },
+  // GET /api/health/client-ip, to choose TRUST_PROXY after deploying. Off unless "true".
+  get ipDebug(): boolean {
+    return process.env.ENABLE_IP_DEBUG?.trim() === "true";
   },
   // Python Flask AI service (I2). Optional: falls back gracefully if unavailable or unconfigured.
   aiService: {
     get url(): string {
-      return (process.env.AI_SERVICE_URL?.trim() || "http://localhost:5000").replace(/\/+$/, "");
+      return (process.env.AI_SERVICE_URL?.trim() || DEV_AI_SERVICE_URL).replace(/\/+$/, "");
     },
     get timeoutMs(): number {
       const parsed = Number(process.env.AI_SERVICE_TIMEOUT_MS);

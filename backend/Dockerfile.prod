@@ -1,0 +1,31 @@
+# Production image for the Express API (Railway). The local development image is ./Dockerfile.
+# Build: docker build -f Dockerfile.prod -t notespark-backend .   (from backend/)
+# Migrations are not run here: Railway's pre-deploy command runs `npm run db:deploy`
+# (prisma migrate deploy) with this image before each deployment. See DEPLOYMENT.md.
+
+# --- Build: all dependencies, Prisma client, TypeScript -> dist/
+FROM node:22-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY prisma ./prisma
+RUN npx prisma generate
+COPY tsconfig.json ./
+COPY src ./src
+RUN npm run build
+
+# --- Runtime: production dependencies only (prisma is one, for migrate deploy), non-root.
+FROM node:22-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY prisma ./prisma
+# The generated Prisma client (and its query engine) from the build stage.
+COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
+COPY --from=build /app/dist ./dist
+USER node
+EXPOSE 4000
+CMD ["node", "dist/server.js"]

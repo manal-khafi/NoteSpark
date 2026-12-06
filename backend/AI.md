@@ -117,15 +117,19 @@ two in `backend/.env` are overridden. Keys never go in `docker-compose.yml` or a
   ```sh
   cd ai-service
   python -m venv .venv && . .venv/bin/activate
-  pip install -r requirements.txt
+  pip install -r requirements-dev.txt   # runtime (requirements.txt) + test tools
   python app.py                 # http://localhost:5000, settings from the environment
   python -m pytest -q           # the service's tests (the external model is always mocked)
   ```
   Run the backend outside Docker with `AI_SERVICE_URL=http://localhost:5000` to use it.
+- **Tests in the container:** `docker compose exec -T ai-service python -m pytest -q` (the local
+  image installs `requirements-dev.txt`; the production image only `requirements.txt`).
 - **Tests:** the backend tests (`tests/aiRoutes.test.ts`) replace the AI service with a stubbed
   `fetch`; the AI service tests mock the model's HTTP calls. No test calls a real provider.
 
-## Deployment (later)
+## Deployment
+
+Step by step (Railway, private networking, the token): `DEPLOYMENT.md` at the repository root.
 
 - Set `AI_SERVICE_ENV=production` and a long random `AI_SERVICE_TOKEN` (same value for the
   backend); the AI service won't start without it.

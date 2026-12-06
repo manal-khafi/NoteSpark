@@ -52,7 +52,11 @@ services:
   # sends nothing outside. An external model is used only if LLM_PROVIDER and LLM_API_KEY are
   # set in the root .env, and only after the person accepts the notice in the app.
   ai-service:
-    build: ./ai-service
+    build:
+      context: ./ai-service
+      # Local image: also installs the test tools (python -m pytest). Production leaves it off.
+      args:
+        INSTALL_DEV: "true"
     environment:
       AI_SERVICE_ENV: ${AI_SERVICE_ENV:-development}
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}

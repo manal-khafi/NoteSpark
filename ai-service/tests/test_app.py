@@ -300,7 +300,7 @@ def test_no_token_means_open_outside_production():
     assert make_client({"AI_SERVICE_TOKEN": ""}).post("/api/v1/notes/structure", json={"rawContent": "Hi."}).status_code == 200
 
 
-@pytest.mark.parametrize("env", [{"AI_SERVICE_ENV": "production"}, {"NODE_ENV": "production"}, {"AI_SERVICE_ENV": "PRODUCTION"}])
+@pytest.mark.parametrize("env", [{"AI_SERVICE_ENV": "production"}, {"AI_SERVICE_ENV": "", "NODE_ENV": "production"}, {"AI_SERVICE_ENV": "PRODUCTION"}])
 def test_refuses_to_start_in_production_without_token(env):
     with pytest.raises(RuntimeError, match="AI_SERVICE_TOKEN"):
         create_app({"AI_SERVICE_TOKEN": "", **env})
