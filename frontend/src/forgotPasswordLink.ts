@@ -5,7 +5,7 @@ function readForgotPasswordLink(): boolean {
   try {
     const { pathname } = window.location;
     if (!pathname.replace(/\/+$/, "").endsWith("/forgot-password")) return false;
-    history.replaceState(null, "", import.meta.env.BASE_URL || "/");
+    history.replaceState(null, "", "/");
     return true;
   } catch {
     return false;

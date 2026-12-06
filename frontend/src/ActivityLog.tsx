@@ -9,7 +9,6 @@ import * as memberService from "./services/memberService";
 import { AUDIT_FILTER_CATEGORIES } from "./types/auditTypes";
 import type { AuditEntry, AuditFilters, AuditPage } from "./types/auditTypes";
 import type { Member } from "./types/memberTypes";
-import "./activity.css";
 
 // The Activity section of a team workspace (admins only) and the account activity in Settings.
 // Real data only: the demo keeps its own audit screen.

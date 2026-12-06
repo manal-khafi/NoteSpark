@@ -376,6 +376,7 @@ describe("safety", () => {
       createNotification({
         userId: user.id,
         type: "TASK_ASSIGNED",
+        // @ts-expect-error A payload the types forbid, sent anyway: it must be refused at runtime.
         payload: { link: "http://localhost:5173/invitation?token=abc" },
       }),
     ).rejects.toThrow();

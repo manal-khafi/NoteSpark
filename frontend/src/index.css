@@ -1,12 +1,11 @@
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700;750;800&display=swap");
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Inter", sans-serif;
+  --font-sans: var(--font-inter), "Inter", sans-serif;
 }
 @layer base {
   body {
-    font-family: "Inter", sans-serif;
+    font-family: var(--font-inter), "Inter", sans-serif;
     color: #023047;
     background: #f7f9fb;
     font-size: 13px;
@@ -4191,4 +4190,22 @@ main {
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+/* app/not-found.tsx */
+.not-found {
+  max-inline-size: 420px;
+  margin: 18vh auto 0;
+  padding: 0 20px;
+  text-align: center;
+  color: #023047;
+}
+.not-found h1 {
+  font-size: 22px;
+  margin-bottom: 8px;
+}
+.not-found a {
+  display: inline-block;
+  margin-top: 14px;
+  color: #219ebc;
+  font-weight: 600;
 }

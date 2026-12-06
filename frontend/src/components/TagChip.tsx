@@ -1,6 +1,5 @@
 import { t as tr } from "../i18n";
 import type { TagColor } from "../types/tagTypes";
-import "../tags.css";
 
 // One personal tag as a chip: a colored dot plus the tag's name as text, so the color is never
 // the only signal. With onRemove it gets an x button ("Remove {name} tag"). See backend/TAGS.md.

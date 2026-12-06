@@ -7,7 +7,7 @@ import * as authService from "./services/authService";
 function readResetPasswordToken(): string | null {
   try {
     const { pathname, search } = window.location;
-    const base = import.meta.env.BASE_URL || "/";
+    const base = "/";
     if (!pathname.replace(/\/+$/, "").endsWith("/reset-password")) return null;
     const token = new URLSearchParams(search).get("token") ?? "";
     history.replaceState(null, "", base);

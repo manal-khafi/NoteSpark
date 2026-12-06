@@ -2,7 +2,6 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from "r
 import { createPortal } from "react-dom";
 import type { Dispatch, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from "react";
 import type { Note, Task, Notice } from "./App";
-import "./workspaces.css";
 import { resolveRole, invitationStatus, validateInvitations } from "./workspaceAccess";
 import { ownerBlockers, passwordDigest, strongPassword } from "./accountSecurity";
 import type { Account } from "./accountSecurity";
@@ -14,6 +13,7 @@ import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
 import { resetPasswordToken } from "./resetPasswordLink";
 import { openedFromForgotPasswordLink } from "./forgotPasswordLink";
+import { openedAuthPage } from "./authPageLink";
 import * as userService from "./services/userService";
 import { forgetInvitationToken, initialInvitationToken } from "./invitationLink";
 
@@ -646,7 +646,7 @@ export default function WorkspaceHub({
       // No valid session: start on the Login screen. The demo stays one click away.
       .catch(() => {
         if (cancelled) return;
-        setAuth("Login");
+        setAuth(openedAuthPage === "Register" ? "Register" : "Login");
         setSignedIn(false);
       })
       .finally(() => {

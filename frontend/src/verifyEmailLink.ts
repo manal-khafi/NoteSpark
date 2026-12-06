@@ -7,7 +7,7 @@ import * as authService from "./services/authService";
 function readVerifyEmailToken(): string | null {
   try {
     const { pathname, search } = window.location;
-    const base = import.meta.env.BASE_URL || "/";
+    const base = "/";
     if (!pathname.replace(/\/+$/, "").endsWith("/verify-email")) return null;
     const token = new URLSearchParams(search).get("token") ?? "";
     history.replaceState(null, "", base);

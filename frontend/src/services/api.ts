@@ -25,8 +25,11 @@ function toApiError(error: unknown): ApiError {
   };
 }
 
+// NEXT_PUBLIC_API_URL: "/api" (the default) goes through this site's own origin, which Next
+// forwards to the backend (next.config.ts), so the session cookie is first-party. A full URL
+// such as http://localhost:4000/api still works (the backend allows FRONTEND_URL with CORS).
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:4000/api",
+  baseURL: process.env.NEXT_PUBLIC_API_URL || "/api",
   withCredentials: true,
   timeout: 10_000,
 });

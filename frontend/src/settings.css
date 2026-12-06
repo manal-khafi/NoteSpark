@@ -1,4 +1,3 @@
-@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@400;500;600;700&display=swap");
 
 .settings-page {
   max-width: 1050px;
@@ -397,7 +396,7 @@ textarea[dir="auto"],
   background: white;
   border-radius: 6px;
   color: #023047;
-  font-family: "Noto Sans Arabic", sans-serif;
+  font-family: var(--font-noto-sans-arabic), "Noto Sans Arabic", sans-serif;
   font-size: 16px;
   box-shadow: 0 2px 0 #e8ddc6;
 }
@@ -418,7 +417,7 @@ textarea[dir="auto"],
   background: #ffb703;
 }
 html[lang="ar"] body {
-  font-family: "Noto Sans Arabic", "Inter", sans-serif;
+  font-family: var(--font-noto-sans-arabic), "Noto Sans Arabic", var(--font-inter), "Inter", sans-serif;
 }
 html[dir="rtl"] .sidebar {
   left: auto;

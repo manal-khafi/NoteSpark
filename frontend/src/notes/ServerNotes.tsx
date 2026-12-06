@@ -6,7 +6,6 @@ import { DEFAULT_NOTE_FILTERS, NOTE_SEARCH_MAX, NOTE_TYPES } from "../types/note
 import type { NoteFilters } from "../types/noteTypes";
 import NoteEditor from "./NoteEditor";
 import NoteList from "./NoteList";
-import "../notes.css";
 
 // The Notes page for real accounts: the list, or the editor of one note (or of a new one).
 // The demo account keeps its own notes in App.tsx. See backend/NOTES.md.

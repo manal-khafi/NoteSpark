@@ -1,43 +1,54 @@
-# figma-make-app
+# NoteSpark frontend
 
-React + Vite + Tailwind CSS project running inside Figma Make.
+Next.js 16 (App Router) with React 19, TypeScript and Tailwind CSS 4. The backend is a separate
+Express API (`../backend`); this app only renders the UI and calls it.
 
-## Development Server
+## How it is built
 
-A Vite development server is **already running** on `$PORT` (default 8443). You don't need to start it manually.
+- `src/app/` holds the App Router files: `layout.tsx` (metadata, fonts, global CSS),
+  `page.tsx`, the entry routes (`login`, `register`, `verify-email`, `reset-password`,
+  `forgot-password`, `invitation`) and `not-found.tsx`.
+- Every route renders `src/app/ClientApp.tsx` (`"use client"`), which loads `src/Root.tsx` (the
+  whole app: `I18nProvider`, `App`, `ArabicKeyboard`) with `next/dynamic` and `ssr: false`. Nothing
+  of the app runs on the server. Screens are still chosen inside `App.tsx` (no per-screen URLs yet).
+- The email link readers (`verifyEmailLink.ts`, `resetPasswordLink.ts`, `forgotPasswordLink.ts`,
+  `invitationLink.ts`, `authPageLink.ts`) read the address once when they load, then clean it with
+  `history.replaceState(null, "", "/")`.
+- Global CSS is imported only in `src/app/layout.tsx`, in a fixed order; do not import CSS from
+  components. Tailwind 4 runs through `postcss.config.mjs` (`@import "tailwindcss"` in `index.css`).
+- Fonts come from `next/font/google` in `layout.tsx` (Inter as `--font-inter`, Noto Sans Arabic as
+  `--font-noto-sans-arabic`), served by the app itself. Do not add Google Fonts `@import`s.
 
-- Preview URL: The user can access the running app through the preview panel
-- Hot reload: Changes to source files are reflected immediately
+## API and cookies
 
-## Project Structure
+- The browser calls `/api/...` on this site's own origin. `next.config.ts` rewrites
+  `/api/:path*` to `${API_PROXY_TARGET}/api/:path*`, so the session cookie stays first-party.
+- `src/services/api.ts` is the only Axios instance (`withCredentials`, 10 s timeout; AI calls 20 s).
+- `next.config.ts` also sets the security headers and `poweredByHeader: false`.
 
-This is the canonical project structure. Start with task-relevant files below. Only follow imports or inspect other files when required, when a documented path is missing, or when the repository contradicts this guide.
+## Environment variables
 
-- `src/main.tsx` - React entrypoint; imports `src/index.css` and mounts `src/App.tsx` into the `#root` element
-- `src/App.tsx` - Primary application component and the usual starting point for UI work
-- `src/index.css` - Global CSS entrypoint and Tailwind CSS v4 import
-- `index.html` - Vite HTML shell containing the `#root` element and loading `src/main.tsx`
-- `package.json` - Project dependencies and the Vite build, development, preview, and formatting scripts
-- `vite.config.ts` - Vite configuration with React, Tailwind CSS v4, and Figma Make plugins plus the `@` alias for `src`
-- `.mise.toml` - Toolchain versions for Node.js and pnpm
+| Name | Where | Meaning |
+| --- | --- | --- |
+| `NEXT_PUBLIC_API_URL` | browser | API base. Default `/api` (the rewrite); a full URL also works. |
+| `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | browser | Google sign-in. Empty = no Google button. |
+| `API_PROXY_TARGET` | server | Where `/api` is forwarded. Default `http://localhost:4000`; `http://backend:4000` in Docker Compose. |
 
-## Dependencies
+`NEXT_PUBLIC_` values are built into the browser code: never put a secret in them. See
+`.env.example`.
 
-- Runtime: React 19 and React DOM 19
-- Styling: Tailwind CSS v4 with the `@tailwindcss/vite` plugin
-- Build tooling: Vite 8, TypeScript 5.7, and `@vitejs/plugin-react`
-- Formatting: oxfmt
+## Scripts
 
-## Styling
+- `npm run dev`: `next dev` on port 5173 (Docker Compose runs it with `--hostname 0.0.0.0`).
+- `npm run build` / `npm run start`: production build and server (Vercel builds production).
+- `npm run typecheck`: `tsc --noEmit`.
+- `npm test`: `node --test` on the `*.test.ts` files. It needs Node 22 (type stripping), so run it
+  in the container: `docker compose exec -T frontend npm test`.
 
-This project uses **Tailwind CSS v4** through the `@tailwindcss/vite` plugin configured in `vite.config.ts`. `src/index.css` imports Tailwind with `@import 'tailwindcss';`. Use Tailwind utility classes directly in JSX and put global CSS or Tailwind v4 theme customization in `src/index.css`. This scaffold does not need a Tailwind config file or PostCSS config.
+## Rules
 
-`src/main.tsx` imports `src/index.css`, so global font wiring belongs in `src/index.css`. Keep CSS `@import` statements first, then add any `@font-face` rules and font-family defaults there.
-
-Tailwind emits utility classes in `@layer utilities`, and CSS outside any cascade layer overrides every layer regardless of specificity. Put global element styles, such as resets and defaults for `body`, headings, `button`, or `input`, inside `@layer base { ... }` so utility classes on those elements still apply. Tailwind's Preflight already applies `box-sizing: border-box`, removes default margins, and sets `font: inherit` on form controls, so do not repeat those rules.
-
-## Code quality
-
-- Use double quotes for strings containing apostrophes (`"We're here to help"`), or escape them in single-quoted strings. An unescaped apostrophe in a single-quoted string breaks the build.
-- Ensure JSX tags are closed and braces are balanced.
-- Export components as default exports.
+- Browser-only code (`window`, `document`, `localStorage`, `sessionStorage`, `matchMedia`, the
+  Google script) lives in client components, under the `ClientApp` shell. Server files in
+  `src/app/` (layouts, pages) must not touch them.
+- Use npm (`package-lock.json`).
+- Translations are in `src/locales/{en,fr,ar}.json`, all with the same keys; Arabic is right to left.

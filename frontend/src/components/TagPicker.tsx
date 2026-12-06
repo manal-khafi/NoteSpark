@@ -5,7 +5,6 @@ import { normalizeTagName, tagNameError } from "../services/tagService";
 import { MAX_TAGS_PER_NOTE } from "../types/tagTypes";
 import type { TagRef } from "../types/tagTypes";
 import TagChip from "./TagChip";
-import "../tags.css";
 
 // Chips for the selected tags and an input with suggestions from my tags (an ARIA combobox).
 // Enter or a comma adds the highlighted suggestion, or the typed name (an existing tag in any

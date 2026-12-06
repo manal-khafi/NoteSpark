@@ -10,7 +10,6 @@ import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
 import { TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
 import type { TaskChanges, TaskDetail, TaskItem, TaskPerson } from "../types/taskTypes";
-import "../tasks.css";
 
 // Pieces shared by the Tasks page and the note editor's Tasks section (real accounts).
 

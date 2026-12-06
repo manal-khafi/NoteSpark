@@ -9,7 +9,6 @@ import * as notificationService from "./services/notificationService";
 import type { ApiError } from "./services/api";
 import type { AppNotification, MyInvitation } from "./types/notificationTypes";
 import type { AcceptedInvitation } from "./types/invitationTypes";
-import "./notifications.css";
 
 // Real (server) notifications: the bell with its unread count and panel, the Notifications
 // page list and the pending invitations block. The demo keeps its own demo notifications.

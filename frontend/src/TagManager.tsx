@@ -8,7 +8,6 @@ import * as memberService from "./services/memberService";
 import * as tagService from "./services/tagService";
 import { MAX_TAGS_PER_NOTE, MAX_TAGS_PER_WORKSPACE, TAG_COLORS, TAG_COLOR_LABELS } from "./types/tagTypes";
 import type { Tag, TagColor, TagRef } from "./types/tagTypes";
-import "./tags.css";
 
 // The Tags page for real accounts: my personal tags in this workspace, from the API. Nobody
 // else sees them. The demo keeps its own Tags page in App.tsx.

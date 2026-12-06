@@ -14,7 +14,6 @@ import { DueBadge, TaskCreateDialog, TaskPanel } from "../tasks/taskUi";
 import type { Dashboard, DashboardNote, DayCount, Section } from "../types/dashboardTypes";
 import { NOTE_TYPE_LABELS, NOTE_TYPES, type NoteType } from "../types/noteTypes";
 import type { TaskItem } from "../types/taskTypes";
-import "../dashboard.css";
 
 // The dashboard for real accounts (backend/DASHBOARD.md). One request fills every card; each
 // card shows its own loading, empty or error state, so one failing part never blanks the page.

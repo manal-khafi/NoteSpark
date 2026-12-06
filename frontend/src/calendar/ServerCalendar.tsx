@@ -26,7 +26,6 @@ import {
   visibleRange,
 } from "./calendarDates";
 import type { CalendarView, Day } from "./calendarDates";
-import "../calendar.css";
 
 // The Calendar page for real accounts: one workspace, month, week and day views, tasks on
 // their due dates and notes on their note dates. Dragging a task (mouse or pen) or "Move to..."

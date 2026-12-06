@@ -22,6 +22,9 @@ import { workspaceRoutes } from "./routes/workspaceRoutes";
 
 export const app = express();
 
+// Proxies in front of the API (TRUST_PROXY, backend/.env.example), so req.ip is the real client.
+app.set("trust proxy", envConfig.trustProxy);
+
 app.use(helmet());
 app.use(cors({ origin: envConfig.frontendUrl, credentials: true }));
 app.use(express.json());

@@ -29,6 +29,11 @@ services:
       # The AI service, inside Docker only. The token is shared with ai-service (root .env).
       AI_SERVICE_URL: http://ai-service:5000
       AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-}
+      # Proxy hops in front of the backend (backend/.env.example). 0 here: the frontend's /api
+      # rewrite (next dev) forwards the client's own X-Forwarded-For without adding the real
+      # address, so trusting it would let a client pick its rate-limit key. With 0 every request
+      # through the frontend shares one counter, which is fine on one development machine.
+      TRUST_PROXY: ${TRUST_PROXY:-0}
     ports:
       - "127.0.0.1:4000:4000"
     volumes:
@@ -75,19 +80,26 @@ services:
     ports:
       - "127.0.0.1:8025:8025"
 
+  # Next.js dev server (App Router). The browser calls /api on this origin and Next forwards
+  # it to the backend, so the session cookie is first-party.
   frontend:
     build: ./frontend
-    # VITE_GOOGLE_CLIENT_ID (and other VITE_ settings) come from frontend/.env, if present.
+    # NEXT_PUBLIC_GOOGLE_CLIENT_ID (and other NEXT_PUBLIC_ settings) come from frontend/.env, if present.
     env_file:
       - path: ./frontend/.env
         required: false
     environment:
-      VITE_API_URL: http://localhost:4000/api
+      NEXT_PUBLIC_API_URL: /api
+      API_PROXY_TARGET: http://backend:4000
+      # File changes on the host reach the container through the bind mount; polling is the
+      # fallback for file systems that don't send change events.
+      WATCHPACK_POLLING: "true"
     ports:
       - "127.0.0.1:5173:5173"
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - /app/.next
     depends_on:
       - backend
 

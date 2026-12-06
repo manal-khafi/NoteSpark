@@ -13,7 +13,7 @@ function readInvitationToken(): string | null {
     const { pathname, search } = window.location;
     if (!pathname.replace(/\/+$/, "").endsWith("/invitation")) return null;
     const token = new URLSearchParams(search).get("token") ?? "";
-    history.replaceState(null, "", import.meta.env.BASE_URL || "/");
+    history.replaceState(null, "", "/");
     return token;
   } catch {
     return null;

@@ -33,7 +33,7 @@ declare global {
   }
 }
 
-export const googleClientId = (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined)?.trim() || "";
+export const googleClientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() || "";
 
 const SCRIPT_SRC = "https://accounts.google.com/gsi/client";
 let scriptPromise: Promise<GoogleIdentity> | null = null;
