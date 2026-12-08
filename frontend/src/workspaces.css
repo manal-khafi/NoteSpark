@@ -976,3 +976,351 @@
   margin: 0;
   font-size: 13px;
 }
+
+/* People, teams, membership and invitations of a team workspace (WorkspacePeople,
+   WorkspaceInvitations). Scoped to their anchors so no other page moves. Logical
+   properties only, so Arabic (right to left) mirrors on its own. */
+.hub-admin {
+  gap: 24px;
+}
+#workspace-people {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+:is(#workspace-people, #workspace-invitations) > .panel {
+  padding: 24px;
+}
+:is(#workspace-people, #workspace-invitations) .section-title {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin: 0 0 12px;
+}
+:is(#workspace-people, #workspace-invitations) .section-title h2 {
+  font-size: 15px;
+  line-height: 1.4;
+  margin: 0;
+}
+:is(#workspace-people, #workspace-invitations) .section-count {
+  background: #eef2f5;
+  color: #5b6873;
+  font-size: 12px;
+  padding: 2px 8px;
+}
+:is(#workspace-people, #workspace-invitations) .subtle {
+  color: #4e6877;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 0;
+}
+:is(#workspace-people, #workspace-invitations) .section-title > .subtle {
+  text-align: start;
+}
+:is(#workspace-people, #workspace-invitations) .hub-error {
+  font-size: 13px !important;
+  margin: 12px 0 0;
+}
+:is(#workspace-people, #workspace-invitations) .hub-load-error {
+  margin-top: 12px;
+}
+
+/* Buttons: one size, radius and weight for the main actions of these panels. */
+:is(#workspace-people, #workspace-invitations) .button {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+:is(#workspace-people, #workspace-invitations) .text-button {
+  font-size: 13px;
+  color: #1a6f87;
+}
+:is(#workspace-people, #workspace-invitations) .text-button:hover {
+  color: #023047;
+}
+:is(#workspace-people, #workspace-invitations) .danger-text {
+  color: #a13d27;
+}
+/* Disabled buttons stay readable: a muted fill instead of a faded one. */
+:is(#workspace-people, #workspace-invitations) .button:disabled {
+  opacity: 1;
+  background: #f0f2f4;
+  border-color: #d8e0e6;
+  color: #4f5d68;
+  transform: none;
+  box-shadow: none;
+}
+:is(#workspace-people, #workspace-invitations) .button.teal:disabled {
+  background: #fde3c4;
+  border-color: #f5c48a;
+  color: #6b4519;
+}
+:is(#workspace-people, #workspace-invitations) .button.danger:disabled {
+  background: #f6dcd4;
+  border-color: #e9b9aa;
+  color: #8a3a26;
+}
+:is(#workspace-people, #workspace-invitations) .text-button:disabled {
+  opacity: 0.6;
+}
+#workspace-people .hub-quiet-button {
+  min-height: 36px;
+  padding: 0 14px;
+  background: #fff;
+  border-color: #d8e3ea;
+  color: #023047;
+  font-weight: 550;
+}
+#workspace-people .hub-quiet-button:hover {
+  background: #f2f7fa;
+}
+
+/* Empty states: quiet, inside the card's padding. */
+:is(#workspace-people, #workspace-invitations) .hub-empty {
+  margin: 12px 0 0;
+  padding: 16px 20px;
+  border: 1px dashed #dbe4ea;
+  border-radius: 8px;
+  background: #f7fafb;
+  color: #4e6877;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* Member rows: avatar, name and email, teams, then badges and actions. */
+#workspace-people .hub-member {
+  gap: 14px;
+  padding: 16px 0;
+  border-top: 1px solid #edf1f4;
+}
+#workspace-people .section-title + .hub-member {
+  border-top: 0;
+}
+#workspace-people .hub-member-name {
+  min-width: 0;
+}
+#workspace-people .hub-member-name strong {
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+#workspace-people .hub-member-name > span,
+#workspace-people .hub-member-name > small {
+  color: #4e6877;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-top: 2px;
+}
+:is(#workspace-people, #workspace-invitations) .type-label {
+  font-size: 12px;
+  padding: 4px 8px;
+}
+:is(#workspace-people, #workspace-invitations) .type-label.gray {
+  color: #4f5d68;
+}
+:is(#workspace-people, #workspace-invitations) .type-label.blue {
+  color: #36667f;
+}
+:is(#workspace-people, #workspace-invitations) .type-label.purple {
+  color: #6d528f;
+}
+:is(#workspace-people, #workspace-invitations) .type-label.green {
+  color: #3f7559;
+}
+#workspace-people .hub-member select {
+  width: auto;
+  min-width: 110px;
+  height: 40px;
+  padding-block: 0;
+  font-size: 13px;
+}
+
+/* Teams: cards, then the open team's members attached under them. */
+#workspace-people .hub-teams > .subtle {
+  margin-top: 0;
+}
+#workspace-people .hub-team-grid {
+  margin-top: 16px;
+  gap: 16px;
+}
+#workspace-people .hub-team-card {
+  padding: 20px;
+  min-width: 0;
+}
+#workspace-people .hub-team-card h3 {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+#workspace-people .hub-team-card p {
+  color: #4e6877;
+  font-size: 13px;
+  margin-top: 8px;
+  line-height: 1.6;
+}
+#workspace-people .hub-team-card .hub-inline-actions {
+  margin-top: 16px;
+  gap: 8px 16px;
+}
+#workspace-people .hub-teams .hub-team-panel {
+  margin-top: 16px;
+  padding: 20px;
+  border: 1px solid #b9dce7;
+  border-top: 3px solid #219ebc;
+  border-radius: 9px;
+  background: #f6fbfd;
+  box-shadow: none;
+  overflow: visible;
+}
+#workspace-people .hub-team-panel .section-title h2 {
+  overflow-wrap: anywhere;
+}
+#workspace-people .hub-team-panel .hub-member {
+  border-top-color: #e2edf2;
+}
+
+/* Add a workspace member to a team: one row, 40px controls, 12px apart. */
+#workspace-people .hub-team-add {
+  align-items: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid #e2edf2;
+}
+#workspace-people .hub-team-add label {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 220px;
+  min-width: 0;
+  color: #023047;
+  font-size: 13px;
+  font-weight: 550;
+}
+#workspace-people .hub-team-add label.hub-team-add-role {
+  flex: 0 1 180px;
+}
+#workspace-people .hub-team-add select {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding-block: 0;
+  font-size: 13px;
+  font-weight: 400;
+}
+#workspace-people .hub-team-add .button {
+  flex: 0 0 auto;
+}
+
+/* Your membership: the sensitive zone keeps its red frame. */
+#workspace-people .hub-danger-zone h2 {
+  font-size: 15px;
+  color: #9b3a22;
+}
+#workspace-people .hub-danger-row {
+  margin-top: 12px;
+  gap: 16px 24px;
+}
+#workspace-people .hub-danger-row > div {
+  min-width: 0;
+}
+#workspace-people .hub-danger-row strong {
+  font-size: 14px;
+  color: #023047;
+  margin-bottom: 4px;
+}
+#workspace-people .hub-danger-zone > .subtle {
+  margin-top: 12px;
+}
+
+/* Invitations. */
+#workspace-invitations .hub-invitation-row {
+  padding: 16px 0;
+  gap: 16px;
+}
+#workspace-invitations .hub-invitation-row > div:first-child {
+  min-width: 0;
+}
+#workspace-invitations .hub-invitation-row strong {
+  font-size: 14px;
+}
+#workspace-invitations .hub-invitation-row span,
+#workspace-invitations .hub-invitation-row small {
+  font-size: 13px;
+  color: #4e6877;
+  line-height: 1.5;
+  margin-top: 4px;
+}
+#workspace-invitations .hub-invitation-row small {
+  color: #7a6526;
+}
+#workspace-invitations .hub-invitation-row small .type-label {
+  display: inline-flex;
+  margin-top: 0;
+  font-size: 12px;
+}
+#workspace-invitations .hub-invitation-row .type-label.orange {
+  color: #8d541b;
+}
+#workspace-invitations .hub-invitation-row .type-label.green {
+  color: #3f7559;
+}
+
+@media (max-width: 650px) {
+  :is(#workspace-people, #workspace-invitations) > .panel {
+    padding: 20px;
+  }
+  #workspace-people .hub-teams .hub-team-panel {
+    padding: 16px;
+  }
+  :is(#workspace-people, #workspace-invitations) .section-title {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  :is(#workspace-people, #workspace-invitations) .section-title h2 {
+    font-size: 15px;
+  }
+  :is(#workspace-people, #workspace-invitations) .section-title > .button {
+    align-self: flex-start;
+  }
+  :is(#workspace-people, #workspace-invitations) .button {
+    font-size: 13px;
+    padding: 0 16px;
+  }
+  :is(#workspace-people, #workspace-invitations) .text-button {
+    font-size: 13px;
+  }
+  #workspace-people .hub-member {
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    padding: 16px 0;
+  }
+  #workspace-people .hub-member-name {
+    flex: 1 1 calc(100% - 48px);
+  }
+  #workspace-people .hub-member > .type-label {
+    margin-left: 0;
+    margin-inline-start: 48px;
+  }
+  #workspace-people .hub-member > .type-label ~ .type-label {
+    margin-inline-start: 0;
+  }
+  #workspace-people .hub-team-add {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  #workspace-people .hub-team-add label,
+  #workspace-people .hub-team-add label.hub-team-add-role {
+    flex: 0 0 auto;
+  }
+  #workspace-people .hub-team-add .button,
+  #workspace-people .hub-danger-row .button {
+    width: 100%;
+  }
+  #workspace-invitations .hub-invitation-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

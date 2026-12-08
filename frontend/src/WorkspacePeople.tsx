@@ -655,18 +655,18 @@ function TeamsSection({
             </div>
           ))}
         </div>
+        {open && (
+          <TeamPanel
+            key={open.id}
+            team={open}
+            members={members}
+            onClose={() => setOpenId(null)}
+            onChanged={changed}
+            handleError={handleError}
+            onNotify={onNotify}
+          />
+        )}
       </section>
-      {open && (
-        <TeamPanel
-          key={open.id}
-          team={open}
-          members={members}
-          onClose={() => setOpenId(null)}
-          onChanged={changed}
-          handleError={handleError}
-          onNotify={onNotify}
-        />
-      )}
       {editing && (
         <TeamNameDialog
           team={editing === "new" ? null : editing}
@@ -883,7 +883,7 @@ function TeamPanel({
           {team.name}
           {list && <span className="section-count">{list.length}</span>}
         </h2>
-        <button type="button" className="text-button" onClick={onClose}>
+        <button type="button" className="button hub-quiet-button" onClick={onClose}>
           {tr("Close")}
         </button>
       </div>
@@ -964,7 +964,7 @@ function TeamPanel({
             </select>
           </label>
           {isAdmin && (
-            <label>
+            <label className="hub-team-add-role">
               {tr("Team role")}
               <select value={addRole} onChange={(e) => setAddRole(e.target.value as TeamRole)}>
                 <option value="member">{tr("Member")}</option>
