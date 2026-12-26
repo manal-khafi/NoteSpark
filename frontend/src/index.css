@@ -4191,21 +4191,3 @@ main {
     scroll-behavior: auto !important;
   }
 }
-/* app/not-found.tsx */
-.not-found {
-  max-inline-size: 420px;
-  margin: 18vh auto 0;
-  padding: 0 20px;
-  text-align: center;
-  color: #023047;
-}
-.not-found h1 {
-  font-size: 22px;
-  margin-bottom: 8px;
-}
-.not-found a {
-  display: inline-block;
-  margin-top: 14px;
-  color: #219ebc;
-  font-weight: 600;
-}

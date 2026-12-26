@@ -33,6 +33,9 @@ keyboard).
 - **Notifications:** in-app notifications (for example, task assigned or due soon). Read ones
   are deleted after 90 days.
 - **Activity log:** an audit log of workspace actions, kept for 365 days.
+- **Public landing page:** server-rendered at `/` (English), `/fr` and `/ar` (right to left),
+  with titles, descriptions, canonical and hreflang links, Open Graph and Twitter previews,
+  `robots.txt` and `sitemap.xml`. Account and email-link pages are marked `noindex`.
 - **Emails:** verification, welcome, password reset/change and invitation emails in all three
   languages, sent through SMTP, Resend or Brevo.
 
@@ -92,7 +95,7 @@ The AI service stores nothing.
 
    | Service | Address |
    | --- | --- |
-   | Frontend | http://localhost:5173 |
+   | Frontend (landing page without a session, the app with one) | http://localhost:5173 (also `/fr`, `/ar`) |
    | Backend API | http://localhost:4000/api (health: `/api/health`) |
    | Mailpit inbox (verification emails, etc.) | http://localhost:8025 |
    | PostgreSQL | `localhost:5440` (user `notespark`, database `notespark`) |
@@ -180,6 +183,7 @@ Each folder has a commented `.env.example`. Never commit real values.
 | `NEXT_PUBLIC_API_URL` | Where the browser sends API calls (default `/api`). |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Shows the Google sign-in button. Optional. This value is public. |
 | `API_PROXY_TARGET` | Backend that `/api` is forwarded to (default `http://localhost:4000`). |
+| `SITE_URL` | Public address for canonical URLs, hreflang, Open Graph, robots.txt and the sitemap (default `https://app.notespark.site`). Read at build time. |
 
 ### `ai-service/.env` (only when running the service alone)
 
@@ -289,7 +293,9 @@ The backend production image does not run migrations. Railway's pre-deploy comma
 │   └── *.md                 Module notes (see below)
 ├── frontend/                Next.js app
 │   └── src/
-│       ├── app/             App Router routes (login, register, verify-email, ...)
+│       ├── app/             App Router: (app) = the app and its entry routes, (site)/[lang] = landing pages
+│       ├── site/            Landing page components, texts (en, fr, ar), SEO helpers
+│       ├── proxy.ts         Chooses landing page or app at / (session cookie)
 │       ├── notes/, tasks/, calendar/, dashboard/   Feature screens
 │       ├── components/      Shared UI components
 │       ├── services/        API calls (one Axios instance in api.ts)

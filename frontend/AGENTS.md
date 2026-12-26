@@ -5,18 +5,29 @@ Express API (`../backend`); this app only renders the UI and calls it.
 
 ## How it is built
 
-- `src/app/` holds the App Router files: `layout.tsx` (metadata, fonts, global CSS),
-  `page.tsx`, the entry routes (`login`, `register`, `verify-email`, `reset-password`,
-  `forgot-password`, `invitation`) and `not-found.tsx`.
-- Every route renders `src/app/ClientApp.tsx` (`"use client"`), which loads `src/Root.tsx` (the
+- `src/app/` has two root layouts (route groups), so moving between them is a full page load:
+  - `(app)/`: the app. `layout.tsx` (metadata with `noindex`, fonts, global CSS), `page.tsx` (`/`)
+    and the entry routes (`login`, `register`, `verify-email`, `reset-password`,
+    `forgot-password`, `invitation`). Every one renders `(app)/ClientApp.tsx`.
+  - `(site)/[lang]/`: the public landing pages, server-rendered and static, for `en`, `fr` and
+    `ar` only (`lang` and `dir` set on `<html>` on the server). Text in `src/site/messages.ts`,
+    components and `landing.css` in `src/site/`. Only `src/site/AppLink.tsx` runs in the browser.
+  - `global-not-found.tsx` (the 404 page for both layouts, `experimental.globalNotFound`),
+    `robots.ts`, `sitemap.ts`, `icon.png`, `apple-icon.png`.
+- Addresses: `/` is the app when the `notespark_session` cookie is present and the English landing
+  page when it is not (`src/proxy.ts`, logic in `src/site/landingRoute.ts`); `/fr` and `/ar` are
+  the French and Arabic landing pages; `/en` redirects to `/`. Canonical URLs, hreflang and the
+  sitemap use `https://app.notespark.site` (`SITE_URL` overrides it at build time).
+- `(app)/ClientApp.tsx` (`"use client"`) loads `src/Root.tsx` (the
   whole app: `I18nProvider`, `App`, `ArabicKeyboard`) with `next/dynamic` and `ssr: false`. Nothing
   of the app runs on the server. Screens are still chosen inside `App.tsx` (no per-screen URLs yet).
 - The email link readers (`verifyEmailLink.ts`, `resetPasswordLink.ts`, `forgotPasswordLink.ts`,
   `invitationLink.ts`, `authPageLink.ts`) read the address once when they load, then clean it with
   `history.replaceState(null, "", "/")`.
-- Global CSS is imported only in `src/app/layout.tsx`, in a fixed order; do not import CSS from
-  components. Tailwind 4 runs through `postcss.config.mjs` (`@import "tailwindcss"` in `index.css`).
-- Fonts come from `next/font/google` in `layout.tsx` (Inter as `--font-inter`, Noto Sans Arabic as
+- The app's global CSS is imported only in `src/app/(app)/layout.tsx`, in a fixed order; do not
+  import CSS from components. Tailwind 4 runs through `postcss.config.mjs` (`@import "tailwindcss"`
+  in `index.css`). The landing pages and the 404 page load only `src/site/landing.css`.
+- Fonts come from `next/font/google` in the layouts (Inter as `--font-inter`, Noto Sans Arabic as
   `--font-noto-sans-arabic`), served by the app itself. Do not add Google Fonts `@import`s.
 
 ## API and cookies
@@ -33,6 +44,7 @@ Express API (`../backend`); this app only renders the UI and calls it.
 | `NEXT_PUBLIC_API_URL` | browser | API base. Default `/api` (the rewrite); a full URL also works. |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | browser | Google sign-in. Empty = no Google button. |
 | `API_PROXY_TARGET` | server | Where `/api` is forwarded. Default `http://localhost:4000`; `http://backend:4000` in Docker Compose. |
+| `SITE_URL` | build | Public address used in canonical URLs, hreflang, Open Graph, robots.txt and the sitemap. Default `https://app.notespark.site`; set it on preview deployments. |
 
 `NEXT_PUBLIC_` values are built into the browser code: never put a secret in them. See
 `.env.example`.
@@ -48,7 +60,10 @@ Express API (`../backend`); this app only renders the UI and calls it.
 ## Rules
 
 - Browser-only code (`window`, `document`, `localStorage`, `sessionStorage`, `matchMedia`, the
-  Google script) lives in client components, under the `ClientApp` shell. Server files in
+  Google script) lives in client components, under the `ClientApp` shell (on the landing pages,
+  only `src/site/AppLink.tsx`). Server files in
   `src/app/` (layouts, pages) must not touch them.
 - Use npm (`package-lock.json`).
 - Translations are in `src/locales/{en,fr,ar}.json`, all with the same keys; Arabic is right to left.
+  The landing pages' text is in `src/site/messages.ts` (same structure in every language, checked
+  by `src/site/seo.test.ts`). Describe only features that exist: no testimonials, numbers or prices.

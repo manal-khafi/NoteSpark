@@ -14,16 +14,25 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
+// The account and email-link pages stay out of search results (the app's layout also says so in
+// its metadata). / is not listed: without a session cookie it is the public English landing page
+// (src/proxy.ts).
+const noindexRoutes = "/:path(login|register|verify-email|reset-password|forgot-password|invitation)";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   // next dev would otherwise rewrite AGENTS.md with its own agent instructions.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  // globalNotFound: one 404 page for the two root layouts (src/app/global-not-found.tsx).
+  experimental: { agentUpgrade: false, globalNotFound: true },
   async rewrites() {
     return [{ source: "/api/:path*", destination: `${apiProxyTarget}/api/:path*` }];
   },
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: noindexRoutes, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+    ];
   },
 };
 
