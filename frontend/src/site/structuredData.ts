@@ -25,6 +25,7 @@ export function structuredData(lang: Lang, base: string = siteUrl()) {
         url: `${base}/`,
         description: m.description,
         applicationCategory: "ProductivityApplication",
+        operatingSystem: "Web",
         inLanguage: [...LANGS],
         featureList: m.features.tabs.flatMap((tab) => tab.points),
         publisher: { "@id": organizationId },

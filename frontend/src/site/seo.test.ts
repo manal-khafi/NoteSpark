@@ -151,6 +151,9 @@ test("structured data: one Organization and one WebApplication, with text from t
     assert.equal(organization["@type"], "Organization");
     assert.equal(app["@type"], "WebApplication");
     assert.equal(app.description, LANDING_MESSAGES[lang].description);
+    // Google asks for both when there are no offers or ratings.
+    assert.equal(app.applicationCategory, "ProductivityApplication");
+    assert.equal(app.operatingSystem, "Web");
     assert.deepEqual(app.publisher, { "@id": organization["@id"] });
     assert.doesNotThrow(() => JSON.parse(structuredDataJson(lang)));
     assert.ok(!structuredDataJson(lang).includes("<"));
