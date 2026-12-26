@@ -16,7 +16,9 @@ export type WelcomeRecipient = {
 // (no address or content), and verification or login carries on.
 export function sendWelcomeEmailInBackground(user: WelcomeRecipient): Promise<void> {
   return (async () => {
-    const appUrl = new URL("/", envConfig.frontendUrl).toString();
+    // /login: "/" is the public landing page for visitors without a session; signed-in users
+    // still get the app from /login.
+    const appUrl = new URL("/login", envConfig.frontendUrl).toString();
     const { subject, html, text } = welcomeEmail(user.preferredLanguage, user.firstName, appUrl);
     await sendEmail(user.email, subject, html, text);
   })().catch((error: unknown) => {

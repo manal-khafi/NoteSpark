@@ -377,7 +377,7 @@ describe("Google sign-in: language and welcome email", () => {
     expect(subject).toBe("أهلًا بك في NoteSpark");
     expect(html).toContain('dir="rtl"');
     expect(html).toContain("&lt;b&gt;Sam&lt;/b&gt;");
-    expect(html).toContain(`href="${new URL("/", envConfig.frontendUrl).toString()}"`);
+    expect(html).toContain(`href="${new URL("/login", envConfig.frontendUrl).toString()}"`);
 
     // Signing in again sends nothing more.
     expect((await signInWithGoogle(googleToken({ email, sub }), { language: "fr" })).status).toBe(200);

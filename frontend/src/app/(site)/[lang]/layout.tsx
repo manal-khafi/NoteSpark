@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { notFound } from "next/navigation";
 import { Inter, Noto_Sans_Arabic } from "next/font/google";
 import "../../../site/landing.css";
+import { headScript } from "../../../site/landingRoute";
 import { LANDING_MESSAGES } from "../../../site/messages";
 import { LANGS, OG_LOCALES, dirOf, isLang, landingPath, languageAlternates, siteUrl } from "../../../site/seo";
 
@@ -54,7 +55,11 @@ export default async function SiteLayout({ children, params }: { children: React
   const { lang } = await params;
   if (!isLang(lang)) notFound();
   return (
-    <html lang={lang} dir={dirOf(lang)} className={`${inter.variable} ${notoSansArabic.variable}`}>
+    <html lang={lang} dir={dirOf(lang)} className={`${inter.variable} ${notoSansArabic.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Before first paint: the "js" class and the reload fix (src/site/landingRoute.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: headScript }} />
+      </head>
       <body className="lp-body">{children}</body>
     </html>
   );

@@ -5,6 +5,7 @@ import type { Language } from "@prisma/client";
 import request from "supertest";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app";
+import { envConfig } from "../src/config/envConfig";
 import { googleClient } from "../src/lib/googleClient";
 import { prisma } from "../src/lib/prismaClient";
 import { sendEmail } from "../src/services/emailService";
@@ -382,6 +383,9 @@ describe("password changed email", () => {
     const [, subject, html, text] = passwordChangedEmailsTo(calls(), user.email)[0];
     expect(subject).toBe("تم تغيير كلمة مرورك على NoteSpark");
     expect(html).toContain('dir="rtl"');
+    const loginUrl = new URL("/login", envConfig.frontendUrl).toString();
+    expect(html).toContain(`href="${loginUrl}"`);
+    expect(String(text)).toContain(loginUrl);
     expect(String(text)).not.toMatch(/reset-password\?token=/);
     expect(`${html}${text}`).not.toMatch(/\bsupport\b|\bassistance\b|الدعم/i);
 

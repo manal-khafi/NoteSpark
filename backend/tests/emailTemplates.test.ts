@@ -8,9 +8,9 @@ const languages: Language[] = ["en", "fr", "ar"];
 const hostileName = `<script>alert("x")</script> & O'Brien`;
 const urls = {
   verification: "http://localhost:5173/verify-email?token=abc_DEF-123&lang=fr",
-  welcome: "https://app.notespark.test/",
+  welcome: "https://app.notespark.test/login",
   passwordReset: "http://localhost:5173/reset-password?token=abc_DEF-123&x=1",
-  passwordChanged: "https://app.notespark.test/",
+  passwordChanged: "https://app.notespark.test/login",
   passwordUpdated: "https://app.notespark.test/forgot-password",
 };
 const cases = (Object.keys(emailTemplates) as (keyof typeof emailTemplates)[]).flatMap((name) =>

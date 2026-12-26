@@ -11,7 +11,13 @@ Express API (`../backend`); this app only renders the UI and calls it.
     `forgot-password`, `invitation`). Every one renders `(app)/ClientApp.tsx`.
   - `(site)/[lang]/`: the public landing pages, server-rendered and static, for `en`, `fr` and
     `ar` only (`lang` and `dir` set on `<html>` on the server). Text in `src/site/messages.ts`,
-    components and `landing.css` in `src/site/`. Only `src/site/AppLink.tsx` runs in the browser.
+    components and `landing.css` in `src/site/`. All text is rendered on the server; only the
+    interactive parts are client components (`AppLink`, `HeroPreview`, `MiniDemo`, `Tabs`,
+    `ScrollReveal`). Without JavaScript every tab panel is shown and the demo shows its raw note.
+  - Reload: a tab that used the app gets the sessionStorage marker `notespark-app-tab`
+    (`ClientApp.tsx`). The landing head script (`headScript` in `landingRoute.ts`) sends a reload
+    or back/forward of `/` in such a tab to `/login`, so a logged-out user returns to the app, not
+    the landing page. It also adds the `js` class to `<html>`.
   - `global-not-found.tsx` (the 404 page for both layouts, `experimental.globalNotFound`),
     `robots.ts`, `sitemap.ts`, `icon.png`, `apple-icon.png`.
 - Addresses: `/` is the app when the `notespark_session` cookie is present and the English landing
@@ -61,7 +67,7 @@ Express API (`../backend`); this app only renders the UI and calls it.
 
 - Browser-only code (`window`, `document`, `localStorage`, `sessionStorage`, `matchMedia`, the
   Google script) lives in client components, under the `ClientApp` shell (on the landing pages,
-  only `src/site/AppLink.tsx`). Server files in
+  the client components in `src/site/` and the inline head script). Server files in
   `src/app/` (layouts, pages) must not touch them.
 - Use npm (`package-lock.json`).
 - Translations are in `src/locales/{en,fr,ar}.json`, all with the same keys; Arabic is right to left.

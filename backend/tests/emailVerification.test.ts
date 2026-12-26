@@ -339,7 +339,7 @@ describe("logging", () => {
 
 describe("welcome email", () => {
   const calls = () => sendEmailMock.mock.calls;
-  const appUrl = () => new URL("/", envConfig.frontendUrl).toString();
+  const appUrl = () => new URL("/login", envConfig.frontendUrl).toString();
 
   it("is sent once after verification, in the user's language, and not on resend or reuse", async () => {
     const { email, token } = await register(uniqueEmail(), "fr");

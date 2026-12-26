@@ -12,9 +12,9 @@ const sampleNames: Record<Language, string> = { en: "Alex", fr: "Camille", ar: "
 // Sample links only; no real token.
 const sampleUrls = {
   verification: "http://localhost:5173/verify-email?token=PREVIEW-ONLY-NOT-A-REAL-TOKEN",
-  welcome: "http://localhost:5173/",
+  welcome: "http://localhost:5173/login",
   passwordReset: "http://localhost:5173/reset-password?token=PREVIEW-ONLY-NOT-A-REAL-TOKEN",
-  passwordChanged: "http://localhost:5173/",
+  passwordChanged: "http://localhost:5173/login",
   passwordUpdated: "http://localhost:5173/forgot-password",
 } satisfies Record<keyof typeof emailTemplates, string>;
 

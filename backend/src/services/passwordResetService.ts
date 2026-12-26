@@ -150,7 +150,8 @@ export async function resetPasswordWithToken(token: string, password: string): P
 // Sent after a successful reset. Never throws; a failure is logged without any details.
 export function sendPasswordChangedEmailInBackground(user: Recipient): Promise<void> {
   return (async () => {
-    const appUrl = new URL("/", envConfig.frontendUrl).toString();
+    // /login, like the welcome email: "/" is the landing page for visitors without a session.
+    const appUrl = new URL("/login", envConfig.frontendUrl).toString();
     const { subject, html, text } = passwordChangedEmail(emailLanguage(user), user.firstName, appUrl);
     await sendEmail(user.email, subject, html, text);
   })().catch((error: unknown) => {
