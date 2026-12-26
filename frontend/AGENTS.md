@@ -5,20 +5,25 @@ Express API (`../backend`); this app only renders the UI and calls it.
 
 ## How it is built
 
-- `src/app/` has two root layouts (route groups), so moving between them is a full page load:
+- `src/app/` has separate root layouts for the app and the landing pages, so moving between them
+  is a full page load:
   - `(app)/`: the app. `layout.tsx` (metadata with `noindex`, fonts, global CSS), `page.tsx` (`/`)
     and the entry routes (`login`, `register`, `verify-email`, `reset-password`,
     `forgot-password`, `invitation`). Every one renders `(app)/ClientApp.tsx`.
-  - `(site)/[lang]/`: the public landing pages, server-rendered and static, for `en`, `fr` and
-    `ar` only (`lang` and `dir` set on `<html>` on the server). Text in `src/site/messages.ts`,
+  - `(site)/[lang]/` (`en`, `fr`) and `(site)/ar/`: the public landing pages, server-rendered and
+    static (`lang` and `dir` set on `<html>` on the server). Arabic has its own layout only to
+    preload its font; the shared part is `src/site/siteRoot.tsx`. Text in `src/site/messages.ts`,
     components and `landing.css` in `src/site/`. All text is rendered on the server; only the
     interactive parts are client components (`AppLink`, `HeroPreview`, `MiniDemo`, `Tabs`,
     `ScrollReveal`). Without JavaScript every tab panel is shown and the demo shows its raw note.
+  - Structured data (JSON-LD) is in `src/site/structuredData.ts`. The link preview images are static
+    files, `public/og/{en,fr,ar}.png`: after changing a `share.tagline` in `messages.ts`, run
+    `node scripts/share-images.mjs` (Node 22 and Chrome; `next/og` cannot shape Arabic).
   - Reload: a tab that used the app gets the sessionStorage marker `notespark-app-tab`
     (`ClientApp.tsx`). The landing head script (`headScript` in `landingRoute.ts`) sends a reload
     or back/forward of `/` in such a tab to `/login`, so a logged-out user returns to the app, not
     the landing page. It also adds the `js` class to `<html>`.
-  - `global-not-found.tsx` (the 404 page for both layouts, `experimental.globalNotFound`),
+  - `global-not-found.tsx` (the 404 page for every layout, `experimental.globalNotFound`),
     `robots.ts`, `sitemap.ts`, `icon.png`, `apple-icon.png`.
 - Addresses: `/` is the app when the `notespark_session` cookie is present and the English landing
   page when it is not (`src/proxy.ts`, logic in `src/site/landingRoute.ts`); `/fr` and `/ar` are

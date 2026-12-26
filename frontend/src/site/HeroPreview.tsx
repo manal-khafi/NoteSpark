@@ -36,7 +36,7 @@ export default function HeroPreview({ m }: { m: LandingMessages["hero"]["preview
         </p>
         <div className="lp-pv-groups">
           <section className="lp-pv-group lp-pv-g1">
-            <h3>{m.bulletsLabel}</h3>
+            <p className="lp-pv-label">{m.bulletsLabel}</p>
             <ul className="lp-pv-bullets">
               {m.bullets.map((b) => (
                 <li key={b}>{b}</li>
@@ -44,7 +44,7 @@ export default function HeroPreview({ m }: { m: LandingMessages["hero"]["preview
             </ul>
           </section>
           <section className="lp-pv-group lp-pv-g2">
-            <h3>{m.takeawaysLabel}</h3>
+            <p className="lp-pv-label">{m.takeawaysLabel}</p>
             {m.takeaways.map((t) => (
               <p key={t} className="lp-pv-takeaway">
                 <SiteIcon name="spark" size={15} />
@@ -53,7 +53,7 @@ export default function HeroPreview({ m }: { m: LandingMessages["hero"]["preview
             ))}
           </section>
           <section className="lp-pv-group lp-pv-g3">
-            <h3>{m.tasksLabel}</h3>
+            <p className="lp-pv-label">{m.tasksLabel}</p>
             <ul className="lp-pv-tasks">
               {m.tasks.map((t, i) => (
                 <li key={t}>

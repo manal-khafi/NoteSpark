@@ -8,6 +8,7 @@ import { CalendarPreview, DashboardPreview, NotesPreview, TasksPreview, TeamPrev
 import { LANDING_MESSAGES, LANGUAGE_NAMES } from "./messages";
 import { LANGS, landingPath } from "./seo";
 import type { Lang } from "./seo";
+import { structuredDataJson } from "./structuredData";
 
 // The public landing page. Rendered on the server, all text included; the client components
 // (HeroPreview, MiniDemo, Tabs, ScrollReveal, AppLink) only add interaction.
@@ -18,6 +19,7 @@ export default function LandingPage({ lang }: { lang: Lang }) {
 
   return (
     <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: structuredDataJson(lang) }} />
       <a className="lp-skip" href="#content">
         {m.skipToContent}
       </a>

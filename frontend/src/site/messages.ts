@@ -29,6 +29,8 @@ export interface DemoSample {
 export interface LandingMessages {
   title: string;
   description: string;
+  // The link preview image: its tagline and alt text. After a change, run scripts/share-images.mjs.
+  share: { tagline: string; alt: string };
   skipToContent: string;
   nav: { label: string; demo: string; features: string; faq: string; login: string; tryFree: string; languages: string };
   hero: {
@@ -128,6 +130,7 @@ const en: LandingMessages = {
   title: "NoteSpark: notes that turn into next steps",
   description:
     "Capture lecture, study and meeting notes, structure them into bullets and key takeaways, and turn them into tasks with due dates. In English, French and Arabic.",
+  share: { tagline: "Notes that turn into next steps", alt: "NoteSpark: notes that turn into next steps" },
   skipToContent: "Skip to content",
   nav: { label: "Main", demo: "Demo", features: "Features", faq: "FAQ", login: "Log in", tryFree: "Try it free", languages: "Language" },
   hero: {
@@ -446,6 +449,7 @@ const fr: LandingMessages = {
   title: "NoteSpark : des notes qui deviennent des actions",
   description:
     "Prenez vos notes de cours, de révision et de réunion, structurez-les en points clés et transformez-les en tâches avec échéance. En français, anglais et arabe.",
+  share: { tagline: "Des notes qui deviennent des actions", alt: "NoteSpark : des notes qui deviennent des actions" },
   skipToContent: "Aller au contenu",
   nav: { label: "Principale", demo: "Démo", features: "Fonctionnalités", faq: "FAQ", login: "Se connecter", tryFree: "Essayer gratuitement", languages: "Langue" },
   hero: {
@@ -768,6 +772,7 @@ const ar: LandingMessages = {
   title: "NoteSpark: ملاحظات تتحوّل إلى خطوات عملية",
   description:
     "دوّن ملاحظات المحاضرات والمذاكرة والاجتماعات، ونظّمها في نقاط وأفكار رئيسية، وحوّلها إلى مهام بمواعيد استحقاق. بالعربية والفرنسية والإنجليزية.",
+  share: { tagline: "ملاحظات تتحوّل إلى خطوات عملية", alt: "NoteSpark: ملاحظات تتحوّل إلى خطوات عملية" },
   skipToContent: "انتقل إلى المحتوى",
   nav: { label: "الرئيسية", demo: "تجربة", features: "المزايا", faq: "الأسئلة", login: "تسجيل الدخول", tryFree: "جرّبه مجانًا", languages: "اللغة" },
   hero: {

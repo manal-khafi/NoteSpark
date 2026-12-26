@@ -25,6 +25,11 @@ export function languageAlternates(): Record<Lang | "x-default", string> {
 
 export const OG_LOCALES: Record<Lang, string> = { en: "en_US", fr: "fr_FR", ar: "ar_AR" };
 
+// The link preview images (Open Graph and Twitter/X), one per language, made from the landing text
+// by scripts/share-images.mjs. Static files because next/og cannot shape Arabic.
+export const OG_SIZE = { width: 1200, height: 630 };
+export const ogImagePath = (lang: Lang): string => `/og/${lang}.png`;
+
 export const dirOf = (lang: Lang): "rtl" | "ltr" => (lang === "ar" ? "rtl" : "ltr");
 
 // sitemap.xml: one entry per landing page, each listing every language version.

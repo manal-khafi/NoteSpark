@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { decideLandingRoute, headScript, resumeAppOnReload } from "./landingRoute.ts";
 import { LANDING_MESSAGES, fill } from "./messages.ts";
-import { DEFAULT_SITE_URL, LANGS, landingPath, languageAlternates, siteUrl, sitemapEntries } from "./seo.ts";
+import { DEFAULT_SITE_URL, LANGS, landingPath, languageAlternates, ogImagePath, siteUrl, sitemapEntries } from "./seo.ts";
+import { structuredData, structuredDataJson } from "./structuredData.ts";
 
 test("/ is the landing page without a session cookie and the app with one", () => {
   assert.deepEqual(decideLandingRoute("/", false), { action: "landing", rewriteTo: "/en" });
@@ -141,4 +143,29 @@ test("templates fill their placeholders in every language", () => {
 test("the page makes no price, testimonial or user-count claims", () => {
   const all = JSON.stringify(LANDING_MESSAGES);
   assert.doesNotMatch(all, /[$€£]\s?\d|\d+\s?(users|utilisateurs|مستخدم)|testimonial|★/i);
+});
+
+test("structured data: one Organization and one WebApplication, with text from the page", () => {
+  for (const lang of LANGS) {
+    const [organization, app] = structuredData(lang, "https://app.notespark.site")["@graph"];
+    assert.equal(organization["@type"], "Organization");
+    assert.equal(app["@type"], "WebApplication");
+    assert.equal(app.description, LANDING_MESSAGES[lang].description);
+    assert.deepEqual(app.publisher, { "@id": organization["@id"] });
+    assert.doesNotThrow(() => JSON.parse(structuredDataJson(lang)));
+    assert.ok(!structuredDataJson(lang).includes("<"));
+  }
+});
+
+test("structured data has no ratings, prices or company details", () => {
+  for (const lang of LANGS) {
+    assert.doesNotMatch(structuredDataJson(lang), /"(aggregateRating|review|offers|price|address|founder|contactPoint|email|telephone|sameAs)"/, lang);
+  }
+});
+
+test("every language has its 1200x630 share image", () => {
+  for (const lang of LANGS) {
+    const png = readFileSync(new URL(`../../public${ogImagePath(lang)}`, import.meta.url));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630], lang);
+  }
 });
