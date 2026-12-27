@@ -24,7 +24,7 @@ async function reportFeatures(): Promise<void> {
       : `reachable, token ${ai.authOk === true ? "accepted" : ai.authOk === false ? "REJECTED" : "not checked"}, mode ${ai.mode}`;
   console.log(
     `Features: Google sign-in ${envConfig.googleClientId ? "on" : "off"}; email ${envConfig.email.provider}; ` +
-      `AI service ${aiText}; trust proxy ${envConfig.trustProxy}; IP debug ${envConfig.ipDebug ? "ON" : "off"}.`,
+      `AI service ${aiText}; trust proxy ${envConfig.trustProxy}; proxy secret ${envConfig.proxySecret ? "on" : "off"}; IP debug ${envConfig.ipDebug ? "ON" : "off"}.`,
   );
 }
 

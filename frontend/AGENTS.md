@@ -50,6 +50,9 @@ Express API (`../backend`); this app only renders the UI and calls it.
 
 - The browser calls `/api/...` on this site's own origin. `next.config.ts` rewrites
   `/api/:path*` to `${API_PROXY_TARGET}/api/:path*`, so the session cookie stays first-party.
+- `src/proxy.ts` adds `PROXY_SECRET` to the `/api` requests it forwards (`src/apiProxy.ts`), so the
+  backend can refuse requests that skip this site. Server side only: never give it a
+  `NEXT_PUBLIC_` name. `/api/health` and `/api/health/ready` don't need it.
 - `src/services/api.ts` is the only Axios instance (`withCredentials`, 10 s timeout; AI calls 20 s).
 - `next.config.ts` also sets the security headers and `poweredByHeader: false`.
 
@@ -60,6 +63,7 @@ Express API (`../backend`); this app only renders the UI and calls it.
 | `NEXT_PUBLIC_API_URL` | browser | API base. Default `/api` (the rewrite); a full URL also works. |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | browser | Google sign-in. Empty = no Google button. |
 | `API_PROXY_TARGET` | server | Where `/api` is forwarded. Default `http://localhost:4000`; `http://backend:4000` in Docker Compose. |
+| `PROXY_SECRET` | server | Same value as the backend's. Empty = not sent. |
 | `SITE_URL` | build | Public address used in canonical URLs, hreflang, Open Graph, robots.txt and the sitemap. Default `https://app.notespark.site`; set it on preview deployments. |
 
 `NEXT_PUBLIC_` values are built into the browser code: never put a secret in them. See

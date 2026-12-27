@@ -170,6 +170,7 @@ Each folder has a commented `.env.example`. Never commit real values.
 | `DATABASE_URL` | PostgreSQL connection string. Docker Compose sets it. |
 | `JWT_SECRET` | Signs session tokens. Required (at least 32 characters in production). |
 | `TRUST_PROXY` | Number of proxies in front of the API, for rate limiting by client IP. |
+| `PROXY_SECRET` | Shared with the frontend. When set, only requests that came through the website are answered (`/api/health` stays open). |
 | `ENABLE_IP_DEBUG` | `true` enables `GET /api/health/client-ip` while you choose `TRUST_PROXY`. |
 | `GOOGLE_CLIENT_ID` | Enables Google sign-in. Optional. |
 | `EMAIL_PROVIDER` | `smtp` (default), `resend-api` or `brevo-api`. |
@@ -187,6 +188,7 @@ Each folder has a commented `.env.example`. Never commit real values.
 | `NEXT_PUBLIC_API_URL` | Where the browser sends API calls (default `/api`). |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | Shows the Google sign-in button. Optional. This value is public. |
 | `API_PROXY_TARGET` | Backend that `/api` is forwarded to (default `http://localhost:4000`). |
+| `PROXY_SECRET` | Same value as the backend's, added to forwarded API requests on the server. Never public. |
 | `SITE_URL` | Public address for canonical URLs, hreflang, Open Graph, robots.txt and the sitemap (default `https://app.notespark.site`). Read at build time. |
 
 ### `ai-service/.env` (only when running the service alone)

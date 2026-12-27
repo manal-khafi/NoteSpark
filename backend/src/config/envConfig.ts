@@ -29,6 +29,10 @@ export const envConfig = {
   frontendUrl: process.env.FRONTEND_URL || "http://localhost:5173",
   jwtSecret: readJwtSecret(),
   trustProxy: readTrustProxy(),
+  // Shared with the website (Vercel): only requests carrying it are answered. Empty = no check.
+  get proxySecret(): string {
+    return process.env.PROXY_SECRET?.trim() || "";
+  },
   // Optional: without it only Google sign-in is unavailable (503). Read on each use.
   get googleClientId(): string {
     return process.env.GOOGLE_CLIENT_ID?.trim() || "";

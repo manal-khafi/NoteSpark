@@ -1,10 +1,16 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { withProxySecret } from "./apiProxy";
 import { SESSION_COOKIE, decideLandingRoute } from "./site/landingRoute";
 
-// Only / and /en (see the matcher): / is the app with a session cookie and the English landing
-// page without one; /en redirects to /. Every other address, /api included, never reaches this.
+// Only these addresses (see the matcher):
+// - / is the app with a session cookie and the English landing page without one; /en redirects to /.
+// - /api/... gets PROXY_SECRET, so the backend knows the request came through this site, before
+//   next.config.ts forwards it. The browser never sees the secret.
 export function proxy(request: NextRequest) {
+  if (request.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.next({ request: { headers: withProxySecret(request.headers, process.env.PROXY_SECRET) } });
+  }
   const decision = decideLandingRoute(request.nextUrl.pathname, request.cookies.has(SESSION_COOKIE));
   if (decision.action === "redirect") {
     return NextResponse.redirect(new URL(decision.to + request.nextUrl.search, request.url), 308);
@@ -21,5 +27,6 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/", "/en"],
+  // /api/health and /api/health/ready need no secret: uptime checks don't have to run this.
+  matcher: ["/", "/en", "/api/((?!health$|health/ready$).*)"],
 };

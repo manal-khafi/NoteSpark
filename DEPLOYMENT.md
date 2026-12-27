@@ -250,7 +250,7 @@ Variables (table in (g)): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `
 - With missing or development values the server **refuses to start** and the deploy log lists
   each problem by variable name (never the value). Fix them and redeploy.
 - A successful start logs one line such as
-  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 4; IP debug off.`
+  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 4; proxy secret on; IP debug off.`
 - SIGTERM (redeploys) lets requests in flight finish for up to 10 seconds, then disconnects
   from the database and exits.
 
@@ -306,6 +306,7 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | `JWT_SECRET` | yes, ≥ 32 characters | output of `openssl rand -hex 32` | Session tokens |
 | `FRONTEND_URL` | yes, `https://` | `https://app.notespark.site` | CORS, links in emails |
 | `TRUST_PROXY` | yes (a number) | `4` (see (h)) | Client address for rate limits |
+| `PROXY_SECRET` | recommended, ≥ 32 characters | output of `openssl rand -hex 32` | Same value as on Vercel; refuses requests that skip the website (see (h)) |
 | `ENABLE_IP_DEBUG` | no (off) | `true` briefly | `GET /api/health/client-ip` |
 | `EMAIL_PROVIDER` | no (`smtp`) | `resend-api` (or `brevo-api`) | Email transport |
 | `EMAIL_FROM` | yes | `NoteSpark <noreply@mail.example.com>` | Sender (verified domain or sender) |
@@ -333,6 +334,7 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | --- | --- | --- | --- |
 | `NEXT_PUBLIC_API_URL` | yes | `/api` | API base in the browser |
 | `API_PROXY_TARGET` | yes (at build time) | `https://<backend>.onrender.com` | `/api` rewrite target |
+| `PROXY_SECRET` | with the backend's | same value as the backend | Added to `/api` requests on the server (see (h)) |
 | `NEXT_PUBLIC_GOOGLE_CLIENT_ID` | no | `123-abc.apps.googleusercontent.com` | Google button |
 
 ## (h) Choosing TRUST_PROXY
@@ -360,10 +362,26 @@ steps below if the hosting changes (another host, a CDN, a custom domain on Rend
    show your real address, not `1.2.3.4`. If it shows `1.2.3.4`, lower `TRUST_PROXY` by one.
 5. Set `ENABLE_IP_DEBUG` back to empty and redeploy. The page must answer 404 again.
 
-Remaining limitation: Render keeps a forged `X-Forwarded-For` entry when it is called directly, so
-someone who knows the `onrender.com` address can choose their own address there and get around the
-per-address limits. Keep that address out of public pages; closing it needs a secret shared between
-Vercel and the backend (planned).
+### PROXY_SECRET: only the website may call the API
+
+Render keeps a forged `X-Forwarded-For` entry when it is called directly, so someone who knows the
+`onrender.com` address could choose their own address and get around the per-address limits.
+`PROXY_SECRET` closes that: the website adds it to every `/api` request (on Vercel's servers, never
+in the browser) and the backend answers 403 `PROXY_REQUIRED` without it. `/api/health`, including
+`/ready` and `/ai`, stays open for Render and uptime monitors.
+
+Set it in this order, or the site stops working in between:
+
+1. Deploy the code on both sides. Nothing changes while the variable is empty.
+2. Vercel: `PROXY_SECRET` = output of `openssl rand -hex 32` (Production, marked Sensitive, **never**
+   a `NEXT_PUBLIC_` name). Redeploy.
+3. Render (backend): the same value. Redeploy. The `Features:` line shows `proxy secret on`.
+4. Check: `https://app.notespark.site/api/auth/me` while logged out → 401;
+   `https://<backend>.onrender.com/api/auth/me` → 403; `/api/health` → 200 on both.
+
+If the site answers 403 everywhere, the two values differ or Vercel was not redeployed: delete the
+variable on Render to turn the check off. To change the secret, delete it on Render, change it on
+Vercel and redeploy, then set the new value on Render.
 
 Locally (Docker Compose) `TRUST_PROXY=0`: the Next.js dev server does not add the client address.
 
@@ -433,7 +451,7 @@ never depends on the AI service.
 ## (k) Never commit
 
 - Any `.env` file (only the `.env.example` files are tracked).
-- `DATABASE_URL` (contains the database password), `JWT_SECRET`, `AI_SERVICE_TOKEN`,
+- `DATABASE_URL` (contains the database password), `JWT_SECRET`, `PROXY_SECRET`, `AI_SERVICE_TOKEN`,
   `RESEND_API_KEY`, `BREVO_API_KEY`, `SMTP_PASS`, `LLM_API_KEY`, `POSTGRES_PASSWORD`.
 - Exports of production data, Neon connection strings, screenshots of variables pages.
 

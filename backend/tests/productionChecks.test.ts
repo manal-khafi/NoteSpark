@@ -27,6 +27,14 @@ describe("productionConfigProblems", () => {
     ).toEqual([]);
   });
 
+  it("PROXY_SECRET is optional, but not when short, and its value is never shown", () => {
+    expect(problems({ PROXY_SECRET: "y".repeat(32) })).toEqual([]);
+    const found = problems({ PROXY_SECRET: "short-value" });
+    expect(found).toHaveLength(1);
+    expect(found[0]).toContain("PROXY_SECRET");
+    expect(found[0]).not.toContain("short-value");
+  });
+
   it("accepts Resend with an API key and a sender", () => {
     expect(problems({ EMAIL_PROVIDER: "resend-api", BREVO_API_KEY: undefined, RESEND_API_KEY: "re_throwaway", EMAIL_FROM: "NoteSpark <noreply@mail.notespark.example>" })).toEqual([]);
   });

@@ -4,6 +4,7 @@ import express from "express";
 import helmet from "helmet";
 import { envConfig } from "./config/envConfig";
 import { errorHandler, notFoundHandler } from "./middlewares/errorMiddleware";
+import { requireProxySecret } from "./middlewares/proxySecretMiddleware";
 import { healthRoutes } from "./routes/healthRoutes";
 import { accessRoutes } from "./routes/accessRoutes";
 import { aiRoutes } from "./routes/aiRoutes";
@@ -28,10 +29,14 @@ app.set("trust proxy", envConfig.trustProxy);
 
 app.use(helmet());
 app.use(cors({ origin: envConfig.frontendUrl, credentials: true }));
+
+// Open to everyone: Render's health check and uptime monitors call it directly.
+app.use("/api/health", healthRoutes);
+
+// Everything else only through the website, when PROXY_SECRET is set.
+app.use(requireProxySecret);
 app.use(express.json());
 app.use(cookieParser());
-
-app.use("/api/health", healthRoutes);
 
 app.use("/api/auth", authRoutes);
 app.use("/api/workspaces", workspaceRoutes, accessRoutes);

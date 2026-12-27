@@ -6,6 +6,7 @@ import { DEV_EMAIL_FROM, DEV_SMTP_HOST, DEV_SMTP_PORT, EMAIL_PROVIDERS } from ".
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
 const MIN_JWT_SECRET = 32;
+const MIN_PROXY_SECRET = 32;
 
 type Env = Record<string, string | undefined>;
 const value = (env: Env, name: string) => env[name]?.trim() ?? "";
@@ -25,6 +26,12 @@ export function productionConfigProblems(env: Env): string[] {
   const trustProxy = value(env, "TRUST_PROXY");
   if (!trustProxy) problems.push("TRUST_PROXY must be set explicitly (a number of proxy hops; see DEPLOYMENT.md).");
   else if (!/^\d+$/.test(trustProxy)) problems.push("TRUST_PROXY must be a whole number of proxy hops.");
+
+  // Optional; it is set on the website first, then here (DEPLOYMENT.md).
+  const proxySecret = value(env, "PROXY_SECRET");
+  if (proxySecret && proxySecret.length < MIN_PROXY_SECRET) {
+    problems.push(`PROXY_SECRET must be at least ${MIN_PROXY_SECRET} characters long (a long random value).`);
+  }
 
   const provider = value(env, "EMAIL_PROVIDER").toLowerCase() || "smtp";
   const from = value(env, "EMAIL_FROM");
