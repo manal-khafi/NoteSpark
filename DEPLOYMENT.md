@@ -250,7 +250,7 @@ Variables (table in (g)): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `
 - With missing or development values the server **refuses to start** and the deploy log lists
   each problem by variable name (never the value). Fix them and redeploy.
 - A successful start logs one line such as
-  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 2; IP debug off.`
+  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 4; IP debug off.`
 - SIGTERM (redeploys) lets requests in flight finish for up to 10 seconds, then disconnects
   from the database and exits.
 
@@ -305,7 +305,7 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | `DATABASE_URL` | yes | `postgresql://u:***@ep-x.eu-central-1.aws.neon.tech/neondb?sslmode=require&connection_limit=5` | Prisma |
 | `JWT_SECRET` | yes, ≥ 32 characters | output of `openssl rand -hex 32` | Session tokens |
 | `FRONTEND_URL` | yes, `https://` | `https://app.notespark.site` | CORS, links in emails |
-| `TRUST_PROXY` | yes (a number) | `2` (see (h)) | Client address for rate limits |
+| `TRUST_PROXY` | yes (a number) | `4` (see (h)) | Client address for rate limits |
 | `ENABLE_IP_DEBUG` | no (off) | `true` briefly | `GET /api/health/client-ip` |
 | `EMAIL_PROVIDER` | no (`smtp`) | `resend-api` (or `brevo-api`) | Email transport |
 | `EMAIL_FROM` | yes | `NoteSpark <noreply@mail.example.com>` | Sender (verified domain or sender) |
@@ -341,27 +341,29 @@ The rate limiters (login, register, password reset, ...) count per client addres
 proxies, Express takes that address from `X-Forwarded-For`, trusting exactly `TRUST_PROXY` hops.
 Too low: everyone shares one counter (lockouts). Too high: a client can choose its own address.
 
-**Production currently uses `TRUST_PROXY=0`**, which is only right while measuring. With `0` the API
-sees the proxy's address, not the visitor's, so visitors share the per-address limits: for example
-10 logins and 3 password reset requests per 15 minutes for everyone behind the same proxy. Do the
-steps below to find the right number. Never guess it: too high is worse than too low.
+**Production uses `TRUST_PROXY=4`**, measured on 2026-12-27: through the site
+`X-Forwarded-For` holds 4 addresses (Vercel adds 1, Render's side 3), and 3 when the
+`onrender.com` address is called directly. Checked from two networks: the API saw each one's real
+address, and forged headers sent through the site were discarded by Vercel. Measure again with the
+steps below if the hosting changes (another host, a CDN, a custom domain on Render).
 
 1. On Render (backend): `TRUST_PROXY=0` and `ENABLE_IP_DEBUG=true`. Redeploy.
 2. From **two different networks** (for example a laptop on Wi-Fi and a phone on mobile data,
    Wi-Fi off), open `https://app.notespark.site/api/health/client-ip`. Note
    `forwardedForEntries` and `ip`, and your real public address on each network (any "what is my
    IP" page).
-3. Set `TRUST_PROXY` to the `forwardedForEntries` you saw (Vercel adds your address, then
-   Render's own proxies add theirs, so expect `2` or more; **to verify**). Redeploy, open the page again from both
-   networks: `ip` must now be **your real public address** on each, and differ between them.
+3. Set `TRUST_PROXY` to the `forwardedForEntries` you saw (4 in the current setup). Redeploy, open
+   the page again from both networks: `ip` must now be **your real public address** on each, and
+   differ between them.
 4. Check that a forged header changes nothing:
    `curl -H "X-Forwarded-For: 1.2.3.4" https://app.notespark.site/api/health/client-ip` must still
    show your real address, not `1.2.3.4`. If it shows `1.2.3.4`, lower `TRUST_PROXY` by one.
 5. Set `ENABLE_IP_DEBUG` back to empty and redeploy. The page must answer 404 again.
 
-Remaining limitation: someone calling the Render URL directly (not through Vercel) can add
-hops of their own. Keep the Render URL out of public pages; a shared secret between Vercel and
-the backend would need code (follow-up).
+Remaining limitation: Render keeps a forged `X-Forwarded-For` entry when it is called directly, so
+someone who knows the `onrender.com` address can choose their own address there and get around the
+per-address limits. Keep that address out of public pages; closing it needs a secret shared between
+Vercel and the backend (planned).
 
 Locally (Docker Compose) `TRUST_PROXY=0`: the Next.js dev server does not add the client address.
 
