@@ -14,7 +14,7 @@ MAX_TASKS = 20
 MAX_TASK_TITLE_CHARS = 200
 MAX_TASK_DESC_CHARS = 5_000
 
-# External model settings (see I2_PRODUCTION_DEPLOYMENT_GUIDE.md). There is no default provider,
+# External model settings (see DEPLOYMENT.md). There is no default provider,
 # URL or model: an empty configuration means the local rules (heuristic), nothing leaves the server.
 LLM_PROVIDERS = ("heuristic", "openai_compatible")
 REASONING_EFFORTS = ("low", "medium", "high")

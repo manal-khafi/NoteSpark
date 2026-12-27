@@ -52,11 +52,12 @@ keyboard).
 | AI service (`ai-service/`) | Python 3.12, Flask 3, Pydantic 2, httpx, gunicorn |
 | Tests | Vitest + Supertest (backend), `node --test` (frontend), pytest (AI service) |
 | Local tooling | Docker Compose, Mailpit (catches development email) |
-| Hosting (per `DEPLOYMENT.md`) | Vercel (frontend), Railway (backend and AI service), Neon (database), Resend or Brevo (email), Groq (optional AI model) |
+| Hosting (per `DEPLOYMENT.md`) | Vercel (frontend), Render (backend and AI service, on two separate accounts), Neon (database), Resend or Brevo (email), Groq (optional AI model) |
 
 How the parts fit together: the browser only talks to the Next.js app. Next.js forwards `/api/*`
 to the Express backend (`frontend/next.config.ts`), so the session cookie stays first-party. The
-backend owns the database and calls the AI service over a private network with a shared token.
+backend owns the database and calls the AI service with a shared token (over the private Docker
+network locally, over public HTTPS in production).
 The AI service stores nothing.
 
 ## Prerequisites
@@ -254,14 +255,12 @@ with the backend tests running against a fresh PostgreSQL database.
 
 ## Deployment
 
-The production setup is Neon (PostgreSQL), Railway (backend and AI service, with the AI service
-on a private network) and Vercel (frontend), with Resend or Brevo for email. Step-by-step
-instructions are in:
+The production setup is Neon (PostgreSQL), Render (backend and AI service, on two separate
+accounts, so they talk over public HTTPS with a shared token) and Vercel (frontend), with Resend
+for email (Brevo also works). Step-by-step instructions are in:
 
 - [`DEPLOYMENT.md`](DEPLOYMENT.md): every service, variable, `TRUST_PROXY`, a post-deploy
   checklist, rollback and troubleshooting.
-- [`I2_PRODUCTION_DEPLOYMENT_GUIDE.md`](I2_PRODUCTION_DEPLOYMENT_GUIDE.md): turning on the hosted
-  AI model (Groq) in production.
 
 Production images:
 
@@ -270,8 +269,10 @@ docker build -f backend/Dockerfile.prod -t notespark-backend backend
 docker build -t notespark-ai ai-service
 ```
 
-The backend production image does not run migrations. Railway's pre-deploy command runs
-`npm run db:deploy`. The frontend has no production Dockerfile because Vercel builds it.
+Render builds the backend with `npm ci --include=dev`, `prisma generate`, `npm run build` and
+`npm run db:deploy`, so **a push to `main` applies new migrations to the production database**.
+The production images above don't run migrations. The frontend has no production Dockerfile
+because Vercel builds it.
 
 ## Folder structure
 
@@ -311,8 +312,7 @@ The backend production image does not run migrations. Railway's pre-deploy comma
 │   ├── app.py, config.py, schemas.py
 ├── .github/workflows/ci.yml CI: tests for all three parts
 ├── docker-compose.yml       Local stack: db, backend, ai-service, mailpit, frontend
-├── DEPLOYMENT.md            Production deployment guide
-└── I2_PRODUCTION_DEPLOYMENT_GUIDE.md   Hosted AI model guide
+└── DEPLOYMENT.md            Production deployment guide
 ```
 
 ### Further documentation

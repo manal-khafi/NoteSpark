@@ -88,7 +88,7 @@ notifications.
   `auth_failed`, `not_found`, `too_large`, `http_<status>`, `http_5xx`, `invalid_response`,
   `invalid_json`, `invalid_shape`, `truncated`, `empty`, `error (<type>)`.
 - The backend logs **one** JSON line per failed AI service call, for example
-  `{"level":"warn","event":"ai_service_call_failed","reason":"unauthorized","status":401,"target":"ai-service.railway.internal:5000"}`
+  `{"level":"warn","event":"ai_service_call_failed","reason":"unauthorized","status":401,"target":"<ai-service>.onrender.com"}`
   (`code` such as `ECONNREFUSED` or `ENOTFOUND` for `unreachable`). Only the category, the
   status or system code and `host:port`.
 - At startup the backend logs `Features: ... AI service <state> ...`, where the state is
@@ -161,12 +161,12 @@ two in `backend/.env` are overridden. Keys never go in `docker-compose.yml` or a
 
 ## Deployment
 
-Step by step (Railway, private networking, the token): `DEPLOYMENT.md` at the repository root.
-The hosted model (Groq) in production: `I2_PRODUCTION_DEPLOYMENT_GUIDE.md`.
+Step by step (Render, the token, the hosted Groq model): `DEPLOYMENT.md` at the repository root.
 
 - Set `AI_SERVICE_ENV=production` and a long random `AI_SERVICE_TOKEN` (same value for the
   backend); the AI service won't start without it.
-- Keep the AI service on a private network with no public port; only the backend calls it.
+- In production the AI service has a public address (the two Render accounts share no private
+  network), so the token is its only protection: call it over `https://` only.
   Run it with gunicorn as in its Dockerfile (2 workers, 30 s timeout); scale workers with load.
 - If an external model is turned on: put the key in the platform's secret store, review the
   provider's data terms, and keep the in-app notice.

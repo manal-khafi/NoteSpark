@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 // The browser calls the API on this site's own origin (/api/...), and Next forwards it to the
 // Express backend. The session cookie is then first-party, so SameSite=Lax works even when the
-// backend lives on another domain (for example Vercel in front, Railway behind).
+// backend lives on another domain (for example Vercel in front, Render behind).
 // API_PROXY_TARGET is read on the server only: http://backend:4000 in Docker Compose, the
 // backend's public URL on Vercel (read when the app is built). Without it: http://localhost:4000.
 const apiProxyTarget = (process.env.API_PROXY_TARGET || "http://localhost:4000").replace(/\/+$/, "");

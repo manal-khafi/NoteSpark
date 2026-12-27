@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 
-// Graceful shutdown on SIGTERM / SIGINT (Railway and Docker send SIGTERM before stopping):
+// Graceful shutdown on SIGTERM / SIGINT (Render and Docker send SIGTERM before stopping):
 // stop accepting connections, let in-flight requests finish (up to `graceMs`), stop the
 // background timers, disconnect from the database, then exit. 0 when everything finished in
 // time, 1 when open connections had to be cut.
