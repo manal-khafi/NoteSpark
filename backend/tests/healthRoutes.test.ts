@@ -65,7 +65,7 @@ describe("GET /api/health/ai", () => {
 
   // /health answers the mode; /api/v1/auth-check answers the token check.
   function stubAiService(health: { status: number; provider?: string } | Error, auth: number | Error) {
-    const fetchMock = vi.fn(async (url: string) => {
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) => {
       const answer = url.endsWith("/health") ? health : auth;
       if (answer instanceof Error) throw answer;
       const status = typeof answer === "number" ? answer : answer.status;
