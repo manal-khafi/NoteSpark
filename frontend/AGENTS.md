@@ -25,6 +25,11 @@ Express API (`../backend`); this app only renders the UI and calls it.
     the landing page. It also adds the `js` class to `<html>`.
   - `global-not-found.tsx` (the 404 page for every layout, `experimental.globalNotFound`),
     `robots.ts`, `sitemap.ts`, `icon.png`, `apple-icon.png`.
+- Installable app: `public/pwa/` (a manifest per language, icons), `src/pwa/` (install section in
+  Settings > Account, tests) and `public/sw.js`, which only shows `public/offline.html` when a page
+  can't be opened. **Never cache anything else** there: no API answers, pages or addresses. It is
+  registered in production builds only, so test it with `npm run build && npm start`. The icons are
+  drawn by `node scripts/app-icons.mjs`.
 - Addresses: `/` is the app when the `notespark_session` cookie is present and the English landing
   page when it is not (`src/proxy.ts`, logic in `src/site/landingRoute.ts`); `/fr` and `/ar` are
   the French and Arabic landing pages; `/en` redirects to `/`. Canonical URLs, hreflang and the

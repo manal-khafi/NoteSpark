@@ -36,6 +36,9 @@ keyboard).
 - **Public landing page:** server-rendered at `/` (English), `/fr` and `/ar` (right to left),
   with titles, descriptions, canonical and hreflang links, Open Graph and Twitter previews,
   `robots.txt` and `sitemap.xml`. Account and email-link pages are marked `noindex`.
+- **Installable app:** NoteSpark can be installed from Settings → Account (or the browser's own
+  menu) and shows a simple offline page without a connection. Notes can't be read or edited
+  offline, and nothing private is stored for it.
 - **Emails:** verification, welcome, password reset/change and invitation emails in all three
   languages, sent through SMTP, Resend or Brevo.
 

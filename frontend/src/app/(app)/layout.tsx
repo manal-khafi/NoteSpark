@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Inter, Noto_Sans_Arabic } from "next/font/google";
+import { installPromptScript } from "../../pwa/installPrompt";
 // Global CSS in the order the Vite build produced it (main.tsx imported App, whose components
 // imported their own CSS, before index.css and settings.css). Kept identical so nothing moves.
 import "../../workspaces.css";
@@ -31,6 +32,9 @@ const notoSansArabic = Noto_Sans_Arabic({
 export const metadata: Metadata = {
   title: "NoteSpark",
   robots: { index: false, follow: false },
+  // The installable app. i18n.tsx switches to the manifest of the saved language.
+  manifest: "/pwa/en.webmanifest",
+  appleWebApp: { title: "NoteSpark" },
 };
 
 // One of two root layouts (the other is app/(site)/[lang]/layout.tsx). lang and dir are set by
@@ -38,6 +42,10 @@ export const metadata: Metadata = {
 export default function AppLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning className={`${inter.variable} ${notoSansArabic.variable}`}>
+      <head>
+        {/* Keeps the browser's install offer for Settings > Account (src/pwa/installPrompt.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: installPromptScript }} />
+      </head>
       <body>{children}</body>
     </html>
   );

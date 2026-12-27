@@ -78,6 +78,7 @@ export default function I18nProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     document.documentElement.lang = language;
     document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    document.querySelector('link[rel="manifest"]')?.setAttribute("href", `/pwa/${language}.webmanifest`);
     document.title = t("NoteSpark · A little more organized");
   }, [language]);
   return (

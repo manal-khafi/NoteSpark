@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "NoteSpark",
+  "short_name": "NoteSpark",
+  "description": "دوّن ملاحظات المحاضرات والمذاكرة والاجتماعات، ونظّمها في نقاط وأفكار رئيسية، وحوّلها إلى مهام بمواعيد استحقاق. بالعربية والفرنسية والإنجليزية.",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "/login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#023047",
+  "theme_color": "#023047",
+  "icons": [
+    {
+      "src": "/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/pwa/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

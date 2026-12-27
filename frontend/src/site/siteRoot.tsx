@@ -17,6 +17,7 @@ export function landingMetadata(lang: Lang): Metadata {
     title: m.title,
     description: m.description,
     applicationName: "NoteSpark",
+    manifest: `/pwa/${lang}.webmanifest`,
     alternates: { canonical: path, languages: languageAlternates() },
     openGraph: {
       type: "website",

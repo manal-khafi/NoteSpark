@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useEffect } from "react";
+import { registerOfflinePage } from "../../pwa/installPrompt";
 import { APP_TAB_KEY } from "../../site/landingRoute";
 
 // Every route renders the same browser-only app (pass 1 of the Next.js migration): nothing of
@@ -20,5 +21,6 @@ export default function ClientApp() {
       /* Storage blocked: a reload of / then shows the landing page. */
     }
   }, []);
+  useEffect(registerOfflinePage, []);
   return <Root />;
 }

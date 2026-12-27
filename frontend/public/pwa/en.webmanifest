@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "NoteSpark",
+  "short_name": "NoteSpark",
+  "description": "Capture lecture, study and meeting notes, structure them into bullets and key takeaways, and turn them into tasks with due dates. In English, French and Arabic.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "/login",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#023047",
+  "theme_color": "#023047",
+  "icons": [
+    {
+      "src": "/pwa/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/pwa/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "/pwa/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

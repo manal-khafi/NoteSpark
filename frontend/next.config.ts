@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
+      // The service worker and its offline page: always checked for a new version.
+      { source: "/(sw.js|offline.html)", headers: [{ key: "Cache-Control", value: "no-cache" }] },
       { source: noindexRoutes, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
     ];
   },
