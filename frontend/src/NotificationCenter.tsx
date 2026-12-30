@@ -241,6 +241,7 @@ function Glyph({ name }: { name: NotificationText["icon"] | "bell" | "close" | "
     ),
     close: <path d="M18 6 6 18M6 6l12 12" />,
     check: <path d="m5 12 5 5L20 7" />,
+    comment: <path d="M21 12a8 8 0 0 1-8 8H4l2-3.2A8 8 0 1 1 21 12Z" />,
     invite: (
       <>
         <rect x="3" y="5" width="18" height="14" rx="2" />
@@ -373,9 +374,11 @@ function useOpenNotification(feed: NotificationFeed, onNotify: (m: string) => vo
       if (!hub.openWorkspacePage(text.target.workspaceId, "Workspace")) {
         onNotify(tr("This workspace is no longer available."));
       }
-    } else if (text.target.kind === "task") {
-      // The Tasks page opens that task's panel (or says it is gone).
-      if (!hub.openWorkspacePage(text.target.workspaceId, `Tasks:${text.target.taskId}`)) {
+    } else if (text.target.kind === "task" || text.target.kind === "note") {
+      // The page opens that task's panel or that note (or says it is gone), at the comment if any.
+      const { target } = text;
+      const item = target.kind === "task" ? `Tasks:${target.taskId}` : `Notes:${target.noteId}`;
+      if (!hub.openWorkspacePage(target.workspaceId, target.commentId ? `${item}:${target.commentId}` : item)) {
         onNotify(tr("This workspace is no longer available."));
       }
     } else if (text.target.kind === "invitation") {
@@ -535,7 +538,16 @@ export function NotificationBell({
               </div>
             </div>
             <div className="notification-popover-body">
-              <NotificationList feed={feed} answers={answers} onOpen={openNotification} compact />
+              <NotificationList
+                feed={feed}
+                answers={answers}
+                onOpen={(notification, text) => {
+                  openNotification(notification, text);
+                  // Or this panel would cover the task or note it opened (all of it on a phone).
+                  if (text.target.kind === "task" || text.target.kind === "note") close(false);
+                }}
+                compact
+              />
             </div>
             <button
               type="button"

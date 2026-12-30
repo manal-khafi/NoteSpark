@@ -504,7 +504,7 @@ describe("export", () => {
     const data = JSON.parse(res.text);
     expect(data).toMatchObject({ format: "notespark-export", version: 1, profile: { firstName: "Leo", email: leaver.email, hasPassword: true, googleConnected: false } });
     expect(Object.keys(data).sort()).toEqual(
-      ["activity", "exportedAt", "format", "invitationsReceived", "invitationsSent", "notes", "notifications", "profile", "tags", "tasks", "version", "workspaces"],
+      ["activity", "comments", "exportedAt", "format", "invitationsReceived", "invitationsSent", "notes", "notifications", "profile", "tags", "tasks", "version", "workspaces"],
     );
     expect(data.notes).toHaveLength(62);
     expect(new Set(data.notes.map((n: { id: number }) => n.id)).size).toBe(62);

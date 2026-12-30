@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "emails:preview": "tsx scripts/previewEmails.ts",
+    "migration:new": "tsx scripts/newMigration.ts",
     "db:deploy": "prisma migrate deploy"
   },
   "keywords": [],

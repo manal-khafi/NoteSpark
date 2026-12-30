@@ -98,6 +98,8 @@ model User {
   completedTasks          Task[]                   @relation("TaskCompleter")
   tags                    Tag[]
   notifications           Notification[]
+  comments                Comment[]
+  commentMentions         CommentMention[]
   auditLogs               AuditLog[]
 
   @@map("users")
@@ -295,6 +297,7 @@ model Note {
   tasks         Task[]
   tags          NoteTag[]
   notifications Notification[]
+  comments      Comment[]
 
   @@index([workspaceId, userId])
   @@index([teamId])
@@ -350,6 +353,7 @@ model Task {
   assignedTo    User?          @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
   completedBy   User?          @relation("TaskCompleter", fields: [completedById], references: [id], onDelete: SetNull)
   notifications Notification[]
+  comments      Comment[]
 
   @@index([assignedToId, status])
   @@index([dueDate])
@@ -396,16 +400,19 @@ model Notification {
   userId    Int      @map("user_id")
   noteId    Int?     @map("note_id")
   taskId    Int?     @map("task_id")
+  commentId Int?     @map("comment_id")
   title     String
   message   String
   isRead    Boolean  @default(false) @map("is_read")
   createdAt DateTime @default(now()) @map("created_at")
 
-  user User  @relation(fields: [userId], references: [id], onDelete: Cascade)
-  note Note? @relation(fields: [noteId], references: [id], onDelete: Cascade)
-  task Task? @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  note    Note?    @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  task    Task?    @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  comment Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
 
   @@index([userId, isRead])
+  @@index([commentId])
   @@map("notifications")
 }
 
@@ -425,4 +432,40 @@ model AuditLog {
   @@index([workspaceId, createdAt])
   @@index([userId, createdAt])
   @@map("audit_logs")
+}
+
+// On exactly one note or one task: the CHECK "comments_one_parent" in the migration enforces it
+// (Prisma can't express it). Who can read a comment is who can read that note or task.
+model Comment {
+  id        Int       @id @default(autoincrement())
+  noteId    Int?      @map("note_id")
+  taskId    Int?      @map("task_id")
+  authorId  Int       @map("author_id")
+  // Plain text; a mention is stored as an id, never a name.
+  body      String
+  createdAt DateTime  @default(now()) @map("created_at")
+  editedAt  DateTime? @map("edited_at")
+
+  note          Note?            @relation(fields: [noteId], references: [id], onDelete: Cascade)
+  task          Task?            @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  author        User             @relation(fields: [authorId], references: [id])
+  mentions      CommentMention[]
+  notifications Notification[]
+
+  @@index([noteId, id])
+  @@index([taskId, id])
+  @@index([authorId])
+  @@map("comments")
+}
+
+model CommentMention {
+  commentId Int @map("comment_id")
+  userId    Int @map("user_id")
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@index([userId])
+  @@map("comment_mentions")
 }

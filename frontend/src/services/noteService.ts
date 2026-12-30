@@ -114,6 +114,11 @@ export async function getAiStatus(): Promise<AiStatus> {
 }
 
 export const isConflict = (error: unknown) => (error as Partial<ApiError> | null)?.code === "NOTE_CONFLICT";
+// How many comments a team would also read (nothing was saved), or null for any other error.
+export const commentsToShare = (error: unknown): number | null => {
+  const { code, details } = (error ?? {}) as Partial<ApiError>;
+  return code === "COMMENTS_WILL_BE_SHARED" ? Number(details?.comments) : null;
+};
 export const isNotFound = (error: unknown) => {
   const { status, message } = (error ?? {}) as Partial<ApiError>;
   return status === 404 && message === "Note not found.";

@@ -26,12 +26,15 @@ type Chip = { key: string; label: string; remove: () => void };
 
 export default function ServerTasks({
   openTaskId,
+  openCommentId,
   onOpened,
   onOpenNote,
   onNotify,
 }: {
   // A task to open (from a notification); onOpened is called once it is taken.
   openTaskId: number | null;
+  // With openTaskId: the comment to show (from a mention).
+  openCommentId: number | null;
   onOpened: () => void;
   onOpenNote: (noteId: number) => void;
   onNotify: (text: string) => void;
@@ -51,6 +54,7 @@ export default function ServerTasks({
   const [moreError, setMoreError] = useState("");
   const [creating, setCreating] = useState(false);
   const [panelTask, setPanelTask] = useState<number | null>(null);
+  const [panelComment, setPanelComment] = useState<{ task: number; id: number } | null>(null);
   const [notes, setNotes] = useState<{ id: number; title: string }[]>([]);
   const { all: people } = useAssignees(workspaceId);
   const request = useRef<AbortController | null>(null);
@@ -79,8 +83,9 @@ export default function ServerTasks({
   useEffect(() => {
     if (openTaskId === null) return;
     setPanelTask(openTaskId);
+    setPanelComment(openCommentId ? { task: openTaskId, id: openCommentId } : null);
     onOpened();
-  }, [openTaskId, onOpened]);
+  }, [openTaskId, openCommentId, onOpened]);
 
   useEffect(() => {
     noteService
@@ -460,6 +465,7 @@ export default function ServerTasks({
           key={panelTask}
           workspaceId={workspaceId}
           taskId={panelTask}
+          commentId={panelComment?.task === panelTask ? panelComment.id : null}
           onClose={() => setPanelTask(null)}
           onChanged={(task) => {
             replace(task);

@@ -1,3 +1,4 @@
+import type { CommentParent } from "../types/commentTypes";
 import type { WorkspaceRole, WorkspaceType } from "@prisma/client";
 import type {
   AccountStatus,
@@ -272,6 +273,26 @@ export function canBeTaskAssignee(workspaceId: number, assignee: TaskAssignee): 
   if (!target || target.userId !== assignee.userId || target.workspaceId !== workspaceId) return false;
   if (assignee.isActive === false) return false;
   return target.type !== "personal" || target.isOwner;
+}
+
+// ---------------------------------------------------------------------------
+// Comments (on a note or a task). Nobody reads or writes a comment on something they can't read.
+
+export function canReadCommentParent(access: WorkspaceAccess, parent: CommentParent): boolean {
+  return parent.kind === "note" ? canReadNote(access, parent.note) : canReadTask(access, parent.task);
+}
+
+// Its author only, while they can still read the note or task.
+export function canEditComment(access: WorkspaceAccess, parent: CommentParent, comment: { authorId: number }): boolean {
+  return canReadCommentParent(access, parent) && comment.authorId === access.userId;
+}
+
+// Its author, whoever manages the note or task (its author or creator), and workspace admins who
+// can read it (so never on someone else's private note).
+export function canDeleteComment(access: WorkspaceAccess, parent: CommentParent, comment: { authorId: number }): boolean {
+  if (!canReadCommentParent(access, parent)) return false;
+  if (comment.authorId === access.userId || isAdmin(access)) return true;
+  return parent.kind === "note" ? ownsNote(access, parent.note) : canDeleteTask(access, parent.task);
 }
 
 // ---------------------------------------------------------------------------

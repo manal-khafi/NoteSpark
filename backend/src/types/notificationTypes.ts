@@ -19,6 +19,7 @@ export const NOTIFICATION_TYPES = [
   // Reserved for task notifications (created by the tasks module through createNotification).
   "TASK_ASSIGNED",
   "TASK_DUE_SOON",
+  "COMMENT_MENTION",
 ] as const;
 
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
@@ -52,6 +53,8 @@ export type NotificationPayloads = {
   // Title snapshots, never the note: an assignee may not be allowed to read it.
   TASK_ASSIGNED: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; assignerName: string };
   TASK_DUE_SOON: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; dueDate: string };
+  // Never the comment's text. Only shown while the person can still read the note or task.
+  COMMENT_MENTION: WorkspaceRef & { commentId: number; itemTitle: string; actorName: string };
 };
 
 export type NotificationPayload = Record<string, string | number | boolean | null>;
@@ -64,6 +67,7 @@ export type NewNotification<T extends NotificationType = NotificationType> = {
   // For task notifications: the note and task they are about (deleted with them).
   noteId?: number | null;
   taskId?: number | null;
+  commentId?: number | null;
 };
 
 // One notification in GET /api/notifications.
@@ -75,6 +79,7 @@ export type NotificationItem = {
   createdAt: Date;
   noteId: number | null;
   taskId: number | null;
+  commentId: number | null;
 };
 
 export type NotificationPage = { notifications: NotificationItem[]; nextCursor: number | null };

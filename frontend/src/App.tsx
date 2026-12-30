@@ -625,16 +625,23 @@ function WorkspaceApp() {
   const feed = useNotificationFeed(hub.serverSession);
   const [focusInvitations, setFocusInvitations] = useState(false);
   const [openServerTask, setOpenServerTask] = useState<number | null>(null);
+  const [openServerNote, setOpenServerNote] = useState<number | null>(null);
   const clearOpenServerTask = useCallback(() => setOpenServerTask(null), []);
+  // The comment to show in that task or note (from a mention).
+  const [openServerComment, setOpenServerComment] = useState<number | null>(null);
   // A page asked for before a workspace switch (from a notification), once it is allowed.
   const { pendingPage, clearPendingPage } = hub;
   useEffect(() => {
     if (!pendingPage) return;
     if (pendingPage === "Workspace" && !permissions.people) return;
-    // "Tasks:<id>": the Tasks page with that task's panel (from a task notification).
-    const task = /^Tasks:(\d+)$/.exec(pendingPage);
-    if (task) setOpenServerTask(Number(task[1]));
-    setPage(task ? "Tasks" : pendingPage);
+    // "Tasks:<id>" or "Notes:<id>", and ":<comment id>": that task's panel or that note (from a
+    // notification), at that comment.
+    const item = /^(Tasks|Notes):(\d+)(?::(\d+))?$/.exec(pendingPage);
+    if (item) {
+      (item[1] === "Tasks" ? setOpenServerTask : setOpenServerNote)(Number(item[2]));
+      setOpenServerComment(item[3] ? Number(item[3]) : null);
+    }
+    setPage(item ? item[1] : pendingPage);
     setSelectedNote(null);
     clearPendingPage();
   }, [pendingPage, permissions.people, clearPendingPage]);
@@ -694,10 +701,10 @@ function WorkspaceApp() {
     setPage("Notes");
   }, []);
   // Real accounts: a note opened from a task, and a task opened from a notification.
-  const [openServerNote, setOpenServerNote] = useState<number | null>(null);
   const clearOpenServerNote = useCallback(() => setOpenServerNote(null), []);
   const openNoteFromTask = useCallback((noteId: number) => {
     setOpenServerNote(noteId);
+    setOpenServerComment(null);
     setPage("Notes");
   }, []);
   // Real accounts, from the dashboard: the Notes page filtered by one of my tags, and a section
@@ -1248,6 +1255,7 @@ function WorkspaceApp() {
               onShownTag={clearShowServerTag}
               onStarted={clearStartServerNote}
               openNoteId={openServerNote}
+              openCommentId={openServerComment}
               onOpenedNote={clearOpenServerNote}
               onNotify={notify}
             />
@@ -1257,6 +1265,7 @@ function WorkspaceApp() {
             <ServerTasks
               key={hub.space.serverId}
               openTaskId={openServerTask}
+              openCommentId={openServerComment}
               onOpened={clearOpenServerTask}
               onOpenNote={openNoteFromTask}
               onNotify={notify}

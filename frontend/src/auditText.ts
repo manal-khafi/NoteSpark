@@ -112,6 +112,10 @@ export function auditSentence(entry: AuditEntry): string {
         ? t("{actor} moved the note {note} from {from} to {team}", { actor, note: text(m.noteTitle), from: text(m.fromTeamName), team })
         : t("{actor} shared the note {note} with {team}", { actor, note: text(m.noteTitle), team });
     // Tasks of team notes only (others are never recorded). The title is a snapshot.
+    case "NOTE_COMMENT_DELETED":
+      return t("{actor} deleted a comment by {target} on the note {note}", { actor, target, note: text(m.noteTitle) });
+    case "TASK_COMMENT_DELETED":
+      return t("{actor} deleted a comment by {target} on the task {task}", { actor, target, task: text(m.taskTitle) });
     case "TASK_CREATED":
       return entry.target.name
         ? t("{actor} created the task {task} for {target}", { actor, task: text(m.taskTitle), target })

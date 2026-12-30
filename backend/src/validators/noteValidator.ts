@@ -116,11 +116,13 @@ export const updateNoteSchema = z
       takeaways: items(MAX_TAKEAWAYS, TAKEAWAYS_ERROR).optional(),
       // The note's updatedAt as the client last saw it: 409 NOTE_CONFLICT when it has changed since.
       expectedUpdatedAt: z.iso.datetime({ error: "Invalid expectedUpdatedAt." }).optional(),
+      // How many comments the person was told the new team will see (409 COMMENTS_WILL_BE_SHARED).
+      confirmComments: z.number({ error: "Invalid confirmComments." }).int().min(0).optional(),
     },
     { error: "Invalid request." },
   )
   .refine(
-    ({ expectedUpdatedAt: _ignored, ...changes }) => Object.values(changes).some((value) => value !== undefined),
+    ({ expectedUpdatedAt: _ignored, confirmComments: _confirmed, ...changes }) => Object.values(changes).some((value) => value !== undefined),
     NOTE_UPDATE_EMPTY,
   )
   .refine((body) => body.teamId === undefined || body.visibility !== undefined, TEAM_NEEDS_VISIBILITY)

@@ -26,6 +26,8 @@ keyboard).
 - **Tags:** personal, colored tags on notes.
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
   open/completed status, and hourly reminders for tasks due today or tomorrow.
+- **Comments:** on notes and tasks, with @mentions of people who can already see them. See
+  [`backend/COMMENTS.md`](backend/COMMENTS.md).
 - **Structure with AI:** a two-step flow, preview then apply. The suggestions come from an
   external OpenAI-compatible model if one is configured (shown only after the person accepts a
   notice), otherwise from the AI service's built-in rules, or from the backend's own basic rules
@@ -209,6 +211,7 @@ the `LLM_*` variables, as described above.
 | `npm start` | Runs the compiled API (`node dist/server.js`). |
 | `npm test` | Runs the Vitest suite. |
 | `npm run typecheck` | Type-checks the source and the tests. |
+| `npm run migration:new -- add_something` | Writes the SQL for changes in `schema.prisma` to a new migration that sorts after all the others, without applying it (local database only). Use it instead of `prisma migrate dev`: a migration named by hand or dated before the last one would run too early on a new database, and `tests/migrationOrder.test.ts` fails. |
 | `npm run db:deploy` | Applies Prisma migrations (`prisma migrate deploy`). |
 | `npm run emails:preview` | Renders every email template in every language to `backend/email-previews/` (sends nothing). |
 

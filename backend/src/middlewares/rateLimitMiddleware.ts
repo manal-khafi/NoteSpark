@@ -216,6 +216,9 @@ export const noteWriteLimiter = perUserMinuteLimiter(60);
 // Tasks: 120 reads and 60 writes a minute per user.
 export const taskReadLimiter = perUserMinuteLimiter(120);
 export const taskWriteLimiter = perUserMinuteLimiter(60);
+// Comments: 120 reads and 20 writes a minute per user (each write can notify people).
+export const commentReadLimiter = perUserMinuteLimiter(120);
+export const commentWriteLimiter = perUserMinuteLimiter(20);
 // AI structuring: 15 requests a minute per user.
 export const aiStructureLimiter = perUserMinuteLimiter(15);
 // Applying AI suggestions: 30 a minute per user. The AI status: 60 a minute per user.

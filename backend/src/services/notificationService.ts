@@ -1,6 +1,6 @@
 import type { Prisma, TeamRole, WorkspaceRole } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
-import { canNotifyAbout, canSeeNotification, notificationRecipients } from "../policies/accessPolicies";
+import { canNotifyAbout, canReadCommentParent, canSeeNotification, notificationRecipients } from "../policies/accessPolicies";
 import type { WorkspaceAccess } from "../types/accessTypes";
 import type {
   NewNotification,
@@ -10,7 +10,10 @@ import type {
   NotificationPayloads,
   NotificationType,
 } from "../types/notificationTypes";
+import type { CommentParent, CommentTarget } from "../types/commentTypes";
 import { HttpError } from "../utils/errorUtils";
+import { loadWorkspaceAccess } from "./accessService";
+import { safeName } from "./auditService";
 
 // In-app notifications. See NOTIFICATIONS.md for how to add a type and call createNotification.
 //
@@ -64,6 +67,7 @@ export async function createNotifications(items: NewNotification[]): Promise<num
       message: JSON.stringify(payload),
       noteId: item.noteId ?? null,
       taskId: item.taskId ?? null,
+      commentId: item.commentId ?? null,
     };
   });
   const { count } = await notificationStore.insert(rows);
@@ -95,6 +99,7 @@ function toItem(row: {
   createdAt: Date;
   noteId: number | null;
   taskId: number | null;
+  commentId: number | null;
 }): NotificationItem {
   let payload: NotificationPayload = {};
   try {
@@ -111,6 +116,7 @@ function toItem(row: {
     createdAt: row.createdAt,
     noteId: row.noteId,
     taskId: row.taskId,
+    commentId: row.commentId,
   };
 }
 
@@ -145,21 +151,51 @@ export async function pruneDeadInvitations(userId: number): Promise<void> {
   if (dead.length) await prisma.notification.deleteMany({ where: { id: { in: dead }, userId } });
 }
 
+// The user's mentions on notes and tasks they can't read any more: left out of the list and the
+// count (the title would tell them about it), and back if they get access again.
+async function unreadableMentions(userId: number): Promise<number[]> {
+  const note = { select: { id: true, userId: true, workspaceId: true, teamId: true, visibility: true } } as const;
+  const rows = await prisma.notification.findMany({
+    where: { userId, title: "COMMENT_MENTION" },
+    select: {
+      id: true,
+      note,
+      task: { select: { id: true, workspaceId: true, createdById: true, assignedToId: true, status: true, note } },
+    },
+  });
+  const accesses = new Map<number, WorkspaceAccess | null>();
+  const hidden: number[] = [];
+  for (const row of rows) {
+    const parent: CommentParent | null = row.note
+      ? { kind: "note", note: row.note }
+      : row.task
+        ? { kind: "task", task: row.task }
+        : null;
+    const workspaceId = (row.note ?? row.task)?.workspaceId;
+    if (workspaceId && !accesses.has(workspaceId)) accesses.set(workspaceId, await loadWorkspaceAccess(userId, workspaceId));
+    const access = workspaceId ? accesses.get(workspaceId) : null;
+    if (!parent || !access || !canReadCommentParent(access, parent)) hidden.push(row.id);
+  }
+  return hidden;
+}
+
 // Newest first. The cursor is the id of the last notification of the previous page.
 export async function listNotifications(
   userId: number,
   options: { unreadOnly: boolean; limit: number; cursor: number | null },
 ): Promise<NotificationPage> {
   await pruneDeadInvitations(userId);
+  const hidden = await unreadableMentions(userId);
   const rows = await prisma.notification.findMany({
     where: {
       userId,
+      ...(hidden.length ? { NOT: { id: { in: hidden } } } : {}),
       ...(options.unreadOnly ? { isRead: false } : {}),
       ...(options.cursor ? { id: { lt: options.cursor } } : {}),
     },
     orderBy: { id: "desc" },
     take: options.limit + 1,
-    select: { id: true, title: true, message: true, isRead: true, createdAt: true, noteId: true, taskId: true },
+    select: { id: true, title: true, message: true, isRead: true, createdAt: true, noteId: true, taskId: true, commentId: true },
   });
   const page = rows.slice(0, options.limit);
   return {
@@ -170,7 +206,8 @@ export async function listNotifications(
 
 export async function countUnread(userId: number): Promise<number> {
   await pruneDeadInvitations(userId);
-  return prisma.notification.count({ where: { userId, isRead: false } });
+  const hidden = await unreadableMentions(userId);
+  return prisma.notification.count({ where: { userId, isRead: false, ...(hidden.length ? { id: { notIn: hidden } } : {}) } });
 }
 
 async function ownNotification(userId: number, id: number) {
@@ -434,6 +471,34 @@ export async function notifyTeamDeleted(
     notesMadePrivate: team.notesMadePrivate,
     actorName,
   }));
+}
+
+// Comments --------------------------------------------------------------------
+
+// At most one unread mention per person and note or task: a new one replaces it.
+export async function notifyMentioned(
+  access: WorkspaceAccess,
+  target: CommentTarget,
+  comment: { commentId: number; title: string },
+  userIds: number[],
+): Promise<void> {
+  const workspace = await workspaceOf(access.workspaceId);
+  const recipients = notificationRecipients(userIds, access.userId);
+  if (!workspace || !canNotifyAbout(workspace.type) || !recipients.length) return;
+  const about = target.kind === "note" ? { noteId: target.id } : { taskId: target.id };
+  const payload = {
+    workspaceId: workspace.id,
+    workspaceName: safeName(workspace.name),
+    commentId: comment.commentId,
+    itemTitle: comment.title,
+    actorName: safeName(await nameOf(access.userId)),
+  };
+  await prisma.notification.deleteMany({
+    where: { userId: { in: recipients }, title: "COMMENT_MENTION", isRead: false, ...about },
+  });
+  await createNotifications(
+    recipients.map((userId) => ({ userId, type: "COMMENT_MENTION", payload, commentId: comment.commentId, ...about }) as NewNotification),
+  );
 }
 
 // Workspaces ------------------------------------------------------------------

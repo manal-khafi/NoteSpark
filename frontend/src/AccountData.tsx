@@ -126,7 +126,7 @@ export function ExportData({ profile }: { profile: UserProfile }) {
       <h3>{t("Download my data")}</h3>
       <p>
         {t(
-          "One JSON file with your profile, every note you wrote, your tasks, tags, workspaces and activity. Other people’s notes, names and addresses are not in it.",
+          "One JSON file with your profile, every note and comment you wrote, your tasks, tags, workspaces and activity. Other people’s notes, comments, names and addresses are not in it.",
         )}
       </p>
       <button
@@ -203,11 +203,13 @@ function Consequences({ preview }: { preview: DeletionPreview }) {
         ))}
         <li>{t("Your private notes in other workspaces: {count}", { count: n(preview.privateNotesDeleted) })}</li>
         <li>{t("Your tasks there that only you can see: {count}", { count: n(preview.tasksDeleted) })}</li>
+        <li>{t("Your comments on those notes and tasks: {count}", { count: n(preview.commentsDeleted) })}</li>
       </ul>
       <strong>{t("Kept without your name, for your teams")}</strong>
       <ul>
         <li>{t("Notes you shared with a team: {count}", { count: n(preview.teamNotesKept) })}</li>
         <li>{t("Tasks you created that others can see: {count}", { count: n(preview.tasksKept) })}</li>
+        <li>{t("Your comments on notes and tasks that stay: {count}", { count: n(preview.commentsKept) })}</li>
       </ul>
       <p>{t("Your name stays wherever it was typed inside those notes and tasks. Edit or delete them first if you don’t want that.")}</p>
     </div>

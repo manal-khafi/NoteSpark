@@ -16,10 +16,11 @@ cached and sent in pieces (`src/services/accountExportService.ts`).
 | `workspaces` | the ones they are in: name, description, type, role, owner or not, join date, their teams |
 | `notes` | every note they wrote, also archived, shared, or in workspaces they left: full text, bullets, takeaways, their tags, team, dates |
 | `tasks` | the ones they created; and those assigned to or completed by them, in workspaces they are still in and while they can read them |
+| `comments` | every comment they wrote: text (people mentioned as "@member"), on a note or a task, workspace, dates; the title only while they can still read the item. Other people's comments only as a number, `commentsByOthers`, on their notes and tasks |
 | `tags` | name, colour, their own notes they are on; other people's notes only as a number |
 | `invitationsSent`, `invitationsReceived`, `notifications`, `activity` | type or status, workspace, dates |
 
-**Not in it:** other people's notes, names or addresses (unless the user typed them in their own
+**Not in it:** other people's notes, comments, names or addresses (unless the user typed them in their own
 text, which is exported unchanged), password hashes, Google ids, tokens, two-factor secrets and codes.
 
 ## Deletion (`POST /api/users/me/delete`)
@@ -40,6 +41,7 @@ would do, for the dialog. The confirmation email is sent afterwards; if it fails
 | Tasks they created | kept if someone else can read them (another assignee, a team note, someone else's note), by "Deleted user"; deleted otherwise |
 | Tasks assigned to them | unassigned |
 | Tasks they completed | kept, completed by "Deleted user" |
+| Their comments | kept by "Deleted user" on notes and tasks that stay; deleted with the others |
 | Other people's notes | not changed; their tags on them are deleted |
 | Invitations | to their address: deleted. Pending ones they sent: cancelled. Older ones: kept, without their name |
 | Their notifications, tokens, sessions | deleted, ended |
@@ -67,7 +69,7 @@ same full name in the same workspace also becomes "Deleted user"; nothing else o
 
 ### What it can't reach
 
-- Their name typed inside kept notes, titles and tasks.
+- Their name typed inside kept notes, titles, tasks and comments (a mention does become "Deleted user").
 - Emails already sent, and text already sent to an external AI provider.
 - Database backups, until they expire. **After restoring a backup, delete again the accounts
   that were deleted since it was made.**

@@ -20,6 +20,7 @@ import {
 } from "../types/noteTypes";
 import type { NoteChanges, NoteDetail, NoteItem, NoteType, StructurePreview, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
+import Comments from "../Comments";
 import NoteTasks from "../tasks/NoteTasks";
 import { AI_LEVEL_DESCRIPTIONS, AI_LEVEL_LABELS, aiLevelReason } from "../aiLevel";
 import type { AiLevelInfo } from "../types/aiTypes";
@@ -81,10 +82,13 @@ export default function NoteEditor({
   onDeleted,
   onNotify,
   newNoteDate,
+  commentId = null,
 }: {
   noteId: number | null;
   // A new note's day (from the calendar); the user's today when left out.
   newNoteDate?: string;
+  // A comment to show (from a mention).
+  commentId?: number | null;
   onBack: () => void;
   onCreated: (id: number) => void;
   onOpen: (id: number) => void;
@@ -114,6 +118,8 @@ export default function NoteEditor({
   const [tagError, setTagError] = useState("");
   const [dialog, setDialog] = useState<"delete" | "leave" | "ai-notice" | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  // Sharing would show existing comments to a team: nothing is saved until this is confirmed.
+  const [shareWarning, setShareWarning] = useState<{ teamId: number; comments: number } | null>(null);
   const [aiState, setAiState] = useState<"idle" | "loading" | "error">("idle");
   const [aiError, setAiError] = useState("");
   // The AI level in effect and whose setting decided it; null until read, or when it can't be.
@@ -250,7 +256,12 @@ export default function NoteEditor({
         setStatus("idle");
         return true;
       } catch (e) {
-        if (noteService.isConflict(e)) {
+        const comments = noteService.commentsToShare(e);
+        if (comments !== null && extra.teamId) {
+          // The server saved nothing, and the note is still shown as it was.
+          setStatus("idle");
+          setShareWarning({ teamId: extra.teamId, comments });
+        } else if (noteService.isConflict(e)) {
           setStatus("conflict");
         } else {
           setStatus("error");
@@ -331,10 +342,12 @@ export default function NoteEditor({
   };
 
   // Pin, archive and visibility: saved at once, with any pending edits.
-  const act = async (extra: NoteChanges, done: string) => {
+  const act = async (extra: NoteChanges, done: string): Promise<boolean> => {
     setBusyAction(true);
     try {
-      if (await save(extra)) onNotify(done);
+      const ok = await save(extra);
+      if (ok) onNotify(done);
+      return ok;
     } finally {
       setBusyAction(false);
     }
@@ -813,6 +826,51 @@ export default function NoteEditor({
         </section>
       </div>
 
+      {saved && (
+        <Comments
+          workspaceId={workspaceId}
+          target={{ kind: "note", id: saved.id }}
+          audience={
+            saved.visibility === "team" ? "Everyone who can see this note can read its comments." : "Only you can see these comments."
+          }
+          focusId={commentId}
+          onNotify={onNotify}
+        />
+      )}
+
+      {shareWarning && (
+        <Dialog
+          alert
+          title={tr("Share the comments too?")}
+          busy={busyAction}
+          onClose={() => setShareWarning(null)}
+          onSubmit={async () => {
+            const { teamId, comments } = shareWarning;
+            // If comments were added meanwhile, the server asks again with the new number.
+            if (await act({ visibility: "team", teamId, confirmComments: comments }, "Note shared with the team")) setShareWarning(null);
+          }}
+          actions={
+            <>
+              <button type="button" className="button" disabled={busyAction} onClick={() => setShareWarning(null)} autoFocus>
+                {tr("Cancel")}
+              </button>
+              <button type="submit" className="button primary" disabled={busyAction || status === "saving"}>
+                {busyAction && <Spinner />}
+                {tr("Share note and comments")}
+              </button>
+            </>
+          }
+        >
+          <p dir="auto">
+            {tr("The team “{team}” will be able to read the comments already on this note and its tasks: {count}. If you cancel, nothing changes.", {
+              team: myTeams.find((team) => team.id === shareWarning.teamId)?.name ?? "",
+              count: localNumber(shareWarning.comments),
+            })}
+          </p>
+          <ErrorText error={error} />
+        </Dialog>
+      )}
+
       {status === "conflict" && saved && (
         <Dialog
           alert
@@ -967,8 +1025,8 @@ function DeleteNoteDialog({
     >
       <p>
         {note.visibility === "team"
-          ? tr("Its bullet points and takeaways are deleted too, for everyone in the team. This can’t be undone.")
-          : tr("Its bullet points and takeaways are deleted too. This can’t be undone.")}
+          ? tr("Its bullet points, takeaways and comments are deleted too, for everyone in the team. This can’t be undone.")
+          : tr("Its bullet points, takeaways and comments are deleted too. This can’t be undone.")}
       </p>
       <ErrorText error={error} />
     </Dialog>

@@ -38,4 +38,6 @@ export type DeletionPreview = {
   teamNotesKept: number;
   tasksDeleted: number;
   tasksKept: number;
+  commentsDeleted: number;
+  commentsKept: number;
 };

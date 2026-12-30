@@ -55,13 +55,22 @@ export async function previewDeletion(userId: number): Promise<DeletionPreview> 
   const { blocking, removable } = await ownedWorkspaces(prisma, userId);
   const removedIds = removable.map((w) => w.id);
   const elsewhere = { userId, workspaceId: { notIn: removedIds } };
-  const [privateNotes, teamNotes, [tasks], formerMembersNotes] = await Promise.all([
+  const [privateNotes, teamNotes, [tasks], [comments], formerMembersNotes] = await Promise.all([
     prisma.note.count({ where: { ...elsewhere, visibility: "private" } }),
     prisma.note.count({ where: { ...elsewhere, visibility: "team" } }),
     prisma.$queryRaw<{ deleted: number; kept: number }[]>`
       SELECT (count(*) FILTER (WHERE NOT ${readByOthers(userId)}))::int AS deleted,
              (count(*) FILTER (WHERE ${readByOthers(userId)}))::int AS kept
       FROM tasks t WHERE t.created_by = ${userId} AND NOT (t.workspace_id = ANY(${removedIds}))`,
+    // Their comments go with the note or task they are on, or stay with it.
+    prisma.$queryRaw<{ deleted: number; kept: number }[]>`
+      SELECT (count(*) FILTER (WHERE x.gone))::int AS deleted, (count(*) FILTER (WHERE NOT x.gone))::int AS kept
+      FROM (
+        SELECT CASE WHEN c.note_id IS NOT NULL THEN n.user_id = ${userId} AND n.visibility = 'private'
+          ELSE (t.created_by = ${userId} OR t.assigned_to IS NOT DISTINCT FROM ${userId}) AND NOT ${readByOthers(userId)} END AS gone
+        FROM comments c LEFT JOIN notes n ON n.id = c.note_id LEFT JOIN tasks t ON t.id = c.task_id
+        WHERE c.author_id = ${userId} AND NOT (coalesce(n.workspace_id, t.workspace_id) = ANY(${removedIds}))
+      ) x`,
     prisma.note.groupBy({
       by: ["workspaceId"],
       where: { workspaceId: { in: removedIds }, userId: { not: userId } },
@@ -81,6 +90,8 @@ export async function previewDeletion(userId: number): Promise<DeletionPreview> 
     teamNotesKept: teamNotes,
     tasksDeleted: tasks.deleted,
     tasksKept: tasks.kept,
+    commentsDeleted: comments.deleted,
+    commentsKept: comments.kept,
   };
 }
 
@@ -186,6 +197,7 @@ async function deleteInTransaction(tx: Tx, userId: number) {
 
   // 2. Workspaces that stay (and ones the user left earlier). Tasks first: whether others read
   //    them depends on the notes. Then private notes; a kept task loses its link to one.
+  //    Comments go with their note or task; the others stay, by "Deleted user".
   await tx.$executeRaw`
     DELETE FROM tasks t WHERE (t.created_by = ${userId} OR t.assigned_to = ${userId}) AND NOT ${readByOthers(userId)}`;
   await tx.task.updateMany({ where: { assignedToId: userId }, data: { assignedToId: null, dueSoonNotifiedFor: null } });

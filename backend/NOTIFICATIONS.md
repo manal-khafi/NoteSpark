@@ -11,7 +11,7 @@ The `Notification` model has no type or JSON column, so (without a schema change
 | --- | --- |
 | `title` | the type, one of `NOTIFICATION_TYPES` in `src/types/notificationTypes.ts` |
 | `message` | the payload as JSON: ids, names, roles and counts only |
-| `noteId`, `taskId` | the note and task a task notification is about (deleted with them) |
+| `noteId`, `taskId`, `commentId` | the note, task and comment a notification is about (deleted with them) |
 
 Nothing translated is stored: the app turns the type and payload into English, French or
 Arabic. A payload never holds an email address, a token or a link; `createNotification`
@@ -65,6 +65,13 @@ for (const userId of notificationRecipients([assigneeId], access.userId)) {
   not news about someone else. See `TASKS.md`.
 - Both are removed when the task is completed or deleted, and the previous assignee's when it
   is reassigned or when they leave the workspace.
+
+## Mentions
+
+`COMMENT_MENTION` (`notifyMentioned`): payload `commentId`, `itemTitle`, `workspaceId`,
+`workspaceName`, `actorName`, never the comment's text. A new one replaces the unread one about the
+same note or task. It is left out of the list and the count while the person can't read the item
+(`unreadableMentions`). See `COMMENTS.md`.
 
 ## Cleanup
 

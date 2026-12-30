@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "../App";
 import { localDate, t as tr, useI18n } from "../i18n";
+import Comments from "../Comments";
 import { useWorkspace } from "../WorkspaceHub";
 import { Dialog, ErrorText, Spinner } from "../WorkspacePeople";
 import * as memberService from "../services/memberService";
@@ -279,6 +280,7 @@ export function TaskCreateDialog({
 export function TaskPanel({
   workspaceId,
   taskId,
+  commentId = null,
   onClose,
   onChanged,
   onDeleted,
@@ -287,6 +289,8 @@ export function TaskPanel({
 }: {
   workspaceId: number;
   taskId: number;
+  // A comment to show (from a mention).
+  commentId?: number | null;
   onClose: () => void;
   onChanged: (task: TaskDetail) => void;
   onDeleted: (taskId: number) => void;
@@ -576,6 +580,15 @@ export function TaskPanel({
               )}
             </div>
           </form>
+        )}
+        {task && (
+          <Comments
+            workspaceId={workspaceId}
+            target={{ kind: "task", id: task.id }}
+            audience={hub.space.personal ? "Only you can see these comments." : "Everyone who can see this task can read its comments."}
+            focusId={commentId}
+            onNotify={(text) => onNotify(tr(text))}
+          />
         )}
       </aside>
       {confirmDelete && task && (

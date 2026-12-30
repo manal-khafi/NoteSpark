@@ -110,6 +110,8 @@ date as `today` where you have it; the default is the server's UTC date.
 | Account deleted | their assigned tasks become unassigned; tasks they created stay if someone else can read them, by "Deleted user", and are deleted otherwise (`ACCOUNT_DATA.md`) |
 | Workspace deleted | its tasks are deleted |
 
+Their comments: `COMMENTS.md`.
+
 ## Notes list
 
 `GET /notes?taskStatus=open|completed|none` keeps notes with an open task, with tasks that are

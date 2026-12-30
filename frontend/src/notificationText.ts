@@ -9,13 +9,14 @@ export type NotificationTarget =
   | { kind: "workspace"; workspaceId: number }
   | { kind: "invitation"; invitationId: number }
   // Opens the Tasks page of that workspace with the task's panel.
-  | { kind: "task"; workspaceId: number; taskId: number }
+  | { kind: "task"; workspaceId: number; taskId: number; commentId?: number }
+  | { kind: "note"; workspaceId: number; noteId: number; commentId?: number }
   | { kind: "none" };
 
 export type NotificationText = {
   title: string;
   body: string;
-  icon: "invite" | "people" | "team" | "role" | "leave" | "task";
+  icon: "invite" | "people" | "team" | "role" | "leave" | "task" | "comment";
   target: NotificationTarget;
 };
 
@@ -165,6 +166,20 @@ export function notificationText(notification: AppNotification): NotificationTex
             icon: "task",
             target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,
           };
+    }
+    case "COMMENT_MENTION": {
+      const commentId = notification.commentId ?? undefined;
+      return {
+        title: t("You were mentioned"),
+        body: t("{actor} mentioned you in a comment on “{item}” in {workspace}.", { actor, item: str(p, "itemTitle"), workspace }),
+        icon: "comment",
+        target:
+          workspaceId && notification.noteId
+            ? { kind: "note", workspaceId, noteId: notification.noteId, commentId }
+            : workspaceId && notification.taskId
+              ? { kind: "task", workspaceId, taskId: notification.taskId, commentId }
+              : toWorkspace,
+      };
     }
     default:
       return { title: t("New notification"), body: "", icon: "people", target: toWorkspace };

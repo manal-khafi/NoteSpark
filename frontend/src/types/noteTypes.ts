@@ -95,6 +95,8 @@ export type NoteChanges = Partial<Omit<NoteInput, "teamId" | "noteDate">> & {
   isPinned?: boolean;
   isArchived?: boolean;
   expectedUpdatedAt?: string;
+  // The comments the person accepted to show to the new team (409 COMMENTS_WILL_BE_SHARED).
+  confirmComments?: number;
 };
 
 export type StructureMode = "append" | "replace";

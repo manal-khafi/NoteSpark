@@ -78,6 +78,11 @@ hidden), `noteId`, and the assignee as the target; never the description. Editin
 reopening are not recorded (`TASK_UPDATED`, `TASK_REOPENED` stay reserved). The Activity screen
 filters them with the `tasks` category.
 
+## Comments: only deleting someone else's
+
+`NOTE_COMMENT_DELETED` and `TASK_COMMENT_DELETED`, on team notes and their tasks only: the title
+snapshot and the comment's author as the target, never the text. See `COMMENTS.md`.
+
 ## Tags are never recorded
 
 Tags are personal organisation data: each one belongs to one user, and workspace admins (who

@@ -10,7 +10,7 @@ import NoteList from "./NoteList";
 // The Notes page for real accounts: the list, or the editor of one note (or of a new one).
 // The demo account keeps its own notes in App.tsx. See backend/NOTES.md.
 
-type View = { mode: "list" } | { mode: "edit"; noteId: number | null; session: number; noteDate?: string };
+type View = { mode: "list" } | { mode: "edit"; noteId: number | null; session: number; noteDate?: string; commentId?: number | null };
 
 // The search and filters are kept for the tab's session, per workspace, so they are still there
 // after opening a note or another page. Storage can be full or blocked: then they live in memory.
@@ -57,6 +57,7 @@ export default function ServerNotes({
   newNoteDate = null,
   onStarted,
   openNoteId = null,
+  openCommentId = null,
   onOpenedNote,
   showTagId = null,
   onShownTag,
@@ -64,6 +65,8 @@ export default function ServerNotes({
 }: {
   // A note to open (from a task's panel); onOpenedNote is called once it is taken.
   openNoteId?: number | null;
+  // With openNoteId: the comment to show (from a mention).
+  openCommentId?: number | null;
   onOpenedNote?: () => void;
   // Show the list filtered by one of the caller's tags (from the dashboard); onShownTag is
   // called once it is applied.
@@ -88,7 +91,8 @@ export default function ServerNotes({
     },
     [workspaceId],
   );
-  const open = (noteId: number | null, noteDate?: string) => setView({ mode: "edit", noteId, session: Date.now(), noteDate });
+  const open = (noteId: number | null, noteDate?: string, commentId?: number | null) =>
+    setView({ mode: "edit", noteId, session: Date.now(), noteDate, commentId });
 
   useEffect(() => {
     if (!startNew) return;
@@ -98,9 +102,9 @@ export default function ServerNotes({
 
   useEffect(() => {
     if (openNoteId === null) return;
-    open(openNoteId);
+    open(openNoteId, undefined, openCommentId);
     onOpenedNote?.();
-  }, [openNoteId, onOpenedNote]);
+  }, [openNoteId, openCommentId, onOpenedNote]);
 
   useEffect(() => {
     if (showTagId === null) return;
@@ -117,6 +121,7 @@ export default function ServerNotes({
         key={view.session}
         noteId={view.noteId}
         newNoteDate={view.noteDate}
+        commentId={view.commentId}
         onBack={() => setView({ mode: "list" })}
         onDeleted={() => setView({ mode: "list" })}
         onCreated={(noteId) => setView((current) => (current.mode === "edit" ? { ...current, noteId } : current))}

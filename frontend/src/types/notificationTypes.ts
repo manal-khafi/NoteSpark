@@ -10,6 +10,7 @@ export type AppNotification = {
   createdAt: string;
   noteId: number | null;
   taskId: number | null;
+  commentId: number | null;
 };
 
 export type NotificationPage = { notifications: AppNotification[]; nextCursor: number | null };

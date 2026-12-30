@@ -52,6 +52,7 @@ import { findNoteIdsByTags, getTagsForNotes } from "./tagService";
 export const PERSONAL_NOTES_PRIVATE = "Notes in your Personal space are always private.";
 export const NOT_IN_TEAM = "You can only share a note with a team you belong to.";
 export const ONLY_AUTHOR_VISIBILITY = "Only the author can change who sees this note.";
+export const COMMENTS_WILL_BE_SHARED = "The team will also see the comments already here. Confirm to share them.";
 export const NOTE_CONFLICT = "This note was changed by someone else. Reload it or keep your version.";
 export const ITEM_NOT_FOUND = "Unknown item.";
 export const INVALID_CURSOR = "Invalid cursor.";
@@ -267,6 +268,14 @@ export async function updateNote(access: WorkspaceAccess, noteId: number, input:
     }
     const visibilityChanged =
       visibility !== null && (visibility.visibility !== note.visibility || visibility.teamId !== note.teamId);
+    // Before anything is written: a team that gets the note also reads the comments already on it
+    // and on its tasks. More of them than the person confirmed: ask again.
+    if (visibilityChanged && visibility?.teamId) {
+      const comments = await tx.comment.count({ where: { OR: [{ noteId: note.id }, { task: { noteId: note.id } }] } });
+      if (comments > (input.confirmComments ?? 0)) {
+        throw new HttpError(409, COMMENTS_WILL_BE_SHARED, "COMMENTS_WILL_BE_SHARED", { comments });
+      }
+    }
 
     if (input.bullets) await replaceItems(tx, "bullets", note.id, input.bullets);
     if (input.takeaways) await replaceItems(tx, "takeaways", note.id, input.takeaways);

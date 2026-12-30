@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
-import { loadWorkspaceAccess, readableTasksWhere } from "./accessService";
+import { loadWorkspaceAccess, readableNotesWhere, readableTasksWhere } from "./accessService";
+import { withoutMentionIds } from "../validators/commentValidator";
 
 // "Download my data": one JSON document with everything the user wrote or is part of (see
 // ACCOUNT_DATA.md). Never other people's notes, names or addresses, and never a password hash,
@@ -9,6 +10,7 @@ import { loadWorkspaceAccess, readableTasksWhere } from "./accessService";
 export const EXPORT_FORMAT = "notespark-export";
 export const EXPORT_VERSION = 1;
 const NOTES_PER_PAGE = 50;
+const COMMENTS_PER_PAGE = 200;
 
 const day = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 
@@ -61,7 +63,11 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
   const tasks = await prisma.task.findMany({
     where: await tasksWhere(userId, memberships.map((m) => m.workspaceId)),
     orderBy: { id: "asc" },
-    include: { workspace: { select: { name: true } }, note: { select: { id: true, title: true, userId: true } } },
+    include: {
+      workspace: { select: { name: true } },
+      note: { select: { id: true, title: true, userId: true } },
+      _count: { select: { comments: { where: { authorId: { not: userId } } } } },
+    },
   });
   const invitation = (i: (typeof sent)[number]) => ({
     workspace: i.workspace.name,
@@ -123,6 +129,7 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
       completedAt: task.completedAt,
+      commentsByOthers: task._count.comments,
     })),
     invitationsSent: sent.map(invitation),
     invitationsReceived: received.map(invitation),
@@ -158,6 +165,7 @@ async function* notes(userId: number): AsyncGenerator<unknown> {
         bullets: { orderBy: { position: "asc" }, select: { content: true } },
         takeaways: { orderBy: { position: "asc" }, select: { content: true } },
         tags: { where: { tag: { userId } }, select: { tag: { select: { name: true } } } },
+        _count: { select: { comments: { where: { authorId: { not: userId } } } } },
       },
     });
     for (const note of page) {
@@ -177,6 +185,7 @@ async function* notes(userId: number): AsyncGenerator<unknown> {
         noteDate: note.noteDate,
         createdAt: note.createdAt,
         updatedAt: note.updatedAt,
+        commentsByOthers: note._count.comments,
       };
     }
     if (page.length < NOTES_PER_PAGE) return;
@@ -184,14 +193,60 @@ async function* notes(userId: number): AsyncGenerator<unknown> {
   }
 }
 
-// The document, in pieces. Everything but the notes is read before the first piece.
+// Every comment they wrote. The title of the note or task only while they can still read it;
+// mentioned people as "@member".
+async function* comments(userId: number): AsyncGenerator<unknown> {
+  const memberships = await prisma.workspaceMember.findMany({ where: { userId }, select: { workspaceId: true } });
+  const accesses = (await Promise.all(memberships.map((m) => loadWorkspaceAccess(userId, m.workspaceId)))).filter((a) => a !== null);
+  let after = 0;
+  for (;;) {
+    const page = await prisma.comment.findMany({
+      where: { authorId: userId, id: { gt: after } },
+      orderBy: { id: "asc" },
+      take: COMMENTS_PER_PAGE,
+      include: {
+        note: { select: { id: true, title: true, workspace: { select: { name: true } } } },
+        task: { select: { id: true, title: true, workspace: { select: { name: true } } } },
+      },
+    });
+    const noteIds = page.flatMap((c) => (c.noteId ? [c.noteId] : []));
+    const taskIds = page.flatMap((c) => (c.taskId ? [c.taskId] : []));
+    const [notes, tasks] = await Promise.all([
+      prisma.note.findMany({ where: { id: { in: noteIds }, OR: accesses.map(readableNotesWhere) }, select: { id: true } }),
+      prisma.task.findMany({ where: { id: { in: taskIds }, OR: accesses.map(readableTasksWhere) }, select: { id: true } }),
+    ]);
+    const readable = new Set([...notes.map((n) => `note:${n.id}`), ...tasks.map((t) => `task:${t.id}`)]);
+    for (const comment of page) {
+      const on = comment.note ? "note" : "task";
+      const item = comment.note ?? comment.task!;
+      yield {
+        text: withoutMentionIds(comment.body),
+        on,
+        title: readable.has(`${on}:${item.id}`) ? item.title : null,
+        workspace: item.workspace.name,
+        createdAt: comment.createdAt,
+        editedAt: comment.editedAt,
+      };
+    }
+    if (page.length < COMMENTS_PER_PAGE) return;
+    after = page[page.length - 1].id;
+  }
+}
+
+async function* joined(items: AsyncGenerator<unknown>): AsyncGenerator<string> {
+  let first = true;
+  for await (const item of items) {
+    yield (first ? "" : ",") + JSON.stringify(item);
+    first = false;
+  }
+}
+
+// The document, in pieces. Everything but the notes and comments is read before the first piece.
 export async function* exportAccount(userId: number): AsyncGenerator<string> {
   const head = { format: EXPORT_FORMAT, version: EXPORT_VERSION, exportedAt: new Date(), ...(await sections(userId)) };
   yield `${JSON.stringify(head).slice(0, -1)},"notes":[`;
-  let first = true;
-  for await (const note of notes(userId)) {
-    yield (first ? "" : ",") + JSON.stringify(note);
-    first = false;
-  }
+  yield* joined(notes(userId));
+  yield '],"comments":[';
+  yield* joined(comments(userId));
   yield "]}";
 }
