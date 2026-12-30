@@ -26,6 +26,7 @@ import {
 import { BULLETS_ERROR, TAKEAWAYS_ERROR, type NoteItemInput } from "../validators/noteValidator";
 import { isCalendarDate } from "../validators/taskValidator";
 import { assertCanEditNote } from "./accessService";
+import { AI_OFF_MESSAGE, effectiveAiLevel } from "./aiLevelService";
 import { getNote, lockEditableNote, writeNoteItems } from "./noteService";
 import { createTaskIn, finishCreatedTask } from "./taskService";
 
@@ -342,14 +343,19 @@ async function existingTaskKeys(db: Pick<typeof prisma, "task">, workspaceId: nu
   return new Set(tasks.map((t) => normalizeKey(t.title)));
 }
 
-// Not readable: 404. Not editable: 403. Empty note: 400 NOTE_EMPTY. Saves nothing.
+// Not readable: 404. Not editable: 403. Empty note: 400 NOTE_EMPTY. AI off: 403 AI_OFF. A level that
+// can't be read: 503, nothing is sent. Saves nothing.
 export async function previewStructure(access: WorkspaceAccess, noteId: number, input: StructureNoteInput): Promise<StructurePreview> {
   await assertCanEditNote(access, noteId);
   const note = await getNote(access, noteId);
   if (!note.rawContent.trim()) throw new HttpError(400, NOTE_EMPTY_ERROR, NOTE_EMPTY_ERROR_CODE);
 
   const { text, truncated } = capContent(note.rawContent);
-  const ai = await fetchStructuredFromFlask(text, note.title, note.noteType, input.language, input.allowExternal);
+  // Read right before sending, and enforced here whatever the browser asked for.
+  const { level, limitedBy } = await effectiveAiLevel(access, noteId);
+  if (level === "off") throw new HttpError(403, AI_OFF_MESSAGE, "AI_OFF", { limitedBy });
+  const allowExternal = level === "external" && input.allowExternal === true;
+  const ai = await fetchStructuredFromFlask(text, note.title, note.noteType, input.language, allowExternal);
 
   const keys = await existingTaskKeys(prisma, access.workspaceId, noteId);
   const candidates = dedupeTasks(ai.payload.tasks, note.rawContent);

@@ -1,4 +1,5 @@
 import { t } from "./i18n";
+import { AI_LEVEL_LABELS, parseAiLevel } from "./aiLevel";
 import type { AuditEntry } from "./types/auditTypes";
 
 // The sentence for one activity entry, in the current language, from its action and metadata.
@@ -37,13 +38,18 @@ export function auditSentence(entry: AuditEntry): string {
   switch (entry.action) {
     case "WORKSPACE_CREATED":
       return t("{actor} created the workspace {workspace}", { actor, workspace: text(m.workspaceName) });
-    case "WORKSPACE_UPDATED":
+    case "WORKSPACE_UPDATED": {
+      const aiLevel = parseAiLevel(m.toAiLevel);
+      if (aiLevel) {
+        return t("{actor} changed the workspace’s AI setting to “{level}”", { actor, level: t(AI_LEVEL_LABELS[aiLevel]) });
+      }
       if (m.fromName && m.descriptionChanged) {
         return t("{actor} renamed the workspace to {to} and updated its description", { actor, to: text(m.toName) });
       }
       return m.fromName
         ? t("{actor} renamed the workspace from {from} to {to}", { actor, from: text(m.fromName), to: text(m.toName) })
         : t("{actor} updated the workspace description", { actor });
+    }
     case "WORKSPACE_DELETED":
       return t("{actor} deleted the workspace {workspace}", { actor, workspace: text(m.workspaceName) });
     case "OWNERSHIP_TRANSFERRED":

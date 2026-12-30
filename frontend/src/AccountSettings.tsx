@@ -3,6 +3,8 @@ import { useWorkspace } from "./WorkspaceHub";
 import { Dialog, Spinner } from "./WorkspacePeople";
 import { t, useI18n } from "./i18n";
 import { strongPassword } from "./accountSecurity";
+import AiLevelForm from "./components/AiLevelForm";
+import { parseAiLevel } from "./aiLevel";
 import { PasswordInput, PasswordRules } from "./components/PasswordFields";
 import * as authService from "./services/authService";
 import * as userService from "./services/userService";
@@ -14,7 +16,7 @@ import InstallApp from "./pwa/InstallApp";
 // Settings for a real account (server session): profile, password, language and deactivation.
 // Every change goes through /api/users/me; the email address is read-only.
 
-const TABS = ["Profile", "Password", "Language", "Account"] as const;
+const TABS = ["Profile", "Password", "Language", "AI", "Account"] as const;
 type Tab = (typeof TABS)[number];
 const NAME_MAX = 100;
 const LANGUAGES: { code: Language; label: string }[] = [
@@ -83,7 +85,7 @@ export default function AccountSettings() {
             className={tab === item ? "selected" : ""}
             onClick={() => setTab(item)}
           >
-            {t(item)}
+            {t(item === "AI" ? "AI & privacy" : item)}
           </button>
         ))}
       </div>
@@ -117,6 +119,8 @@ export default function AccountSettings() {
           <PasswordSection profile={profile} />
         ) : tab === "Language" ? (
           <LanguageSection />
+        ) : tab === "AI" ? (
+          <AiSection profile={profile} onSaved={setProfile} />
         ) : (
           <AccountSection profile={profile} />
         )}
@@ -434,6 +438,34 @@ function LanguageSection() {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+function AiSection({ profile, onSaved }: { profile: UserProfile; onSaved: (profile: UserProfile) => void }) {
+  const headingId = useId();
+  return (
+    <div>
+      <div className="settings-section-heading">
+        <h2 id={headingId}>{t("How AI may use your notes")}</h2>
+        <p>
+          {t(
+            "This applies when you use “Structure with AI”, and to notes you wrote when a workspace admin uses it. A workspace can be stricter: the strictest setting always applies.",
+          )}
+        </p>
+      </div>
+      <AiLevelForm
+        value={parseAiLevel(profile.aiLevel)}
+        labelledBy={headingId}
+        onSave={async (aiLevel) => {
+          try {
+            onSaved(await userService.updateProfile({ aiLevel }));
+            return "";
+          } catch (error) {
+            return userService.settingsErrorMessage(error);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -310,7 +310,7 @@ Every route needs a session (`requireAuth`) and only ever acts on the session's 
 | Action | Rules | Rate limit |
 | --- | --- | --- |
 | Read the profile (`GET /api/users/me`) | id, names, email, avatar, language, `emailVerified`, `hasPassword`, `hasGoogle`. Never a hash, Google id or token. `GET /api/auth/me` returns the same user | — |
-| Edit the profile (`PATCH /api/users/me`) | `firstName`, `lastName` (trimmed, 1 to 100 characters) and `preferredLanguage` (en, fr, ar) only. Any other field (email, password, `isActive`, avatar...) is refused with 400 | — |
+| Edit the profile (`PATCH /api/users/me`) | `firstName`, `lastName` (trimmed, 1 to 100 characters), `preferredLanguage` (en, fr, ar) and `aiLevel` (off, local, external) only. Any other field (email, password, `isActive`, avatar...) is refused with 400 | — |
 | Change the password (`POST /api/users/me/password`) | `currentPassword` must match (400 `INVALID_CURRENT_PASSWORD`, no hints); `newPassword` follows the registration rules and must differ from the current one (400 `SAME_PASSWORD`). A Google-only account gets 400 `NO_PASSWORD_SET` and sets one through the reset email instead | 5 per 15 minutes per user |
 | Deactivate the account (`POST /api/users/me/deactivate`) | `password` for password accounts (400 `PASSWORD_INCORRECT`), `confirmEmail` (their own address) for Google-only accounts (400 `CONFIRM_EMAIL_MISMATCH`). Refused with 409 `OWNERSHIP_TRANSFER_REQUIRED` and the list of `workspaces` while they own a team workspace that has other members (`canDeactivateAccount`) | 5 per 15 minutes per user |
 | Reactivate (`POST /api/auth/reactivate`, no session) | `email` and `password`; wrong credentials get the login error (401). Only accounts the user deactivated themselves (`canReactivateAccount`; otherwise 403 `ACCOUNT_DEACTIVATED_BY_ADMIN`). Logs in | 10 per 15 minutes per IP, like login |
@@ -387,7 +387,7 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 
 | Category | Actions | Recorded when |
 | --- | --- | --- |
-| workspace | `WORKSPACE_CREATED`, `WORKSPACE_UPDATED`, `WORKSPACE_DELETED`, `OWNERSHIP_TRANSFERRED` | creating; renaming or changing the description (only if something changed; the description's text is never stored); deleting (kept without a workspace, see below); transferring ownership |
+| workspace | `WORKSPACE_CREATED`, `WORKSPACE_UPDATED`, `WORKSPACE_DELETED`, `OWNERSHIP_TRANSFERRED` | creating; renaming, changing the description or changing the AI level (only if something changed; the description's text is never stored; the AI level gets its own entry with `fromAiLevel` and `toAiLevel`); deleting (kept without a workspace, see below); transferring ownership |
 | members | `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT`, `MEMBER_ROLE_CHANGED` | joining through an invitation (not if already a member); an admin removing someone; leaving; a role change (not the same role again) |
 | teams | `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`, `TEAM_MEMBER_ADDED`, `TEAM_MEMBER_REMOVED`, `TEAM_ROLE_CHANGED` | the team actions (a rename to the same name or the same team role writes nothing; leaving a team yourself is recorded) |
 | invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |

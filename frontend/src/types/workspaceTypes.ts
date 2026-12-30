@@ -1,3 +1,5 @@
+import type { AiLevel } from "./aiTypes";
+
 export type WorkspaceType = "personal" | "team";
 export type WorkspaceRole = "admin" | "member";
 
@@ -7,6 +9,7 @@ export type Workspace = {
   name: string;
   description: string | null;
   type: WorkspaceType;
+  aiLevel: AiLevel;
   role: WorkspaceRole;
   isOwner: boolean;
   memberCount: number;

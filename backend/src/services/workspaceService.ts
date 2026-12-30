@@ -21,6 +21,7 @@ export const workspaceSelect = {
   name: true,
   description: true,
   type: true,
+  aiLevel: true,
   createdAt: true,
   _count: { select: { members: true } },
 } as const;
@@ -30,6 +31,7 @@ type SelectedWorkspace = {
   name: string;
   description: string | null;
   type: WorkspaceSummary["type"];
+  aiLevel: WorkspaceSummary["aiLevel"];
   createdAt: Date;
   _count: { members: number };
 };
@@ -110,13 +112,14 @@ export async function updateWorkspace(access: WorkspaceAccess, input: UpdateWork
   const workspace = await prisma.$transaction(async (tx) => {
     const before = await tx.workspace.findUniqueOrThrow({
       where: { id: access.workspaceId },
-      select: { name: true, description: true },
+      select: { name: true, description: true, aiLevel: true },
     });
     const updated = await tx.workspace.update({
       where: { id: access.workspaceId },
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(input.description !== undefined ? { description: input.description } : {}),
+        ...(input.aiLevel !== undefined ? { aiLevel: input.aiLevel } : {}),
       },
       select: workspaceSelect,
     });
@@ -135,6 +138,20 @@ export async function updateWorkspace(access: WorkspaceAccess, input: UpdateWork
             ...(renamed ? { fromName: before.name, toName: updated.name } : {}),
             descriptionChanged,
           },
+        },
+        tx,
+      );
+    }
+    // Its own entry, so the activity log always says when the AI level changed.
+    if (before.aiLevel !== updated.aiLevel) {
+      await record(
+        {
+          workspaceId: access.workspaceId,
+          actorId: access.userId,
+          action: "WORKSPACE_UPDATED",
+          entityType: "workspace",
+          entityId: access.workspaceId,
+          metadata: { fromAiLevel: before.aiLevel, toAiLevel: updated.aiLevel },
         },
         tx,
       );

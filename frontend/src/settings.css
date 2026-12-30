@@ -682,3 +682,65 @@ html[dir="rtl"] .note-card h3 {
   color: inherit;
   text-decoration: underline;
 }
+
+/* AI privacy controls: Settings, Workspace settings and the note editor. */
+.ai-level-options {
+  display: grid;
+  gap: 12px;
+}
+.ai-level-options > label {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #e2eaf0;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.ai-level-options > label.selected {
+  border-color: #ffb703;
+  background: #fff7dd;
+}
+.ai-level-options input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+.ai-level-options strong,
+.ai-level-options strong + span {
+  display: block;
+}
+.ai-level-options strong {
+  font-size: 14px;
+}
+.ai-level-options strong + span {
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.7;
+  color: #526b7a;
+}
+.ai-level-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  font-size: 12px;
+}
+.workspace-ai {
+  padding: 25px;
+}
+.workspace-ai > p {
+  margin: 8px 0 20px;
+}
+.ai-level-note {
+  padding: 0 17px 17px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #526b7a;
+}
+.ai-level-note strong {
+  color: #023047;
+}

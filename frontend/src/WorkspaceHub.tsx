@@ -8,6 +8,9 @@ import type { Account } from "./accountSecurity";
 import { LanguageSelector, t as tr, getLocale, useI18n } from "./i18n";
 import * as authService from "./services/authService";
 import type { AuthUser } from "./types/authTypes";
+import { parseAiLevel } from "./aiLevel";
+import AiLevelForm from "./components/AiLevelForm";
+import type { AiLevel } from "./types/aiTypes";
 import * as workspaceService from "./services/workspaceService";
 import type { Workspace, WorkspaceAccess } from "./types/workspaceTypes";
 import { verifyEmailToken } from "./verifyEmailLink";
@@ -62,6 +65,8 @@ type Space = {
   serverId?: number;
   serverRole?: "admin" | "member";
   isOwner?: boolean;
+  // Server workspaces: the most AI allowed on its notes; null when it couldn't be read.
+  aiLevel?: AiLevel | null;
   members: Member[];
   teams: Team[];
   notes: Note[];
@@ -113,6 +118,7 @@ function toSpace(workspace: Workspace, user: DemoUser, existing?: Space): Space 
     serverId: workspace.id,
     serverRole: workspace.role,
     isOwner: workspace.isOwner,
+    aiLevel: parseAiLevel(workspace.aiLevel),
     name: workspace.name,
     description: workspace.description ?? "",
     personal,
@@ -187,6 +193,7 @@ type Hub = {
   // Each returns "" on success, or a translation key for the error.
   createWorkspace: (name: string, description: string) => Promise<string>;
   updateWorkspace: (name: string, description: string) => Promise<string>;
+  updateWorkspaceAiLevel: (aiLevel: AiLevel) => Promise<string>;
   deleteWorkspace: (confirmName: string) => Promise<string>;
   invitations: Invitation[];
   setInvitations: Dispatch<SetStateAction<Invitation[]>>;
@@ -892,6 +899,18 @@ export default function WorkspaceHub({
               ? { ...s, name: updated.name, description: updated.description ?? "" }
               : s,
           ),
+        );
+        return "";
+      } catch (error) {
+        return workspaceService.workspaceErrorMessage(error);
+      }
+    },
+    updateWorkspaceAiLevel: async (aiLevel) => {
+      if (space.serverId === undefined) return "Something went wrong. Please try again.";
+      try {
+        const updated = await workspaceService.updateWorkspace(space.serverId, { aiLevel });
+        setSpaces((all) =>
+          all.map((s) => (s.serverId === updated.id ? { ...s, aiLevel: parseAiLevel(updated.aiLevel) } : s)),
         );
         return "";
       } catch (error) {
@@ -1640,7 +1659,7 @@ function WorkspaceSettingsPanel({ onNotify }: { onNotify: (text: string) => void
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const deleteButton = useRef<HTMLButtonElement>(null);
-  const ids = { name: useId(), description: useId(), danger: useId() };
+  const ids = { name: useId(), description: useId(), danger: useId(), ai: useId() };
   const errors = workspaceFieldErrors(name, description);
   const changed = name.trim() !== space.name || description.trim() !== space.description;
   const cancel = () => {
@@ -1724,6 +1743,22 @@ function WorkspaceSettingsPanel({ onNotify }: { onNotify: (text: string) => void
           </div>
         </form>
       </section>
+      {space.serverId !== undefined && (
+        <section className="panel workspace-ai">
+          <h2 id={ids.ai}>{tr("AI & privacy")}</h2>
+          <p className="subtle">
+            {tr(
+              "The most AI allowed on this workspace’s notes. Members can choose a stricter setting for themselves, never a looser one.",
+            )}
+          </p>
+          <AiLevelForm
+            key={space.id}
+            value={space.aiLevel ?? null}
+            labelledBy={ids.ai}
+            onSave={hub.updateWorkspaceAiLevel}
+          />
+        </section>
+      )}
       {hub.permissions.deleteWorkspace && (
         <section className="panel hub-danger-zone" aria-labelledby={ids.danger}>
           <h2 id={ids.danger}>{tr("Danger zone")}</h2>

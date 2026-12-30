@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiLevelSchema } from "./aiValidator";
 
 const NAME_ERROR = "Use a workspace name between 2 and 60 characters.";
 const DESCRIPTION_ERROR = "Keep the description to 300 characters or fewer.";
@@ -19,8 +20,8 @@ export const createWorkspaceSchema = z.object({
 });
 
 export const updateWorkspaceSchema = z
-  .object({ name: name.optional(), description: description.optional() })
-  .refine((data) => data.name !== undefined || data.description !== undefined, {
+  .object({ name: name.optional(), description: description.optional(), aiLevel: aiLevelSchema.optional() })
+  .refine((data) => data.name !== undefined || data.description !== undefined || data.aiLevel !== undefined, {
     message: "Nothing to update.",
   });
 

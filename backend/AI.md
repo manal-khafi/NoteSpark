@@ -65,6 +65,31 @@ never changed.
 A failed or timed-out AI call never changes the note: the preview never writes, and Apply only
 writes what the person confirmed.
 
+## Privacy controls: the AI level
+
+Each user (Settings, "AI & privacy") and each team workspace (Workspace settings, admins only) has
+an `aiLevel`. Existing and new rows start as `external`.
+
+| Level | Shown as | Effect |
+| --- | --- | --- |
+| `off` | AI off | No suggestions: the button is hidden and the preview answers 403 `AI_OFF`. |
+| `local` | NoteSpark only | NoteSpark's own rules, on NoteSpark's servers. Never an external provider. (Not "on the device": the UI must not suggest that.) |
+| `external` | External AI allowed | An external provider may be used, still only after the notice. |
+
+- **The strictest wins** between the caller, the workspace and the note's author
+  (`services/aiLevelService.ts`). The author counts because admins can edit team notes.
+- **Enforced in the backend**, read right before sending: below `external`, `allowExternal` is
+  forced to false whatever the browser sent.
+- **Fails closed**: a level that is missing, unknown or can't be read is a 503
+  `AI_LEVEL_UNAVAILABLE` and nothing is sent. It never counts as `external`.
+- `GET /api/workspaces/:workspaceId/notes/:noteId/ai-level` (people who can edit the note), and
+  `GET /api/workspaces/:workspaceId/ai-level` for a note that isn't saved yet:
+  `{ level, limitedBy: "you" | "workspace" | "author" | null }`, nothing else. On a tie the author is
+  named last. When it is `author`, the level shown is necessarily the author's own.
+- Changed with `PATCH /api/users/me` and `PATCH /api/workspaces/:workspaceId` (`aiLevel`).
+- Apply still works when AI is off: it only saves suggestions already previewed and calls no AI.
+- Someone who can read a team note can duplicate it. The copy is theirs, so their own level applies.
+
 ## Audit and notifications
 
 No new audit action. The note audit actions (`NOTE_CREATED`, `NOTE_VISIBILITY_CHANGED`,
@@ -113,7 +138,7 @@ With no external model configured (the default in every example file), nothing l
 servers: the AI service runs inside Docker and uses its own rules. With an external model
 (`LLM_PROVIDER=openai_compatible` with `LLM_API_KEY`, `LLM_BASE_URL` and `LLM_MODEL`), the **title and the first 20,000
 characters of the note's text** are sent to that provider, and only after the person accepted
-the notice for that request (`allowExternal`). The AI service never calls the model without it,
+the notice for that request (`allowExternal`), and only if the AI level in effect is `external`. The AI service never calls the model without it,
 even if the status was stale. Choose a provider whose data terms fit (no training on the data,
 retention) before turning it on.
 

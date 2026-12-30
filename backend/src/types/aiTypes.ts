@@ -27,6 +27,15 @@ export type AiServiceFailure = (typeof AI_SERVICE_FAILURES)[number];
 export type FallbackReason = AiServiceFailure | "llm_fallback";
 export type AiMode = "local" | "external";
 
+// How much AI may be used, strictest first (the order matters: see aiLevelService). off: none.
+// local: NoteSpark's own rules on its servers, never an external provider. external: an external
+// provider may be used, after the notice.
+export const AI_LEVELS = ["off", "local", "external"] as const;
+export type AiLevel = (typeof AI_LEVELS)[number];
+export type AiLevelSource = "you" | "workspace" | "author";
+// limitedBy: whose setting decided, or null when nothing limits it (external).
+export type EffectiveAiLevel = { level: AiLevel; limitedBy: AiLevelSource | null };
+
 export type AiSuggestedTask = {
   title: string;
   description: string | null;

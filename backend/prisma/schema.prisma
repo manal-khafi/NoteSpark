@@ -13,6 +13,14 @@ enum Language {
   ar
 }
 
+// How much AI may be used, from strictest to most open. off: none. local: NoteSpark's own rules on
+// its servers, never an external provider. external: an external provider, after the notice.
+enum AiLevel {
+  off
+  local
+  external
+}
+
 enum DeactivatedBy {
   user
   admin
@@ -66,6 +74,7 @@ model User {
   googleId          String?        @unique @map("google_id")
   avatarUrl         String?        @map("avatar_url")
   preferredLanguage Language       @default(en) @map("preferred_language")
+  aiLevel           AiLevel        @default(external) @map("ai_level")
   emailVerifiedAt   DateTime?      @map("email_verified_at")
   isActive          Boolean        @default(true) @map("is_active")
   deactivatedAt     DateTime?      @map("deactivated_at")
@@ -119,6 +128,7 @@ model Workspace {
   name        String
   description String?
   type        WorkspaceType @default(team)
+  aiLevel     AiLevel       @default(external) @map("ai_level")
   createdAt   DateTime      @default(now()) @map("created_at")
 
   members     WorkspaceMember[]

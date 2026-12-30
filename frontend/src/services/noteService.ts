@@ -1,4 +1,6 @@
 import { api } from "./api";
+import { AI_LEVEL_UNREADABLE, parseAiLevelInfo } from "../aiLevel";
+import type { AiLevelInfo } from "../types/aiTypes";
 import type { ApiError } from "./api";
 import type {
   AiStatus,
@@ -96,6 +98,15 @@ export async function applyStructure(workspaceId: number, noteId: number, input:
   return data;
 }
 
+// The AI level in effect (noteId null: a note that isn't saved yet). An answer that can't be
+// understood is an error: the caller must not go on as if external AI were allowed.
+export async function getAiLevel(workspaceId: number, noteId: number | null): Promise<AiLevelInfo> {
+  const path = noteId === null ? `/workspaces/${workspaceId}/ai-level` : `${base(workspaceId)}/${noteId}/ai-level`;
+  const info = parseAiLevelInfo((await api.get<unknown>(path)).data);
+  if (!info) throw { status: 503, message: AI_LEVEL_UNREADABLE, code: "AI_LEVEL_UNAVAILABLE" } satisfies ApiError;
+  return info;
+}
+
 // Whether suggestions may come from an external provider (then the notice is shown first).
 export async function getAiStatus(): Promise<AiStatus> {
   const { data } = await api.get<AiStatus>("/ai/status");
@@ -110,7 +121,8 @@ export const isNotFound = (error: unknown) => {
 
 // Turns an API error into a translation key for the notes screens.
 export function noteErrorMessage(error: unknown): string {
-  const { status, message } = (error ?? {}) as Partial<ApiError>;
+  const { status, message, code } = (error ?? {}) as Partial<ApiError>;
+  if (code === "AI_LEVEL_UNAVAILABLE") return AI_LEVEL_UNREADABLE;
   if (!status) return "We couldn’t reach the server. Check your connection and try again.";
   if (status === 429) return "Too many requests. Please wait a moment and try again.";
   if (status >= 500 || !message) return "Something went wrong. Please try again.";

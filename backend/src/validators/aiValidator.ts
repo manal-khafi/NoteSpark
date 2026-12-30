@@ -1,9 +1,12 @@
 import { z } from "zod";
-import { AI_MAX_TASKS } from "../types/aiTypes";
+import { AI_LEVELS, AI_MAX_TASKS } from "../types/aiTypes";
 import { MAX_BULLETS, MAX_TAKEAWAYS, NOTE_ITEM_MAX } from "../types/noteTypes";
 import { TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
 import { BULLETS_ERROR, ITEM_ERROR, TAKEAWAYS_ERROR } from "./noteValidator";
 import { isCalendarDate, suggestedTaskSchema } from "./taskValidator";
+
+// A user's or a workspace's AI level (Settings, Workspace settings).
+export const aiLevelSchema = z.enum(AI_LEVELS, { error: "Choose one of the AI levels." });
 
 const chars = (value: string) => Array.from(value).length;
 const noNul = (value: string) => !value.includes("\u0000");

@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
+import type { AiLevel } from "../types/aiTypes";
 import type { Workspace, WorkspaceAccess, WorkspaceInput } from "../types/workspaceTypes";
 
 // The user always comes from the session cookie; only workspace ids are sent.
@@ -20,7 +21,7 @@ export async function getWorkspaceAccess(workspaceId: number): Promise<Workspace
   return data;
 }
 
-export async function updateWorkspace(workspaceId: number, input: Partial<WorkspaceInput>): Promise<Workspace> {
+export async function updateWorkspace(workspaceId: number, input: Partial<WorkspaceInput & { aiLevel: AiLevel }>): Promise<Workspace> {
   const { data } = await api.patch<{ workspace: Workspace }>(`/workspaces/${workspaceId}`, input);
   return data.workspace;
 }

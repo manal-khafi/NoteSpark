@@ -20,6 +20,8 @@ import {
 import type { NoteChanges, NoteDetail, NoteItem, NoteType, StructurePreview, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
 import NoteTasks from "../tasks/NoteTasks";
+import { AI_LEVEL_DESCRIPTIONS, AI_LEVEL_LABELS, aiLevelReason } from "../aiLevel";
+import type { AiLevelInfo } from "../types/aiTypes";
 import AiPreviewDialog from "./AiPreviewDialog";
 import ItemList, { type DraftItem } from "./ItemList";
 
@@ -113,6 +115,8 @@ export default function NoteEditor({
   const [busyAction, setBusyAction] = useState(false);
   const [aiState, setAiState] = useState<"idle" | "loading" | "error">("idle");
   const [aiError, setAiError] = useState("");
+  // The AI level in effect and whose setting decided it; null until read, or when it can't be.
+  const [aiLevel, setAiLevel] = useState<AiLevelInfo | null>(null);
   // Suggestions waiting for review: nothing is saved until the person applies them.
   const [preview, setPreview] = useState<StructurePreview | null>(null);
   const [tasksReloadKey, setTasksReloadKey] = useState(0);
@@ -165,6 +169,22 @@ export default function NoteEditor({
   const tagError404 = (e: unknown) => (noteService.isNotFound(e) || memberService.lostAccess(e) ? handleError(e) : null);
 
   const canEdit = saved ? saved.permissions.edit : true;
+  const savedId = saved?.id ?? null;
+  useEffect(() => {
+    if (loading || !canEdit) return;
+    let cancelled = false;
+    setAiLevel(null);
+    noteService
+      .getAiLevel(workspaceId, savedId)
+      .then((info) => {
+        if (!cancelled) setAiLevel(info);
+      })
+      // Nothing is shown; the button reads the level again and says so if it still can't.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [workspaceId, savedId, loading, canEdit]);
   const changes = useMemo(() => (saved ? changesOf(draft, saved) : {}), [draft, saved]);
   const isNew = saved === null;
   const hasTitle = cleanTitle(draft.title).length > 0;
@@ -338,6 +358,25 @@ export default function NoteEditor({
     }
     setAiError("");
     setAiState("loading");
+    // Read again: a setting may have changed since the note was opened. If it can't be read, stop.
+    let level: AiLevelInfo;
+    try {
+      level = await noteService.getAiLevel(workspaceId, latest.current.saved!.id);
+    } catch (e) {
+      setAiLevel(null);
+      setAiState("error");
+      setAiError(handleError(e));
+      return;
+    }
+    setAiLevel(level);
+    if (level.level === "off") {
+      setAiState("idle");
+      return;
+    }
+    if (level.level === "local") {
+      await runPreview(false);
+      return;
+    }
     let external = false;
     try {
       external = (await noteService.getAiStatus()).mode === "external";
@@ -676,7 +715,7 @@ export default function NoteEditor({
               {tr("{p0} words", { p0: localNumber(words) })}{" "}
               <span>{tr("· Your original is always kept")}</span>
             </span>
-            {canEdit && (
+            {canEdit && aiLevel?.level !== "off" && (
               <button
                 type="button"
                 className="button primary"
@@ -688,6 +727,12 @@ export default function NoteEditor({
               </button>
             )}
           </div>
+          {canEdit && aiLevel && (
+            <p className="ai-level-note" role="status">
+              <strong>{tr(AI_LEVEL_LABELS[aiLevel.level])}</strong> · {tr(aiLevelReason(aiLevel))}{" "}
+              {tr(AI_LEVEL_DESCRIPTIONS[aiLevel.level])}
+            </p>
+          )}
         </section>
         <section className="panel structured-panel">
           <div className="editor-panel-title">
@@ -835,6 +880,7 @@ export default function NoteEditor({
           workspaceId={workspaceId}
           noteId={saved.id}
           preview={preview}
+          noteSparkOnly={aiLevel?.level === "local"}
           existingTakeaways={saved.takeaways}
           hasExistingItems={saved.bullets.length > 0 || saved.takeaways.length > 0}
           onClose={() => setPreview(null)}

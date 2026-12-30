@@ -1,9 +1,9 @@
 import { Router } from "express";
-import { postApplyStructure, postStructureNote } from "../controllers/aiController";
+import { getAiLevelForNewNote, getAiLevelForNote, postApplyStructure, postStructureNote } from "../controllers/aiController";
 import { getNotes, getOneNote, patchNote, postDuplicate, postNote, removeNote } from "../controllers/noteController";
 import { loadWorkspaceContext } from "../middlewares/accessMiddleware";
 import { requireAuth } from "../middlewares/authMiddleware";
-import { aiApplyLimiter, aiStructureLimiter, noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
+import { aiApplyLimiter, aiStatusLimiter, aiStructureLimiter, noteReadLimiter, noteSearchLimiter, noteWriteLimiter } from "../middlewares/rateLimitMiddleware";
 import { validateBody } from "../middlewares/validateMiddleware";
 import { applyStructureRequestSchema, structureNoteRequestSchema } from "../validators/aiValidator";
 import { createNoteSchema, duplicateNoteSchema, updateNoteSchema } from "../validators/noteValidator";
@@ -22,6 +22,9 @@ noteRoutes.get("/notes/:noteId", ...read, getOneNote);
 noteRoutes.patch("/notes/:noteId", ...write, validateBody(updateNoteSchema), patchNote);
 noteRoutes.delete("/notes/:noteId", ...write, removeNote);
 noteRoutes.post("/notes/:noteId/duplicate", ...write, validateBody(duplicateNoteSchema), postDuplicate);
+// AI privacy controls: the level in effect and whose setting decided it.
+noteRoutes.get("/ai-level", requireAuth, loadWorkspaceContext, aiStatusLimiter, getAiLevelForNewNote);
+noteRoutes.get("/notes/:noteId/ai-level", requireAuth, loadWorkspaceContext, aiStatusLimiter, getAiLevelForNote);
 noteRoutes.post(
   "/notes/:noteId/structure",
   requireAuth,

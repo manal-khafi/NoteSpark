@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { aiLevelSchema } from "./aiValidator";
 import { password } from "./authValidator";
 
 // Every schema here is strict: unknown fields (email, passwordHash, isActive, avatarUrl...)
@@ -17,11 +18,16 @@ export const updateProfileSchema = z
       firstName: name("first name").optional(),
       lastName: name("last name").optional(),
       preferredLanguage: z.enum(["en", "fr", "ar"], { error: "Choose English, French or Arabic." }).optional(),
+      aiLevel: aiLevelSchema.optional(),
     },
-    { error: "Only your name and language can be changed here." },
+    { error: "Only your name, language and AI level can be changed here." },
   )
   .refine(
-    (data) => data.firstName !== undefined || data.lastName !== undefined || data.preferredLanguage !== undefined,
+    (data) =>
+      data.firstName !== undefined ||
+      data.lastName !== undefined ||
+      data.preferredLanguage !== undefined ||
+      data.aiLevel !== undefined,
     { error: "Nothing to update." },
   );
 

@@ -22,6 +22,7 @@ export default function AiPreviewDialog({
   workspaceId,
   noteId,
   preview,
+  noteSparkOnly,
   existingTakeaways,
   hasExistingItems,
   onClose,
@@ -31,6 +32,8 @@ export default function AiPreviewDialog({
   workspaceId: number;
   noteId: number;
   preview: StructurePreview;
+  // The AI level is "local": say so instead of "no AI model is configured".
+  noteSparkOnly: boolean;
   existingTakeaways: NoteItem[];
   hasExistingItems: boolean;
   onClose: () => void;
@@ -167,7 +170,7 @@ export default function AiPreviewDialog({
       <div className="ai-preview">
         <p className={`ai-source ${preview.source}`}>
           <Icon name="spark" size={15} />
-          {tr(aiSourceLabel(preview))}
+          {tr(aiSourceLabel(preview, noteSparkOnly))}
         </p>
         <p className="subtle">{tr("Nothing is saved until you apply. Your rough notes are never changed.")}</p>
         {preview.truncated && (

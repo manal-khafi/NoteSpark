@@ -164,7 +164,7 @@ describe("GET /api/workspaces", () => {
     expect(list[2]).toMatchObject({ name: `Mango ${tag}`, role: "member", isOwner: false, memberCount: 3 });
     expect(list[1]).toMatchObject({ role: "admin", isOwner: true, memberCount: 1, description: null });
     expect(Object.keys(list[0]).sort()).toEqual(
-      ["createdAt", "description", "id", "isOwner", "memberCount", "name", "role", "type"].sort(),
+      ["aiLevel", "createdAt", "description", "id", "isOwner", "memberCount", "name", "role", "type"].sort(),
     );
   });
 

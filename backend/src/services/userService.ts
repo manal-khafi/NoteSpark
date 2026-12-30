@@ -27,6 +27,7 @@ const profileSelect = {
   email: true,
   avatarUrl: true,
   preferredLanguage: true,
+  aiLevel: true,
   emailVerifiedAt: true,
   passwordHash: true,
   googleId: true,
@@ -48,7 +49,7 @@ export async function getProfile(userId: number): Promise<UserProfile> {
   return toProfile(await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: profileSelect }));
 }
 
-// Only the name and the language: the validator refuses every other field.
+// Only the name, the language and the AI level: the validator refuses every other field.
 export async function updateProfile(userId: number, input: UpdateProfileInput): Promise<UserProfile> {
   const updated = await prisma.user.update({
     where: { id: userId },
@@ -56,6 +57,7 @@ export async function updateProfile(userId: number, input: UpdateProfileInput): 
       ...(input.firstName !== undefined ? { firstName: input.firstName } : {}),
       ...(input.lastName !== undefined ? { lastName: input.lastName } : {}),
       ...(input.preferredLanguage !== undefined ? { preferredLanguage: input.preferredLanguage } : {}),
+      ...(input.aiLevel !== undefined ? { aiLevel: input.aiLevel } : {}),
     },
     select: profileSelect,
   });

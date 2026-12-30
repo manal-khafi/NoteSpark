@@ -423,7 +423,7 @@ const en: LandingMessages = {
       },
       {
         q: "What happens to my note when I use AI?",
-        a: "By default, suggestions come from built-in rules on NoteSpark's server. If an external AI provider is turned on, the app tells you first and only sends the note's title and text after you continue.",
+        a: "By default, suggestions come from built-in rules on NoteSpark's server. If an external AI provider is turned on, the app tells you first and only sends the note's title and text after you continue. In Settings you can keep your notes on NoteSpark's own servers or turn AI off, and team admins can do the same for a workspace.",
       },
       {
         q: "Who can see my notes?",
@@ -746,7 +746,7 @@ const fr: LandingMessages = {
       },
       {
         q: "Que devient ma note quand j’utilise l’IA ?",
-        a: "Par défaut, les suggestions viennent de règles intégrées sur le serveur de NoteSpark. Si un fournisseur d’IA externe est activé, l’application vous prévient d’abord et n’envoie le titre et le texte de la note qu’une fois que vous continuez.",
+        a: "Par défaut, les suggestions viennent de règles intégrées sur le serveur de NoteSpark. Si un fournisseur d’IA externe est activé, l’application vous prévient d’abord et n’envoie le titre et le texte de la note qu’une fois que vous continuez. Dans les paramètres, vous pouvez limiter le traitement aux serveurs de NoteSpark ou désactiver l’IA, et les administrateurs peuvent faire de même pour un espace d’équipe.",
       },
       {
         q: "Qui peut voir mes notes ?",
@@ -1065,7 +1065,7 @@ const ar: LandingMessages = {
       },
       {
         q: "ماذا يحدث لملاحظتي عند استخدام الذكاء الاصطناعي؟",
-        a: "افتراضيًا، تأتي الاقتراحات من قواعد مدمجة على خادم NoteSpark. وإذا فُعّل مزوّد ذكاء اصطناعي خارجي، يُعلمك التطبيق أولًا ولا يرسل عنوان الملاحظة ونصها إلا بعد أن تتابع.",
+        a: "افتراضيًا، تأتي الاقتراحات من قواعد مدمجة على خادم NoteSpark. وإذا فُعّل مزوّد ذكاء اصطناعي خارجي، يُعلمك التطبيق أولًا ولا يرسل عنوان الملاحظة ونصها إلا بعد أن تتابع. ومن الإعدادات يمكنك قصر المعالجة على خوادم NoteSpark أو إيقاف الذكاء الاصطناعي، ويمكن للمشرفين فعل ذلك لمساحة عمل الفريق.",
       },
       {
         q: "من يمكنه رؤية ملاحظاتي؟",

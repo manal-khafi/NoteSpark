@@ -1,4 +1,4 @@
-import type { WorkspaceRole, WorkspaceType } from "@prisma/client";
+import type { AiLevel, WorkspaceRole, WorkspaceType } from "@prisma/client";
 import type { AccessSummary } from "./accessTypes";
 
 // One of the caller's workspaces, as listed by GET /api/workspaces.
@@ -7,6 +7,8 @@ export type WorkspaceSummary = {
   name: string;
   description: string | null;
   type: WorkspaceType;
+  // The most AI its notes may use (admins set it; always external in a Personal space).
+  aiLevel: AiLevel;
   role: WorkspaceRole;
   isOwner: boolean;
   memberCount: number;
