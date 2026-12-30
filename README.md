@@ -15,7 +15,8 @@ keyboard).
 
 - **Accounts:** email and password sign-up with email verification, password reset and change,
   optional Google sign-in, account deactivation and reactivation, a JSON export of
-  your data, and permanent account deletion. The session is a cookie.
+  your data, and permanent account deletion, optional
+  two-factor authentication with an authenticator app. The session is a cookie.
 - **Workspaces:** a personal workspace, plus team workspaces with admin and member roles, teams
   (lead and member), and email invitations that can be accepted or declined.
 - **Notes:** note types (lecture, team meeting, study session, general), raw text, bullets and

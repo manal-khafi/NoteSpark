@@ -798,3 +798,72 @@ html[dir="rtl"] .note-card h3 {
 .settings-irreversible span {
   color: #526b7a;
 }
+
+/* Two-factor authentication: Settings and the login screens. */
+.two-factor-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.two-factor-qr {
+  display: block;
+  width: 200px;
+  height: 200px;
+  margin: 0 auto;
+  border: 1px solid #dce5ea;
+  border-radius: 10px;
+}
+.two-factor-manual {
+  font-size: 12px;
+  line-height: 1.8;
+}
+.two-factor-manual summary {
+  cursor: pointer;
+}
+.two-factor-manual code {
+  display: block;
+  margin-top: 6px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+input.two-factor-code {
+  font-family: ui-monospace, monospace;
+  letter-spacing: 0.12em;
+}
+.two-factor-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #f5f8fa;
+  font-size: 13px;
+  list-style: none;
+}
+.modal.hub-stack label.two-factor-saved {
+  display: flex;
+  flex-direction: row;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+}
+.modal.hub-stack label.two-factor-saved input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  flex: none;
+}
+.two-factor-steps {
+  margin: 0 0 20px;
+  padding-inline-start: 20px;
+  list-style: decimal;
+  font-size: 13px;
+  line-height: 1.9;
+}
+.two-factor-links {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}

@@ -1,3 +1,5 @@
+import { twoFactorLink } from "./twoFactorLink";
+import type { FinishedSignIn, ResetStatus, SignInResult } from "./types/twoFactorTypes";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Dispatch, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from "react";
@@ -177,6 +179,9 @@ type Hub = {
   // After the account was deactivated in Settings: back to the login screen with a message.
   finishDeactivation: () => void;
   finishDeletion: () => void;
+  // The login waits for a two-factor code (authMode "TwoFactor").
+  twoFactorReset: ResetStatus;
+  finishTwoFactor: (result: FinishedSignIn) => Promise<void>;
   // A message for the login screen (for example after deactivating).
   authNotice: string;
   // Saving the interface language to the account (server sessions only).
@@ -244,6 +249,7 @@ export default function WorkspaceHub({
   const [languageStatus, setLanguageStatus] = useState<Hub["languageStatus"]>("idle");
   const [languageAttempt, setLanguageAttempt] = useState(0);
   const [authNotice, setAuthNotice] = useState("");
+  const [twoFactorReset, setTwoFactorReset] = useState<ResetStatus>({ state: "none" });
   const [pendingPage, setPendingPage] = useState("");
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
@@ -257,7 +263,7 @@ export default function WorkspaceHub({
   // Hidden while a verification or reset link is handled; shown again after login.
   const [inviteToken, setInviteToken] = useState<string | null>(initialInvitationToken);
   const [inviteOpen, setInviteOpen] = useState(
-    initialInvitationToken !== null && verifyEmailToken === null && resetPasswordToken === null,
+    initialInvitationToken !== null && verifyEmailToken === null && resetPasswordToken === null && twoFactorLink === null,
   );
   const [inviteEmail, setInviteEmail] = useState("");
   useEffect(() => {
@@ -631,6 +637,13 @@ export default function WorkspaceHub({
       setSessionChecked(true);
       return;
     }
+    // Opened from a two-factor reset email.
+    if (twoFactorLink !== null) {
+      setAuth("TwoFactorLink");
+      setSignedIn(false);
+      setSessionChecked(true);
+      return;
+    }
     // Opened from the "password changed" email: show the Forgot password screen.
     if (openedFromForgotPasswordLink) {
       setAuth("Forgot");
@@ -664,6 +677,19 @@ export default function WorkspaceHub({
       cancelled = true;
     };
   }, []);
+  // A login that was right so far: into the app, or first to the code screen.
+  const continueSignIn = async (result: SignInResult, password?: string): Promise<boolean> => {
+    if (!("twoFactorRequired" in result)) {
+      await startServerSession(result, password);
+      return true;
+    }
+    setTwoFactorReset(result.reset);
+    // An open invitation comes back after the login (startServerSession).
+    setInviteOpen(false);
+    setSignedIn(false);
+    setAuth("TwoFactor");
+    return false;
+  };
   const authenticate = async (candidate: AuthCandidate): Promise<AuthOutcome> => {
     const email = candidate.email.trim().toLowerCase();
     try {
@@ -680,7 +706,7 @@ export default function WorkspaceHub({
         });
         return { verificationSentTo: result.email };
       }
-      await startServerSession(await authService.login({ email, password }), password);
+      await continueSignIn(await authService.login({ email, password }), password);
       return {};
     } catch (error) {
       const code = (error as { code?: unknown } | null)?.code;
@@ -694,7 +720,7 @@ export default function WorkspaceHub({
   };
   const signInWithGoogleOutcome = async (credential: string): Promise<AuthOutcome> => {
     try {
-      await startServerSession(await authService.loginWithGoogle(credential, language));
+      await continueSignIn(await authService.loginWithGoogle(credential, language));
       return {};
     } catch (error) {
       const deactivated = authService.deactivatedAccount(error);
@@ -711,8 +737,8 @@ export default function WorkspaceHub({
         "credential" in input
           ? await authService.reactivateWithGoogle(input.credential, language)
           : await authService.reactivate(input);
-      await startServerSession(reactivated, "password" in input ? input.password : undefined);
-      setNotice("Welcome back! Your account is active again.");
+      if (await continueSignIn(reactivated, "password" in input ? input.password : undefined))
+        setNotice("Welcome back! Your account is active again.");
       return "";
     } catch (error) {
       return authService.reactivateErrorMessage(error);
@@ -823,6 +849,11 @@ export default function WorkspaceHub({
     },
     finishDeletion: () => {
       void ctx.signOut().then(() => setAuthNotice("Your account was permanently deleted."));
+    },
+    twoFactorReset,
+    finishTwoFactor: async ({ user: serverUser, reactivated }) => {
+      await startServerSession(serverUser);
+      if (reactivated) setNotice("Welcome back! Your account is active again.");
     },
     authenticate,
     verifyToken: verifyEmailToken,

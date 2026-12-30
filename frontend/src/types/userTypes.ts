@@ -15,6 +15,7 @@ export type UserProfile = {
   // false for a Google-only account (no password yet).
   hasPassword: boolean;
   hasGoogle: boolean;
+  twoFactorEnabled: boolean;
 };
 
 export type ProfileChanges = Partial<Pick<UserProfile, "firstName" | "lastName" | "preferredLanguage" | "aiLevel">>;
@@ -26,7 +27,8 @@ export type BlockingWorkspace = { id: number; name: string };
 export type DeactivateInput = { password: string } | { confirmEmail: string };
 
 // Exporting or deleting: the password, or a fresh Google credential for an account without one.
-export type IdentityInput = { password: string } | { credential: string };
+// code: an app code or a recovery code, needed when two-factor is on.
+export type IdentityInput = { password?: string; credential?: string; code?: string };
 
 // What deleting the account would do, from GET /api/users/me/deletion-preview.
 export type DeletionPreview = {

@@ -4,6 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { Language } from "@prisma/client";
 import { emailTemplates, invitationEmail } from "../src/templates/emailTemplates";
+import { twoFactorEmails } from "../src/templates/twoFactorEmails";
 import type { InvitationEmailDetails } from "../src/templates/emailTemplates";
 
 const outDir = path.resolve(__dirname, "..", "email-previews");
@@ -31,6 +32,19 @@ for (const [name, render] of Object.entries(emailTemplates) as [keyof typeof ema
     writeFileSync(path.join(outDir, `${base}.txt`), `Subject: ${email.subject}\n\n${email.text}\n`);
     links.push(
       `<li><a href="${base}.html">${name} (${language})</a> · <a href="${base}.txt">plain text</a> · <em>${email.subject}</em></li>`,
+    );
+  }
+}
+
+// Two-factor authentication.
+for (const [name, render] of Object.entries(twoFactorEmails)) {
+  for (const language of languages) {
+    const email = render(language, sampleNames[language], "http://localhost:5173/two-factor-cancel?token=PREVIEW-ONLY-NOT-A-REAL-TOKEN");
+    const base = `twoFactor-${name}-${language}`;
+    writeFileSync(path.join(outDir, `${base}.html`), email.html);
+    writeFileSync(path.join(outDir, `${base}.txt`), `Subject: ${email.subject}\n\n${email.text}\n`);
+    links.push(
+      `<li><a href="${base}.html">${base}</a> · <a href="${base}.txt">plain text</a> · <em>${email.subject}</em></li>`,
     );
   }
 }

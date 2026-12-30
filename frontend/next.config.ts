@@ -17,7 +17,7 @@ const securityHeaders = [
 // The account and email-link pages stay out of search results (the app's layout also says so in
 // its metadata). / is not listed: without a session cookie it is the public English landing page
 // (src/proxy.ts).
-const noindexRoutes = "/:path(login|register|verify-email|reset-password|forgot-password|invitation)";
+const noindexRoutes = "/:path(login|register|verify-email|reset-password|forgot-password|invitation|two-factor-reset|two-factor-cancel)";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,

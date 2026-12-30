@@ -27,7 +27,13 @@ async function tasksWhere(userId: number, workspaceIds: number[]): Promise<Prism
 
 async function sections(userId: number): Promise<Record<string, unknown>> {
   const [user, memberships, teams, tags, sent, notifications, activity] = await Promise.all([
-    prisma.user.findUniqueOrThrow({ where: { id: userId } }),
+    prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: {
+        twoFactor: { select: { enabledAt: true } },
+        _count: { select: { recoveryCodes: { where: { usedAt: null } } } },
+      },
+    }),
     prisma.workspaceMember.findMany({ where: { userId }, include: { workspace: true }, orderBy: { id: "asc" } }),
     prisma.teamMember.findMany({ where: { userId }, include: { team: true }, orderBy: { id: "asc" } }),
     prisma.tag.findMany({
@@ -77,6 +83,12 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       emailVerifiedAt: user.emailVerifiedAt,
       hasPassword: user.passwordHash !== null,
       googleConnected: user.googleId !== null,
+      // Never the secret or a code.
+      twoFactor: {
+        enabled: !!user.twoFactor?.enabledAt,
+        enabledAt: user.twoFactor?.enabledAt ?? null,
+        recoveryCodesLeft: user._count.recoveryCodes,
+      },
     },
     workspaces: memberships.map((m) => ({
       name: m.workspace.name,

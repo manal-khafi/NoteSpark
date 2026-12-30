@@ -31,17 +31,19 @@ const profileSelect = {
   emailVerifiedAt: true,
   passwordHash: true,
   googleId: true,
+  twoFactor: { select: { enabledAt: true } },
 } satisfies Prisma.UserSelect;
 
 type ProfileRow = Prisma.UserGetPayload<{ select: typeof profileSelect }>;
 
 // Turns the row into the response: the hash and the Google id only become booleans.
-function toProfile({ passwordHash, googleId, ...user }: ProfileRow): UserProfile {
+function toProfile({ passwordHash, googleId, twoFactor, ...user }: ProfileRow): UserProfile {
   return {
     ...user,
     emailVerified: user.emailVerifiedAt !== null,
     hasPassword: passwordHash !== null,
     hasGoogle: googleId !== null,
+    twoFactorEnabled: !!twoFactor?.enabledAt,
   };
 }
 
@@ -66,7 +68,7 @@ export async function updateProfile(userId: number, input: UpdateProfileInput): 
 
 // Checks the current password, saves the new one and returns a new session token for this
 // device. Every other session stops working, because session tokens carry a fingerprint of the
-// password hash (see passwordVersion in authService). Unused reset links are removed too.
+// password hash (see sessionVersion in authService). Unused reset links are removed too.
 export async function changePassword(userId: number, input: ChangePasswordInput): Promise<string> {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },

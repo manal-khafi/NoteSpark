@@ -8,6 +8,7 @@ import type {
   RegisterInput,
   RegisterResult,
 } from "../types/authTypes";
+import type { SignInResult, TwoFactorRequired } from "../types/twoFactorTypes";
 
 // The session lives in an httpOnly cookie set by the API; nothing is stored here.
 
@@ -36,28 +37,31 @@ export async function resetPassword(token: string, password: string, confirmPass
   await api.post("/auth/reset-password", { token, password, confirmPassword });
 }
 
-export async function login(input: LoginInput): Promise<AuthUser> {
-  const { data } = await api.post<{ user: AuthUser }>("/auth/login", input);
-  return data.user;
+// A right password (or Google sign-in) gives a session, or asks for a two-factor code first.
+const signInResult = (data: { user: AuthUser } | TwoFactorRequired): SignInResult => ("user" in data ? data.user : data);
+
+export async function login(input: LoginInput): Promise<SignInResult> {
+  const { data } = await api.post<{ user: AuthUser } | TwoFactorRequired>("/auth/login", input);
+  return signInResult(data);
 }
 
 // The credential is the ID token from Google's button; the API verifies it.
 // The UI language is saved when this sign-in creates a new account.
-export async function loginWithGoogle(credential: string, language: Language): Promise<AuthUser> {
-  const { data } = await api.post<{ user: AuthUser }>("/auth/google", { credential, language });
-  return data.user;
+export async function loginWithGoogle(credential: string, language: Language): Promise<SignInResult> {
+  const { data } = await api.post<{ user: AuthUser } | TwoFactorRequired>("/auth/google", { credential, language });
+  return signInResult(data);
 }
 
 // An account the user deactivated: the right email and password reactivate it and log in.
-export async function reactivate(input: LoginInput): Promise<AuthUser> {
-  const { data } = await api.post<{ user: AuthUser }>("/auth/reactivate", input);
-  return data.user;
+export async function reactivate(input: LoginInput): Promise<SignInResult> {
+  const { data } = await api.post<{ user: AuthUser } | TwoFactorRequired>("/auth/reactivate", input);
+  return signInResult(data);
 }
 
 // Same with a fresh Google sign-in (the credential from Google's button, a few minutes old at most).
-export async function reactivateWithGoogle(credential: string, language: Language): Promise<AuthUser> {
-  const { data } = await api.post<{ user: AuthUser }>("/auth/google/reactivate", { credential, language });
-  return data.user;
+export async function reactivateWithGoogle(credential: string, language: Language): Promise<SignInResult> {
+  const { data } = await api.post<{ user: AuthUser } | TwoFactorRequired>("/auth/google/reactivate", { credential, language });
+  return signInResult(data);
 }
 
 export async function logout(): Promise<void> {

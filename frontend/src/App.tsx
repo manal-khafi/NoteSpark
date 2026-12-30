@@ -1,3 +1,5 @@
+import { TwoFactorLinkPage, TwoFactorLogin } from "./TwoFactorAuth";
+import { twoFactorLink } from "./twoFactorLink";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import AuthFlow from "./AuthFlow";
@@ -958,20 +960,26 @@ function WorkspaceApp() {
           <small>{tr("More clarity. Less mental clutter.")}</small>
         </div>
         <div className="auth-content">
-          <AuthFlow
-            key={`${authMode}-${hub.invitedEmail}`}
-            initialMode={authMode}
-            brand={<Brand />}
-            invitedEmail={hub.invitedEmail}
-            verifyToken={hub.verifyToken}
-            resetToken={hub.resetToken}
-            onComplete={(account) => {
-              return hub.authenticate(account);
-            }}
-            onGoogleCredential={hub.signInWithGoogleOutcome}
-            onReactivate={hub.reactivate}
-            notice={hub.authNotice}
-          />
+          {authMode === "TwoFactor" ? (
+            <TwoFactorLogin brand={<Brand />} reset={hub.twoFactorReset} />
+          ) : authMode === "TwoFactorLink" && twoFactorLink ? (
+            <TwoFactorLinkPage brand={<Brand />} link={twoFactorLink} />
+          ) : (
+            <AuthFlow
+              key={`${authMode}-${hub.invitedEmail}`}
+              initialMode={authMode}
+              brand={<Brand />}
+              invitedEmail={hub.invitedEmail}
+              verifyToken={hub.verifyToken}
+              resetToken={hub.resetToken}
+              onComplete={(account) => {
+                return hub.authenticate(account);
+              }}
+              onGoogleCredential={hub.signInWithGoogleOutcome}
+              onReactivate={hub.reactivate}
+              notice={hub.authNotice}
+            />
+          )}
         </div>
       </div>
     );

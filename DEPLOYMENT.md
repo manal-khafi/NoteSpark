@@ -250,7 +250,7 @@ Variables (table in (g)): `NODE_ENV=production`, `DATABASE_URL`, `JWT_SECRET`, `
 - With missing or development values the server **refuses to start** and the deploy log lists
   each problem by variable name (never the value). Fix them and redeploy.
 - A successful start logs one line such as
-  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 4; proxy secret on; IP debug off.`
+  `Features: Google sign-in on; email resend-api; AI service reachable, token accepted, mode heuristic; trust proxy 4; proxy secret on; two-factor on; IP debug off.`
 - SIGTERM (redeploys) lets requests in flight finish for up to 10 seconds, then disconnects
   from the database and exits.
 
@@ -307,6 +307,7 @@ Google Cloud Console → **APIs & Services → Credentials →** your OAuth 2.0 
 | `FRONTEND_URL` | yes, `https://` | `https://app.notespark.site` | CORS, links in emails |
 | `TRUST_PROXY` | yes (a number) | `4` (see (h)) | Client address for rate limits |
 | `PROXY_SECRET` | recommended, ≥ 32 characters | output of `openssl rand -hex 32` | Same value as on Vercel; refuses requests that skip the website (see (h)) |
+| `TWO_FACTOR_KEY` | for two-factor, exactly 64 hex characters | output of `openssl rand -hex 32` | Encrypts authenticator secrets (`backend/TWO_FACTOR.md`). Set it **before** the first deploy with two-factor, a different one than locally, save it in the password manager, and never change it: app codes of every account would stop working |
 | `ENABLE_IP_DEBUG` | no (off) | `true` briefly | `GET /api/health/client-ip` |
 | `EMAIL_PROVIDER` | no (`smtp`) | `resend-api` (or `brevo-api`) | Email transport |
 | `EMAIL_FROM` | yes | `NoteSpark <noreply@mail.example.com>` | Sender (verified domain or sender) |
@@ -451,13 +452,13 @@ never depends on the AI service.
 ## (k) Never commit
 
 - Any `.env` file (only the `.env.example` files are tracked).
-- `DATABASE_URL` (contains the database password), `JWT_SECRET`, `PROXY_SECRET`, `AI_SERVICE_TOKEN`,
+- `DATABASE_URL` (contains the database password), `JWT_SECRET`, `PROXY_SECRET`, `TWO_FACTOR_KEY`, `AI_SERVICE_TOKEN`,
   `RESEND_API_KEY`, `BREVO_API_KEY`, `SMTP_PASS`, `LLM_API_KEY`, `POSTGRES_PASSWORD`.
 - Exports of production data, Neon connection strings, screenshots of variables pages.
 
 These live only in the Render (both accounts) and Vercel environment pages and your password manager. If one
 leaks: rotate it at the provider, update the variable, redeploy (a new `JWT_SECRET` logs everyone
-out).
+out; a new `TWO_FACTOR_KEY` stops app codes, so people need a recovery code or the 7-day reset).
 
 ## Local checks before deploying
 

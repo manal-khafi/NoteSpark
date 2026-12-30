@@ -28,6 +28,13 @@ export const AUDIT_ACTIONS = {
     "ACCOUNT_DEACTIVATED",
     "ACCOUNT_REACTIVATED",
     "GOOGLE_LINKED",
+    "TWO_FACTOR_ENABLED",
+    "TWO_FACTOR_DISABLED",
+    "RECOVERY_CODE_USED",
+    "RECOVERY_CODES_REPLACED",
+    "TWO_FACTOR_RESET_STARTED",
+    "TWO_FACTOR_RESET_CANCELLED",
+    "TWO_FACTOR_RESET",
     // Nameless: shown to nobody, kept as proof that the deletion happened.
     "ACCOUNT_DELETED",
   ],

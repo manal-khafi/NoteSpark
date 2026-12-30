@@ -2,8 +2,9 @@ import { prisma } from "../lib/prismaClient";
 import { HttpError } from "../utils/errorUtils";
 import type { ConfirmIdentityInput } from "../validators/userValidator";
 import { GOOGLE_REAUTH_MAX_AGE_MS, passwordMatches, verifyGoogleCredential } from "./authService";
+import { isTwoFactorOn, useCode } from "./twoFactorService";
 
-// Asked again before exporting the data or deleting the account: the password or, for an account
+// Also asks for a two-factor code when it is on. Asked again before exporting the data or deleting the account: the password or, for an account
 // without one, a fresh Google sign-in with the connected Google account. Never a 401, which
 // would tell the app that the session ended.
 
@@ -12,6 +13,12 @@ export const GOOGLE_AGAIN = "Please continue with Google again to confirm it’s
 export const GOOGLE_MISMATCH = "Choose the Google account that is connected to your NoteSpark account.";
 
 export async function confirmIdentity(userId: number, input: ConfirmIdentityInput): Promise<void> {
+  await confirmFirstStep(userId, input);
+  // Last, so a wrong password never uses up a code.
+  if (await isTwoFactorOn(userId)) await useCode(userId, input.code);
+}
+
+async function confirmFirstStep(userId: number, input: ConfirmIdentityInput): Promise<void> {
   const user = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
     select: { passwordHash: true, googleId: true },

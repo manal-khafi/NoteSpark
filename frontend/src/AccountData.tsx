@@ -9,28 +9,61 @@ import * as userService from "./services/userService";
 import type { BlockingWorkspace, DeletionPreview, IdentityInput, UserProfile } from "./types/userTypes";
 
 // Settings > Account: "Download my data" and permanent deletion (backend/ACCOUNT_DATA.md). Both
-// ask for the password again, or a fresh Google sign-in for an account without one.
+// ask for the password again, or a fresh Google sign-in for an account without one, and for a code
+// when two-factor is on.
 
 // Typed exactly, the same in every language (the server checks it too).
 const DELETE_WORD = "DELETE";
 
-type Identity = { password: string; credential: string };
-const NO_IDENTITY: Identity = { password: "", credential: "" };
-const isConfirmed = (profile: UserProfile, identity: Identity) => !!(profile.hasPassword ? identity.password : identity.credential);
-const toInput = (profile: UserProfile, identity: Identity): IdentityInput =>
-  profile.hasPassword ? { password: identity.password } : { credential: identity.credential };
+// code: an app code or a recovery code, when two-factor is on.
+type Identity = { password: string; credential: string; code: string };
+export const NO_IDENTITY: Identity = { password: "", credential: "", code: "" };
+export const isConfirmed = (profile: UserProfile, identity: Identity) =>
+  !!(profile.hasPassword ? identity.password : identity.credential) && (!profile.twoFactorEnabled || !!identity.code.trim());
+export const toInput = (profile: UserProfile, identity: Identity): IdentityInput => ({
+  ...(profile.hasPassword ? { password: identity.password } : { credential: identity.credential }),
+  ...(profile.twoFactorEnabled ? { code: identity.code } : {}),
+});
 
-function ConfirmIdentity({
-  profile,
-  identity,
-  onChange,
-  busy,
-}: {
+type ConfirmProps = {
   profile: UserProfile;
   identity: Identity;
   onChange: (identity: Identity) => void;
   busy: boolean;
-}) {
+};
+
+export function ConfirmIdentity(props: ConfirmProps) {
+  const codeId = useId();
+  const { profile, identity, onChange } = props;
+  return (
+    <>
+      <FirstStep {...props} />
+      {profile.twoFactorEnabled && (
+        <label htmlFor={codeId}>
+          {t("Code from your authenticator app, or a recovery code")}
+          <input
+            id={codeId}
+            className="two-factor-code"
+            dir="ltr"
+            autoComplete="one-time-code"
+            autoCapitalize="characters"
+            spellCheck={false}
+            maxLength={32}
+            value={identity.code}
+            onChange={(e) => onChange({ ...identity, code: e.target.value })}
+          />
+        </label>
+      )}
+    </>
+  );
+}
+
+function FirstStep({
+  profile,
+  identity,
+  onChange,
+  busy,
+}: ConfirmProps) {
   const [unavailable, setUnavailable] = useState(!googleClientId);
   const onLoadError = useCallback(() => setUnavailable(true), []);
   if (profile.hasPassword) {
@@ -39,7 +72,7 @@ function ConfirmIdentity({
         current
         label="Confirm your password"
         value={identity.password}
-        onChange={(password) => onChange({ password, credential: "" })}
+        onChange={(password) => onChange({ ...identity, password, credential: "" })}
       />
     );
   }
@@ -60,7 +93,7 @@ function ConfirmIdentity({
       ) : (
         <GoogleSignInButton
           busy={busy}
-          onCredential={(credential) => onChange({ password: "", credential })}
+          onCredential={(credential) => onChange({ ...identity, password: "", credential })}
           onLoadError={onLoadError}
         />
       )}
@@ -68,8 +101,8 @@ function ConfirmIdentity({
   );
 }
 
-function saveFile(name: string, content: string) {
-  const url = URL.createObjectURL(new Blob([content], { type: "application/json" }));
+export function saveFile(name: string, content: string, type = "application/json") {
+  const url = URL.createObjectURL(new Blob([content], { type }));
   const link = document.createElement("a");
   link.href = url;
   link.download = name;
@@ -123,7 +156,7 @@ export function ExportData({ profile }: { profile: UserProfile }) {
               setDone(true);
             } catch (caught) {
               setError(userService.settingsErrorMessage(caught));
-              setIdentity((now) => ({ ...now, credential: "" }));
+              setIdentity((now) => ({ ...now, credential: "", code: "" }));
             }
             setBusy(false);
           }}
@@ -254,7 +287,7 @@ export function DeleteAccount({ profile }: { profile: UserProfile }) {
                 close();
               } else {
                 setError(userService.settingsErrorMessage(caught));
-                setIdentity((now) => ({ ...now, credential: "" }));
+                setIdentity((now) => ({ ...now, credential: "", code: "" }));
               }
             }
             setBusy(false);

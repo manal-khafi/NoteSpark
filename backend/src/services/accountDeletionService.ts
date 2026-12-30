@@ -10,6 +10,7 @@ import { record, safeName } from "./auditService";
 import { sendEmail } from "./emailService";
 import { confirmIdentity } from "./identityService";
 import { removeWorkspaceNotifications, resolveInvitationNotifications } from "./notificationService";
+import { removeTwoFactor } from "./twoFactorService";
 
 // Permanent account deletion (see ACCOUNT_DATA.md for what is deleted, anonymised and kept).
 // The users row stays, without personal data, because shared notes, tasks and the activity log
@@ -144,6 +145,13 @@ async function anonymiseAuditLog(tx: Tx, userId: number, email: string) {
     WHERE lower(metadata ->> 'email') = ${email.toLowerCase()}`;
 }
 
+function refuseIfBlocked(blocking: { id: number; name: string }[]) {
+  if (!blocking.length) return;
+  throw new HttpError(409, DELETE_TRANSFER_REQUIRED, "OWNERSHIP_TRANSFER_REQUIRED", {
+    workspaces: blocking.map(({ id, name }) => ({ id, name })),
+  });
+}
+
 async function deleteInTransaction(tx: Tx, userId: number) {
   // Locks the account (anything that would add a row pointing to it waits) and the team
   // workspaces it owns, so nobody joins one between the check and the deletion.
@@ -159,11 +167,7 @@ async function deleteInTransaction(tx: Tx, userId: number) {
   });
   if (!user) throw new HttpError(409, "This account was already closed.");
   const { blocking, removable } = await ownedWorkspaces(tx, userId);
-  if (blocking.length) {
-    throw new HttpError(409, DELETE_TRANSFER_REQUIRED, "OWNERSHIP_TRANSFER_REQUIRED", {
-      workspaces: blocking.map(({ id, name }) => ({ id, name })),
-    });
-  }
+  refuseIfBlocked(blocking);
 
   // Read before anything is changed.
   const names = await namesOf(tx, userId, user);
@@ -201,6 +205,7 @@ async function deleteInTransaction(tx: Tx, userId: number) {
   await tx.notification.deleteMany({ where: { userId } });
   await tx.passwordResetToken.deleteMany({ where: { userId } });
   await tx.emailVerificationToken.deleteMany({ where: { userId } });
+  await removeTwoFactor(tx, userId);
   await anonymiseNotifications(tx, userId, names, knownWorkspaces);
   await anonymiseAuditLog(tx, userId, user.email);
 
@@ -242,6 +247,8 @@ async function deleteInTransaction(tx: Tx, userId: number) {
 }
 
 export async function deleteAccount(userId: number, input: DeleteAccountInput): Promise<void> {
+  // Checked first, so a refusal doesn't use up a recovery code; checked again in the transaction.
+  refuseIfBlocked((await ownedWorkspaces(prisma, userId)).blocking);
   await confirmIdentity(userId, input);
   const user = await prisma.$transaction((tx) => deleteInTransaction(tx, userId), { maxWait: 10_000, timeout: 45_000 });
   // Only once the deletion is saved, and never awaited: a failed email changes nothing.

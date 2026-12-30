@@ -9,19 +9,19 @@ export type { RenderedEmail } from "./emailLayout";
 
 const NBSP = " "; // French puts a non-breaking space before ! ? : ;
 
-const tagline: Record<Language, string> = {
+export const tagline: Record<Language, string> = {
   en: "NoteSpark · Big thoughts. Clear next steps.",
   fr: "NoteSpark · De grandes idées. Des étapes claires.",
   ar: "NoteSpark · أفكار كبيرة. خطوات تالية واضحة.",
 };
 
-const linkFallback: Record<Language, string> = {
+export const linkFallback: Record<Language, string> = {
   en: "Button not working? Copy and paste this link into your browser:",
   fr: `Le bouton ne fonctionne pas${NBSP}? Copiez ce lien dans votre navigateur${NBSP}:`,
   ar: "إذا لم يعمل الزر، انسخ هذا الرابط والصقه في متصفحك:",
 };
 
-const greeting: Record<Language, (name: string) => string> = {
+export const greeting: Record<Language, (name: string) => string> = {
   en: (name) => `Hi ${name},`,
   fr: (name) => `Bonjour ${name},`,
   ar: (name) => `مرحبًا ${name}،`,

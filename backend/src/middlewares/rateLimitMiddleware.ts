@@ -142,10 +142,10 @@ export const TEST_RATE_LIMIT_HEADER = "x-test-rate-limit";
 const skipUnlessTested = (req: Request) => envConfig.isTest && req.get(TEST_RATE_LIMIT_HEADER) !== "on";
 
 // Checks the current password: 5 per 15 minutes per user (after requireAuth).
-function perUserPasswordLimiter() {
+function perUserPasswordLimiter(limit = 5) {
   return rateLimit({
     windowMs: WINDOW_MS,
-    limit: 5,
+    limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     skip: skipUnlessTested,
@@ -159,12 +159,13 @@ export const changePasswordLimiter = perUserPasswordLimiter();
 export const deactivateLimiter = perUserPasswordLimiter();
 export const exportLimiter = perUserPasswordLimiter();
 export const deleteAccountLimiter = perUserPasswordLimiter();
+export const twoFactorSettingsLimiter = perUserPasswordLimiter(10);
 
 // Reactivating an account: like login, 10 per 15 minutes per IP.
-function reactivationLimiter() {
+function reactivationLimiter(limit = 10) {
   return rateLimit({
     windowMs: WINDOW_MS,
-    limit: 10,
+    limit,
     standardHeaders: "draft-8",
     legacyHeaders: false,
     skip: skipUnlessTested,
@@ -175,6 +176,11 @@ function reactivationLimiter() {
 }
 export const reactivateLimiter = reactivationLimiter();
 export const googleReactivateLimiter = reactivationLimiter();
+// The second sign-in step and the emailed links: per IP, on top of the limits per account kept in
+// the database (twoFactorService.ts, twoFactorResetService.ts).
+export const twoFactorSignInLimiter = reactivationLimiter(20);
+export const twoFactorResetLimiter = reactivationLimiter(10);
+export const twoFactorLinkLimiter = reactivationLimiter(20);
 
 // ---------------------------------------------------------------------------
 // Notifications (after requireAuth, so per user)

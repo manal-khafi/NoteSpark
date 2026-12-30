@@ -51,10 +51,12 @@ export const deactivateSchema = z.strictObject(
   { error: "Invalid request." },
 );
 
-// Exporting or deleting: the password, or a fresh Google credential for an account without one.
+// Exporting, deleting, or changing two-factor: the password, or a fresh Google credential for an account without one.
 const identity = {
   password: z.string().max(1024).optional(),
   credential: z.string().max(10_000).optional(),
+  // Needed when two-factor is on: an app code or a recovery code.
+  code: z.string().max(64).optional(),
 };
 export const confirmIdentitySchema = z.strictObject(identity, { error: "Invalid request." });
 

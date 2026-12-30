@@ -87,6 +87,16 @@ export const resetPasswordSchema = z
     path: ["confirmPassword"],
   });
 
+// An app code or a recovery code, as typed (spaces and dashes are ignored later).
+export const twoFactorCodeSchema = z.strictObject(
+  { code: z.string({ error: "Enter your code." }).trim().min(1, "Enter your code.").max(64, "Enter your code.") },
+  { error: "Invalid request." },
+);
+export const twoFactorLinkSchema = z.strictObject(
+  { token: z.string({ error: "This link is no longer valid." }).regex(/^[A-Za-z0-9_-]{43}$/, "This link is no longer valid.") },
+  { error: "Invalid request." },
+);
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type ReactivateInput = z.infer<typeof reactivateSchema>;

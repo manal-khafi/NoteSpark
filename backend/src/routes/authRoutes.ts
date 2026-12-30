@@ -12,6 +12,13 @@ import {
   resetPassword,
   verifyEmail,
 } from "../controllers/authController";
+import {
+  postResetCancelLink,
+  postResetComplete,
+  postResetRequest,
+  postResetStart,
+  postSignInCode,
+} from "../controllers/twoFactorController";
 import { requireAuth } from "../middlewares/authMiddleware";
 import {
   forgotPasswordEmailLimiter,
@@ -24,6 +31,9 @@ import {
   resendEmailLimiter,
   resendIpLimiter,
   resetPasswordLimiter,
+  twoFactorLinkLimiter,
+  twoFactorResetLimiter,
+  twoFactorSignInLimiter,
   verifyEmailLimiter,
 } from "../middlewares/rateLimitMiddleware";
 import { validateBody } from "../middlewares/validateMiddleware";
@@ -35,6 +45,8 @@ import {
   registerSchema,
   resendVerificationSchema,
   resetPasswordSchema,
+  twoFactorCodeSchema,
+  twoFactorLinkSchema,
   verifyEmailSchema,
 } from "../validators/authValidator";
 
@@ -63,5 +75,11 @@ authRoutes.post(
   forgotPassword,
 );
 authRoutes.post("/reset-password", resetPasswordLimiter, validateBody(resetPasswordSchema), resetPassword);
+// The second step, after a login answered twoFactorRequired (TWO_FACTOR.md).
+authRoutes.post("/two-factor", twoFactorSignInLimiter, validateBody(twoFactorCodeSchema), postSignInCode);
+authRoutes.post("/two-factor/reset/request", twoFactorResetLimiter, postResetRequest);
+authRoutes.post("/two-factor/reset/complete", twoFactorResetLimiter, postResetComplete);
+authRoutes.post("/two-factor/reset/start", twoFactorLinkLimiter, validateBody(twoFactorLinkSchema), postResetStart);
+authRoutes.post("/two-factor/reset/cancel", twoFactorLinkLimiter, validateBody(twoFactorLinkSchema), postResetCancelLink);
 authRoutes.post("/logout", logout);
 authRoutes.get("/me", requireAuth, me);

@@ -16,6 +16,7 @@ export type UserProfile = {
   // false for a Google-only account (no password set yet).
   hasPassword: boolean;
   hasGoogle: boolean;
+  twoFactorEnabled: boolean;
 };
 
 // A team workspace that stops the deactivation (409 OWNERSHIP_TRANSFER_REQUIRED).

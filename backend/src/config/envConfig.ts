@@ -1,4 +1,5 @@
 import { AI_SERVICE_TIMEOUT_DEFAULT_MS, AI_SERVICE_TIMEOUT_MAX_MS, DEV_AI_SERVICE_URL, DEV_EMAIL_FROM, DEV_SMTP_HOST, DEV_SMTP_PORT, EMAIL_PROVIDERS, type EmailProvider } from "./defaults";
+import { parseTwoFactorKey } from "./twoFactorKey";
 
 function readJwtSecret(): string {
   const secret = process.env.JWT_SECRET?.trim();
@@ -32,6 +33,11 @@ export const envConfig = {
   // Shared with the website (Vercel): only requests carrying it are answered. Empty = no check.
   get proxySecret(): string {
     return process.env.PROXY_SECRET?.trim() || "";
+  },
+  // Encrypts authenticator secrets; null = two-factor can't be turned on. Checked at startup
+  // (server.ts), read on each use.
+  get twoFactorKey(): Buffer | null {
+    return parseTwoFactorKey(process.env.TWO_FACTOR_KEY);
   },
   // Optional: without it only Google sign-in is unavailable (503). Read on each use.
   get googleClientId(): string {

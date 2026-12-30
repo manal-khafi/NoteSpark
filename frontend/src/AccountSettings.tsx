@@ -12,6 +12,7 @@ import type { Language } from "./types/authTypes";
 import type { BlockingWorkspace, UserProfile } from "./types/userTypes";
 import { AccountActivity } from "./ActivityLog";
 import { DeleteAccount, ExportData } from "./AccountData";
+import TwoFactorSettings from "./TwoFactorSettings";
 import InstallApp from "./pwa/InstallApp";
 
 // Settings for a real account (server session): profile, password, language and deactivation.
@@ -123,7 +124,7 @@ export default function AccountSettings() {
         ) : tab === "AI" ? (
           <AiSection profile={profile} onSaved={setProfile} />
         ) : (
-          <AccountSection profile={profile} />
+          <AccountSection profile={profile} onProfile={setProfile} />
         )}
       </section>
     </div>
@@ -471,7 +472,7 @@ function AiSection({ profile, onSaved }: { profile: UserProfile; onSaved: (profi
   );
 }
 
-function AccountSection({ profile }: { profile: UserProfile }) {
+function AccountSection({ profile, onProfile }: { profile: UserProfile; onProfile: (profile: UserProfile) => void }) {
   const hub = useWorkspace();
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
@@ -498,6 +499,7 @@ function AccountSection({ profile }: { profile: UserProfile }) {
       </div>
       <InstallApp />
       <AccountActivity />
+      <TwoFactorSettings profile={profile} onProfile={onProfile} />
       <ExportData profile={profile} />
       {blockers && <OwnershipBlockers blockers={blockers} />}
       <div className="settings-danger-zone">

@@ -3,7 +3,7 @@
 Settings > Account. Both ask for the identity again (`src/services/identityService.ts`): the
 password (400 `PASSWORD_INCORRECT`) or, for an account without one, a Google sign-in from the
 last 10 minutes (400 `GOOGLE_REAUTH_REQUIRED`) with the connected Google account (400
-`GOOGLE_ACCOUNT_MISMATCH`). Each is limited to 5 tries per 15 minutes per user.
+`GOOGLE_ACCOUNT_MISMATCH`). With two-factor on, also a `code` (see `TWO_FACTOR.md`). Each is limited to 5 tries per 15 minutes per user.
 
 ## Export (`POST /api/users/me/export`)
 
@@ -12,7 +12,7 @@ cached and sent in pieces (`src/services/accountExportService.ts`).
 
 | Section | Holds |
 | --- | --- |
-| `profile` | names, email, photo link, language, AI level, sign-up and verification dates, whether a password and Google are connected |
+| `profile` | names, email, photo link, language, AI level, sign-up and verification dates, whether a password and Google are connected, two-factor on or off, since when, recovery codes left |
 | `workspaces` | the ones they are in: name, description, type, role, owner or not, join date, their teams |
 | `notes` | every note they wrote, also archived, shared, or in workspaces they left: full text, bullets, takeaways, their tags, team, dates |
 | `tasks` | the ones they created; and those assigned to or completed by them, in workspaces they are still in and while they can read them |
@@ -20,7 +20,7 @@ cached and sent in pieces (`src/services/accountExportService.ts`).
 | `invitationsSent`, `invitationsReceived`, `notifications`, `activity` | type or status, workspace, dates |
 
 **Not in it:** other people's notes, names or addresses (unless the user typed them in their own
-text, which is exported unchanged), password hashes, Google ids, tokens.
+text, which is exported unchanged), password hashes, Google ids, tokens, two-factor secrets and codes.
 
 ## Deletion (`POST /api/users/me/delete`)
 
@@ -43,6 +43,7 @@ would do, for the dialog. The confirmation email is sent afterwards; if it fails
 | Other people's notes | not changed; their tags on them are deleted |
 | Invitations | to their address: deleted. Pending ones they sent: cancelled. Older ones: kept, without their name |
 | Their notifications, tokens, sessions | deleted, ended |
+| Two-factor secret, recovery codes, reset request | deleted. Signing up again starts without two-factor |
 | Their name in other people's notifications | replaced, see below |
 | Activity log | entries stay for their 365 days, without their name or address; their account events are deleted |
 | The `users` row | kept without personal data (`Deleted user`, `deleted-<id>@deleted.invalid`, `deletedAt`), because kept notes, tasks and entries point to it |

@@ -1,5 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
+import { codeErrorMessage } from "./twoFactorService";
 import type { BlockingWorkspace, DeactivateInput, DeletionPreview, IdentityInput, ProfileChanges, UserProfile } from "../types/userTypes";
 
 // Settings: the logged-in user's own account. The session cookie identifies the user.
@@ -51,6 +52,8 @@ const GENERIC = "Something went wrong. Please try again.";
 export function settingsErrorMessage(error: unknown): string {
   const { status, message, code } = (error ?? {}) as Partial<ApiError>;
   if (!status) return NETWORK;
+  const aboutCode = codeErrorMessage(error);
+  if (aboutCode) return aboutCode;
   if (status === 429) return TOO_MANY;
   if (status === 401) return "Your session has ended. Please log in again.";
   if (code === "INVALID_CURRENT_PASSWORD") return "The current password is incorrect.";

@@ -10,6 +10,7 @@ import type { AuthUser, AuthWorkspace, SessionPayload } from "../types/authTypes
 import { HttpError } from "../utils/errorUtils";
 import { record } from "./auditService";
 import { sendVerificationEmail } from "./emailVerificationService";
+import { TwoFactorRequired, isTwoFactorOn } from "./twoFactorService";
 import { sendWelcomeEmailInBackground } from "./welcomeEmailService";
 import { canReactivateAccount } from "../policies/accessPolicies";
 import type { GoogleInput, LoginInput, ReactivateInput, RegisterInput } from "../validators/authValidator";
@@ -55,28 +56,33 @@ export const authUserSelect = {
 // change needed). It is an HMAC with the JWT secret, so the token reveals nothing about the hash.
 // Accounts without a password (Google only) have a fingerprint too, so setting a first password
 // also ends their earlier sessions.
-export function passwordVersion(passwordHash: string | null): string {
+//
+// With two-factor on, the moment it was turned on is part of it: turning it on or off ends the
+// other sessions too. Without it the value is the same as before two-factor existed.
+export function sessionVersion(passwordHash: string | null, twoFactorEnabledAt: Date | null = null): string {
+  const twoFactor = twoFactorEnabledAt ? `:two-factor:${twoFactorEnabledAt.getTime()}` : "";
   return createHmac("sha256", envConfig.jwtSecret)
-    .update(`password-version:${passwordHash ?? ""}`)
+    .update(`password-version:${passwordHash ?? ""}${twoFactor}`)
     .digest("base64url")
     .slice(0, 22);
 }
 
-export function createSessionToken(userId: number, passwordHash: string | null): string {
-  const payload: SessionPayload = { sub: String(userId), pwv: passwordVersion(passwordHash) };
+export function createSessionToken(userId: number, passwordHash: string | null, twoFactorEnabledAt: Date | null = null): string {
+  const payload: SessionPayload = { sub: String(userId), pwv: sessionVersion(passwordHash, twoFactorEnabledAt) };
   return jwt.sign(payload, envConfig.jwtSecret, {
     algorithm: "HS256",
     expiresIn: `${SESSION_DAYS}d`,
   });
 }
 
-// Reads the current password hash, so the session matches the password at this moment.
+// Renews the session of someone who is already logged in. A sign-in goes through
+// createSignInSession (signInService.ts) instead, which asks for a two-factor code first.
 export async function createSessionForUser(userId: number): Promise<string> {
-  const { passwordHash } = await prisma.user.findUniqueOrThrow({
+  const { passwordHash, twoFactor } = await prisma.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { passwordHash: true },
+    select: { passwordHash: true, twoFactor: { select: { enabledAt: true } } },
   });
-  return createSessionToken(userId, passwordHash);
+  return createSessionToken(userId, passwordHash, twoFactor?.enabledAt ?? null);
 }
 
 // Returns the claims, or null for a missing, invalid or expired token, or one issued before
@@ -94,7 +100,7 @@ export function verifySessionToken(token: string): { userId: number; pwv: string
   }
 }
 
-function sameVersion(a: string, b: string): boolean {
+export function sameVersion(a: string, b: string): boolean {
   const left = Buffer.from(a);
   const right = Buffer.from(b);
   return left.length === right.length && timingSafeEqual(left, right);
@@ -105,10 +111,10 @@ function sameVersion(a: string, b: string): boolean {
 export async function findSessionUser(id: number, pwv: string): Promise<AuthUser | null> {
   const user = await prisma.user.findFirst({
     where: { id, isActive: true, emailVerifiedAt: { not: null } },
-    select: { ...authUserSelect, passwordHash: true },
+    select: { ...authUserSelect, passwordHash: true, twoFactor: { select: { enabledAt: true } } },
   });
-  if (!user || !sameVersion(passwordVersion(user.passwordHash), pwv)) return null;
-  const { passwordHash: _hash, ...authUser } = user;
+  if (!user || !sameVersion(sessionVersion(user.passwordHash, user.twoFactor?.enabledAt ?? null), pwv)) return null;
+  const { passwordHash: _hash, twoFactor: _twoFactor, ...authUser } = user;
   return authUser;
 }
 
@@ -203,12 +209,14 @@ export async function reactivateWithPassword(input: ReactivateInput): Promise<Au
     throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
   }
   if (!user.emailVerifiedAt) throw new HttpError(403, NOT_VERIFIED, "EMAIL_NOT_VERIFIED");
+  // Nothing is reactivated before the code.
+  if (await isTwoFactorOn(user.id)) throw new TwoFactorRequired({ userId: user.id, reactivate: "password" });
   return reactivate(user.id, "password");
 }
 
 // Sets the account active again and clears who deactivated it and when. Only an account the
 // user deactivated themselves changes (checked again in the update).
-async function reactivate(userId: number, method: "password" | "google"): Promise<AuthUser> {
+export async function reactivate(userId: number, method: "password" | "google"): Promise<AuthUser> {
   await prisma.$transaction(async (tx) => {
     const reactivated = await tx.user.updateMany({
       where: { id: userId, isActive: false, deletedAt: null, NOT: { deactivatedBy: "admin" } },
@@ -282,16 +290,75 @@ export async function reactivateWithGoogle(input: GoogleInput): Promise<AuthUser
     throw new HttpError(401, GOOGLE_AGAIN, "GOOGLE_REAUTH_REQUIRED");
   }
   const select = { id: true, isActive: true, deactivatedBy: true } satisfies Prisma.UserSelect;
-  const account =
-    (await prisma.user.findUnique({ where: { googleId: google.googleId }, select })) ??
-    (await prisma.user.findFirst({ where: { email: google.email, googleId: null }, select }));
+  const linked = await prisma.user.findUnique({ where: { googleId: google.googleId }, select });
+  const account = linked ?? (await prisma.user.findFirst({ where: { email: google.email, googleId: null }, select }));
   if (account && !account.isActive) {
     if (!canReactivateAccount(account)) {
       throw new HttpError(403, DEACTIVATED_BY_ADMIN, "ACCOUNT_DEACTIVATED_BY_ADMIN");
     }
+    if (await isTwoFactorOn(account.id)) {
+      throw new TwoFactorRequired({ userId: account.id, reactivate: "google", ...(linked ? {} : { link: linkOf(google) }) });
+    }
     await reactivate(account.id, "google");
   }
   return loginWithGoogleProfile(google, input.language);
+}
+
+type GoogleLink = { googleId: string; picture?: string };
+const linkOf = ({ googleId, picture }: GoogleProfile): GoogleLink => ({
+  googleId,
+  // Kept in a cookie while a code is needed, so never a huge one.
+  ...(picture && picture.length <= 500 ? { picture } : {}),
+});
+
+// Links a Google account whose verified address is this account's.
+export async function linkGoogleAccount(userId: number, google: GoogleLink): Promise<AuthUser> {
+  const account = await prisma.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { id: true, googleId: true, emailVerifiedAt: true, avatarUrl: true },
+  });
+  // Already linked to another Google account: refuse, and keep the stored link.
+  if (account.googleId) throw new HttpError(401, GOOGLE_FAILED);
+  const now = new Date();
+  const becomesVerified = !account.emailVerifiedAt;
+  const linkedUser = await prisma.$transaction(async (tx) => {
+    // Only one sign-in can link the account (and send the welcome email), even if two
+    // arrive at the same moment.
+    const claimed = await tx.user.updateMany({
+      where: { id: account.id, googleId: null },
+      data: {
+        googleId: google.googleId,
+        ...(becomesVerified ? { passwordHash: null, emailVerifiedAt: now } : {}),
+        ...(!account.avatarUrl && google.picture ? { avatarUrl: google.picture } : {}),
+      },
+    });
+    if (claimed.count !== 1) throw new HttpError(409, GOOGLE_FAILED);
+    await record(
+      {
+        actorId: account.id,
+        action: "GOOGLE_LINKED",
+        entityType: "user",
+        entityId: account.id,
+        metadata: { googleOnly: becomesVerified },
+      },
+      tx,
+    );
+    if (becomesVerified) {
+      await record(
+        {
+          actorId: account.id,
+          action: "EMAIL_VERIFIED",
+          entityType: "user",
+          entityId: account.id,
+          metadata: { method: "google" },
+        },
+        tx,
+      );
+    }
+    return tx.user.findUniqueOrThrow({ where: { id: account.id }, select: authUserSelect });
+  });
+  if (becomesVerified) void sendWelcomeEmailInBackground(linkedUser);
+  return linkedUser;
 }
 
 async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInput["language"]): Promise<AuthUser> {
@@ -333,45 +400,9 @@ async function loginWithGoogleProfile(google: GoogleProfile, language: GoogleInp
     // Already linked to another Google account: refuse, and keep the stored link.
     if (sameEmail.googleId) throw new HttpError(401, GOOGLE_FAILED);
     if (!sameEmail.isActive) throw deactivatedError(sameEmail.deactivatedBy);
-    const becomesVerified = !sameEmail.emailVerifiedAt;
-    const linkedUser = await prisma.$transaction(async (tx) => {
-      // Only one sign-in can link the account (and send the welcome email), even if two
-      // arrive at the same moment.
-      const claimed = await tx.user.updateMany({
-        where: { id: sameEmail.id, googleId: null },
-        data: {
-          googleId: google.googleId,
-          ...(becomesVerified ? { passwordHash: null, emailVerifiedAt: now } : {}),
-          ...(!sameEmail.avatarUrl && google.picture ? { avatarUrl: google.picture } : {}),
-        },
-      });
-      if (claimed.count !== 1) throw new HttpError(409, GOOGLE_FAILED);
-      await record(
-        {
-          actorId: sameEmail.id,
-          action: "GOOGLE_LINKED",
-          entityType: "user",
-          entityId: sameEmail.id,
-          metadata: { googleOnly: becomesVerified },
-        },
-        tx,
-      );
-      if (becomesVerified) {
-        await record(
-          {
-            actorId: sameEmail.id,
-            action: "EMAIL_VERIFIED",
-            entityType: "user",
-            entityId: sameEmail.id,
-            metadata: { method: "google" },
-          },
-          tx,
-        );
-      }
-      return tx.user.findUniqueOrThrow({ where: { id: sameEmail.id }, select: authUserSelect });
-    });
-    if (becomesVerified) void sendWelcomeEmailInBackground(linkedUser);
-    return linkedUser;
+    // Google is linked only after the code.
+    if (await isTwoFactorOn(sameEmail.id)) throw new TwoFactorRequired({ userId: sameEmail.id, link: linkOf(google) });
+    return linkGoogleAccount(sameEmail.id, linkOf(google));
   }
 
   // 3. New user, created the same way as register, without a password. Already verified,

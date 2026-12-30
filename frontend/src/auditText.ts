@@ -139,6 +139,20 @@ export function auditSentence(entry: AuditEntry): string {
       return t("You reactivated your account");
     case "GOOGLE_LINKED":
       return t("You linked your Google account");
+    case "TWO_FACTOR_ENABLED":
+      return t("You turned on two-factor authentication");
+    case "TWO_FACTOR_DISABLED":
+      return t("You turned off two-factor authentication");
+    case "RECOVERY_CODE_USED":
+      return t("A recovery code was used");
+    case "RECOVERY_CODES_REPLACED":
+      return t("You created new recovery codes");
+    case "TWO_FACTOR_RESET_STARTED":
+      return t("A two-factor reset was started from an emailed link");
+    case "TWO_FACTOR_RESET_CANCELLED":
+      return t("A two-factor reset was cancelled");
+    case "TWO_FACTOR_RESET":
+      return t("Two-factor authentication was turned off by a 7-day reset");
     default:
       return t("{actor} made a change", { actor });
   }
