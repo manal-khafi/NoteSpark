@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { t as tr, useI18n } from "./i18n";
+import { localNumber, t as tr, useI18n } from "./i18n";
 import { useWorkspace } from "./WorkspaceHub";
 import * as authService from "./services/authService";
 import * as memberService from "./services/memberService";
@@ -403,7 +403,13 @@ function MembershipDangerZone({
         </div>
       )}
       {isOwner && !candidates.length && (
-        <p className="subtle">{tr("Invite someone first: ownership can only go to a member of this workspace.")}</p>
+        <p className="subtle">
+          {tr(
+            members.some((m) => m.id !== hub.userId)
+              ? "The other members’ accounts are deactivated, so they can’t become the owner. Invite someone else, or remove them from the member list."
+              : "Invite someone first: ownership can only go to a member of this workspace.",
+          )}
+        </p>
       )}
       {dialog === "leave" && <LeaveDialog onClose={() => setDialog(null)} handleError={handleError} />}
       {dialog === "transfer" && (
@@ -829,6 +835,15 @@ function DeleteTeamDialog({
           "Notes shared with this team will become private: only their authors will see them. Its members stay in the workspace. This can’t be undone.",
         )}
       </p>
+      {!!team.deletedAuthorNotes && (
+        <p>
+          <strong>
+            {tr("Notes whose authors deleted their account will be deleted for good: {count}", {
+              count: localNumber(team.deletedAuthorNotes),
+            })}
+          </strong>
+        </p>
+      )}
       <ErrorText error={error} />
     </Dialog>
   );

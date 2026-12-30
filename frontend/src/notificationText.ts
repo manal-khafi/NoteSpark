@@ -1,3 +1,4 @@
+import { personName } from "./personName";
 import { t, getLocale } from "./i18n";
 import type { AppNotification, NotificationPayload } from "./types/notificationTypes";
 
@@ -34,7 +35,7 @@ export function notificationText(notification: AppNotification): NotificationTex
   const workspace = str(p, "workspaceName");
   const workspaceId = num(p, "workspaceId");
   const toWorkspace: NotificationTarget = workspaceId ? { kind: "workspace", workspaceId } : { kind: "none" };
-  const actor = str(p, "actorName");
+  const actor = personName(str(p, "actorName"), t);
   const team = str(p, "teamName");
 
   switch (notification.type) {
@@ -44,13 +45,13 @@ export function notificationText(notification: AppNotification): NotificationTex
         title: t("Invitation to {workspace}", { workspace }),
         body: team
           ? t("{inviter} invited you to join as {role}, in the team {team} ({teamRole}).", {
-              inviter: str(p, "inviterName"),
+              inviter: personName(str(p, "inviterName"), t),
               role: workspaceRole(str(p, "role")),
               team,
               teamRole: teamRole(str(p, "teamRole")),
             })
           : t("{inviter} invited you to join as {role}.", {
-              inviter: str(p, "inviterName"),
+              inviter: personName(str(p, "inviterName"), t),
               role: workspaceRole(str(p, "role")),
             }),
         icon: "invite",
@@ -60,21 +61,21 @@ export function notificationText(notification: AppNotification): NotificationTex
     case "INVITATION_ACCEPTED":
       return {
         title: t("Invitation accepted"),
-        body: t("{member} accepted your invitation and joined {workspace}.", { member: str(p, "memberName"), workspace }),
+        body: t("{member} accepted your invitation and joined {workspace}.", { member: personName(str(p, "memberName"), t), workspace }),
         icon: "people",
         target: toWorkspace,
       };
     case "INVITATION_DECLINED":
       return {
         title: t("Invitation declined"),
-        body: t("{name} declined your invitation to {workspace}.", { name: str(p, "inviteeName"), workspace }),
+        body: t("{name} declined your invitation to {workspace}.", { name: personName(str(p, "inviteeName"), t), workspace }),
         icon: "people",
         target: toWorkspace,
       };
     case "MEMBER_JOINED":
       return {
         title: t("New member"),
-        body: t("{member} joined {workspace}.", { member: str(p, "memberName"), workspace }),
+        body: t("{member} joined {workspace}.", { member: personName(str(p, "memberName"), t), workspace }),
         icon: "people",
         target: toWorkspace,
       };
@@ -154,7 +155,7 @@ export function notificationText(notification: AppNotification): NotificationTex
       return notification.type === "TASK_ASSIGNED"
         ? {
             title: t("New task for you"),
-            body: t("{assigner} assigned you “{task}” in {workspace}.", { assigner: str(p, "assignerName"), task, workspace }),
+            body: t("{assigner} assigned you “{task}” in {workspace}.", { assigner: personName(str(p, "assignerName"), t), task, workspace }),
             icon: "task",
             target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,
           }

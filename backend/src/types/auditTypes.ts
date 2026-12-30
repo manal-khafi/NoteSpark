@@ -28,6 +28,8 @@ export const AUDIT_ACTIONS = {
     "ACCOUNT_DEACTIVATED",
     "ACCOUNT_REACTIVATED",
     "GOOGLE_LINKED",
+    // Nameless: shown to nobody, kept as proof that the deletion happened.
+    "ACCOUNT_DELETED",
   ],
   // Notes: only team notes are recorded, and only NOTE_RECORDED_ACTIONS (see AUDIT_LOG.md); the
   // other note names stay reserved. Tasks: only tasks of team notes, and only TASK_CREATED,

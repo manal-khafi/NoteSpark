@@ -12,6 +12,7 @@ const urls = {
   passwordReset: "http://localhost:5173/reset-password?token=abc_DEF-123&x=1",
   passwordChanged: "https://app.notespark.test/login",
   passwordUpdated: "https://app.notespark.test/forgot-password",
+  accountDeleted: "https://app.notespark.test/",
 };
 const cases = (Object.keys(emailTemplates) as (keyof typeof emailTemplates)[]).flatMap((name) =>
   languages.map((language) => [name, language] as const),

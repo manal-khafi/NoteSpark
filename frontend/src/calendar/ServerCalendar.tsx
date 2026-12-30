@@ -1,3 +1,4 @@
+import { personName } from "../personName";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { Icon } from "../App";
@@ -154,7 +155,7 @@ function EventChip({ event, full, dragging, onOpen, onMove, onPointerDown }: Chi
         </span>
         {full && task?.assignee && (
           <span className="cal-chip-meta" dir="auto">
-            {task.assignee.deactivated ? tr("{p0} (deactivated)", { p0: task.assignee.name }) : task.assignee.name}
+            {task.assignee.deactivated ? tr("{p0} (deactivated)", { p0: task.assignee.name }) : personName(task.assignee.name, tr)}
           </span>
         )}
         {full && task?.noteHidden && (

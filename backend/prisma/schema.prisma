@@ -79,6 +79,8 @@ model User {
   isActive          Boolean        @default(true) @map("is_active")
   deactivatedAt     DateTime?      @map("deactivated_at")
   deactivatedBy     DeactivatedBy? @map("deactivated_by")
+  // Set when the account was deleted: the row stays, without personal data, as "Deleted user".
+  deletedAt         DateTime?      @map("deleted_at")
   createdAt         DateTime       @default(now()) @map("created_at")
   updatedAt         DateTime       @updatedAt @map("updated_at")
 

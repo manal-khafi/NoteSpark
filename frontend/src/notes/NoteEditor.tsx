@@ -1,3 +1,4 @@
+import { personName } from "../personName";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Icon } from "../App";
 import { localDate, localNumber, t as tr, useI18n } from "../i18n";
@@ -627,7 +628,7 @@ export default function NoteEditor({
           ))}
         {saved && (
           <span className="subtle note-meta">
-            <span dir="auto">{tr("By {p0}", { p0: saved.author.name })}</span>
+            <span dir="auto">{tr("By {p0}", { p0: personName(saved.author.name, tr) })}</span>
             {" · "}
             <time dateTime={saved.updatedAt}>{tr("updated {p0}", { p0: relativeTime(saved.updatedAt) })}</time>
           </span>

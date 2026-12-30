@@ -414,6 +414,68 @@ export function passwordUpdatedEmail(language: Language, firstName: string, forg
 }
 
 // ---------------------------------------------------------------------------
+// Account deleted
+
+const accountDeletedCopy: Record<
+  Language,
+  Record<"subject" | "preheader" | "heading" | "intro" | "kept" | "warningTitle" | "warning" | "button" | "reason", string>
+> = {
+  en: {
+    subject: "Your NoteSpark account was deleted",
+    preheader: "Your account and private notes are gone. This can't be undone.",
+    heading: "Your account was deleted",
+    intro: "Your NoteSpark account, your Personal space and your private notes were permanently deleted. This can't be undone.",
+    kept: "Notes you shared with a team stay with that team, without your name. You can sign up again any time, as a new account.",
+    warningTitle: "Wasn't you?",
+    warning: "Someone who could log in to your account did this. Change the password of your email account to protect it.",
+    button: "Go to NoteSpark",
+    reason: "You're receiving this email because the NoteSpark account with this address was deleted. It's the last one about it.",
+  },
+  fr: {
+    subject: "Votre compte NoteSpark a été supprimé",
+    preheader: "Votre compte et vos notes privées sont supprimés. Cette action est irréversible.",
+    heading: "Votre compte a été supprimé",
+    intro: "Votre compte NoteSpark, votre espace personnel et vos notes privées ont été supprimés définitivement. Cette action est irréversible.",
+    kept: "Les notes partagées avec une équipe restent dans cette équipe, sans votre nom. Vous pouvez vous réinscrire à tout moment, avec un nouveau compte.",
+    warningTitle: `Ce n’était pas vous${NBSP}?`,
+    warning: "Une personne qui pouvait se connecter à votre compte l’a fait. Changez le mot de passe de votre messagerie pour la protéger.",
+    button: "Aller sur NoteSpark",
+    reason: "Vous recevez cet e-mail parce que le compte NoteSpark lié à cette adresse a été supprimé. C’est le dernier à ce sujet.",
+  },
+  ar: {
+    subject: "تم حذف حسابك على NoteSpark",
+    preheader: "حُذف حسابك وملاحظاتك الخاصة. لا يمكن التراجع عن ذلك.",
+    heading: "تم حذف حسابك",
+    intro: "حُذف حسابك على NoteSpark ومساحتك الشخصية وملاحظاتك الخاصة نهائيًا. لا يمكن التراجع عن ذلك.",
+    kept: "تبقى الملاحظات التي شاركتها مع فريق لدى ذلك الفريق دون اسمك. يمكنك التسجيل مجددًا في أي وقت بحساب جديد.",
+    warningTitle: "لم تكن أنت؟",
+    warning: "فعل ذلك شخص يمكنه الدخول إلى حسابك. غيّر كلمة مرور بريدك الإلكتروني لحمايته.",
+    button: "الذهاب إلى NoteSpark",
+    reason: "تصلك هذه الرسالة لأن حساب NoteSpark المرتبط بهذا العنوان قد حُذف. وهي آخر رسالة بشأنه.",
+  },
+};
+
+export function accountDeletedEmail(language: Language, firstName: string, homeUrl: string): RenderedEmail {
+  const lang = language in accountDeletedCopy ? language : "en";
+  const copy = accountDeletedCopy[lang];
+  return renderEmail({
+    language: lang,
+    subject: copy.subject,
+    preheader: copy.preheader,
+    heading: copy.heading,
+    greeting: greeting[lang](firstName),
+    blocks: [
+      { type: "paragraph", text: copy.intro },
+      { type: "paragraph", text: copy.kept },
+      { type: "tip", title: copy.warningTitle, text: copy.warning },
+    ],
+    button: { label: copy.button, url: homeUrl },
+    linkFallback: linkFallback[lang],
+    footer: [copy.reason, tagline[lang]],
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Invitation to a workspace
 
 export type InvitationEmailDetails = {
@@ -523,4 +585,5 @@ export const emailTemplates = {
   passwordReset: passwordResetEmail,
   passwordChanged: passwordChangedEmail,
   passwordUpdated: passwordUpdatedEmail,
+  accountDeleted: accountDeletedEmail,
 } as const;

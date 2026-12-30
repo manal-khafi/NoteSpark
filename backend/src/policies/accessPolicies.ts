@@ -251,9 +251,11 @@ export function canAssignTask(access: WorkspaceAccess, task: TaskResource): bool
 }
 
 // The creator, and workspace admins who can read the source note (so never a task without a
-// note, or one from a note the admin can't read, unless they created it).
+// note, or one from a note the admin can't read, unless they created it). Once the creator has
+// deleted their account: also the assignee and the source note's author, or nobody could.
 export function canDeleteTask(access: WorkspaceAccess, task: TaskResource): boolean {
   if (!canReadTask(access, task)) return false;
+  if (task.creatorDeleted && (isAssignee(access, task) || (task.note !== null && ownsNote(access, task.note)))) return true;
   return isCreator(access, task) || (isAdmin(access) && task.note !== null && canReadNote(access, task.note));
 }
 

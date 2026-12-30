@@ -85,7 +85,7 @@ export function resolveToday(today: string | undefined, now = new Date()): strin
 // ---------------------------------------------------------------------------
 // Rows
 
-const personSelect = { id: true, firstName: true, lastName: true, isActive: true } as const;
+const personSelect = { id: true, firstName: true, lastName: true, isActive: true, deletedAt: true } as const;
 const noteSelect = { id: true, title: true, visibility: true, userId: true, workspaceId: true, teamId: true } as const;
 const taskSelect = {
   id: true,
@@ -108,24 +108,26 @@ const detailSelect = { ...taskSelect, description: true, completedBy: { select: 
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof taskSelect }>;
 type DetailRow = Prisma.TaskGetPayload<{ select: typeof detailSelect }>;
-type PersonRow = { id: number; firstName: string; lastName: string; isActive: boolean };
+type PersonRow = { id: number; firstName: string; lastName: string; isActive: boolean; deletedAt: Date | null };
 
 const personOf = (row: PersonRow): TaskPerson => ({
   id: row.id,
   name: `${row.firstName} ${row.lastName}`.trim(),
-  deactivated: !row.isActive,
+  // A deleted account already reads "Deleted user".
+  deactivated: !row.isActive && row.deletedAt === null,
 });
 
 const noteResourceOf = (note: TaskRow["note"]): NoteResource | null =>
   note ? { id: note.id, userId: note.userId, workspaceId: note.workspaceId, teamId: note.teamId, visibility: note.visibility } : null;
 
-export function resourceOf(row: Pick<TaskRow, "id" | "workspaceId" | "createdById" | "assignedToId" | "status" | "note">): TaskResource {
+export function resourceOf(row: Pick<TaskRow, "id" | "workspaceId" | "createdById" | "assignedToId" | "status" | "note"> & { createdBy?: { deletedAt: Date | null } }): TaskResource {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
     createdById: row.createdById,
     assignedToId: row.assignedToId,
     status: row.status,
+    creatorDeleted: !!row.createdBy?.deletedAt,
     note: noteResourceOf(row.note),
   };
 }

@@ -256,9 +256,12 @@ async function notifyPeople<T extends NotificationType>(
 
 // Removes the INVITATION_RECEIVED notification(s) of these invitations (answered, cancelled or
 // replaced by a resend).
-export async function resolveInvitationNotifications(invitationIds: number[]): Promise<void> {
+export async function resolveInvitationNotifications(
+  invitationIds: number[],
+  db: Prisma.TransactionClient = prisma,
+): Promise<void> {
   if (!invitationIds.length) return;
-  await prisma.$executeRaw`
+  await db.$executeRaw`
     DELETE FROM notifications
     WHERE title = 'INVITATION_RECEIVED'
       AND (CASE WHEN title = 'INVITATION_RECEIVED' THEN (message::jsonb ->> 'invitationId') END)::int = ANY(${invitationIds})`;
@@ -435,11 +438,12 @@ export async function notifyTeamDeleted(
 
 // Workspaces ------------------------------------------------------------------
 
-// After a workspace is deleted: its notifications point nowhere, so they go too.
-export async function removeWorkspaceNotifications(workspaceId: number): Promise<void> {
-  await prisma.$executeRaw`
+// After a workspace is deleted: its notifications point nowhere, so they go too. Compared as text,
+// as createNotifications writes it (quotes inside values are escaped, so only the real key
+// matches): one unreadable row can't make this fail.
+export async function removeWorkspaceNotifications(workspaceId: number, db: Prisma.TransactionClient = prisma): Promise<void> {
+  await db.$executeRaw`
     DELETE FROM notifications
     WHERE note_id IS NULL AND task_id IS NULL
-      AND message LIKE '{%'
-      AND (CASE WHEN message LIKE '{%' THEN (message::jsonb ->> 'workspaceId') END) = ${String(workspaceId)}`;
+      AND message ~ ${`"workspaceId":${Number(workspaceId)}[,}]`}`;
 }

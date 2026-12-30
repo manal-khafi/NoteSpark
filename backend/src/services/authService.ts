@@ -20,7 +20,7 @@ const DEACTIVATED = "This account is deactivated.";
 const DEACTIVATED_BY_ADMIN = "This account was deactivated by an administrator. Contact them to restore access.";
 const GOOGLE_AGAIN = "Please continue with Google again to confirm it’s you.";
 // A Google sign-in used to reactivate an account must be this recent.
-const GOOGLE_REACTIVATION_MAX_AGE_MS = 10 * 60 * 1000;
+export const GOOGLE_REAUTH_MAX_AGE_MS = 10 * 60 * 1000;
 const GOOGLE_FAILED = "Google sign-in failed. Please try again.";
 const NOT_VERIFIED = "Please verify your email address before logging in.";
 
@@ -211,7 +211,7 @@ export async function reactivateWithPassword(input: ReactivateInput): Promise<Au
 async function reactivate(userId: number, method: "password" | "google"): Promise<AuthUser> {
   await prisma.$transaction(async (tx) => {
     const reactivated = await tx.user.updateMany({
-      where: { id: userId, isActive: false, NOT: { deactivatedBy: "admin" } },
+      where: { id: userId, isActive: false, deletedAt: null, NOT: { deactivatedBy: "admin" } },
       data: { isActive: true, deactivatedAt: null, deactivatedBy: null },
     });
     // Only when the account was really deactivated.
@@ -243,7 +243,7 @@ type GoogleProfile = {
 
 // Checks the ID token's signature, expiry, issuer and audience with Google's library.
 // The credential is never logged or stored.
-async function verifyGoogleCredential(credential: string): Promise<GoogleProfile> {
+export async function verifyGoogleCredential(credential: string): Promise<GoogleProfile> {
   const audience = envConfig.googleClientId;
   if (!audience) throw new HttpError(503, "Google sign-in is not available right now.");
 
@@ -278,7 +278,7 @@ export async function loginWithGoogle(input: GoogleInput): Promise<AuthUser> {
 // the one with the same (Google-verified) email address, which then gets linked as usual.
 export async function reactivateWithGoogle(input: GoogleInput): Promise<AuthUser> {
   const google = await verifyGoogleCredential(input.credential);
-  if (!google.issuedAt || Date.now() - google.issuedAt > GOOGLE_REACTIVATION_MAX_AGE_MS) {
+  if (!google.issuedAt || Date.now() - google.issuedAt > GOOGLE_REAUTH_MAX_AGE_MS) {
     throw new HttpError(401, GOOGLE_AGAIN, "GOOGLE_REAUTH_REQUIRED");
   }
   const select = { id: true, isActive: true, deactivatedBy: true } satisfies Prisma.UserSelect;

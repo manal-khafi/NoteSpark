@@ -1,3 +1,4 @@
+import { personName } from "../personName";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../App";
@@ -146,7 +147,7 @@ function NoteCard({ note, onOpen }: { note: NoteListItem; onOpen: () => void }) 
               </span>
             )}
             <span className="note-author" dir="auto">
-              {note.author.name}
+              {personName(note.author.name, tr)}
             </span>
           </span>
         </div>

@@ -153,7 +153,8 @@ Admin routes are under `/api/workspaces/:workspaceId`; the invitee's routes are 
 - **Deleting a team**, in one transaction: every note shared with that team goes back to
   `private` (and loses its team), then the team and its memberships are deleted. Notes of other
   teams are not touched, and the people stay in the workspace. The response says how many notes
-  were made private.
+  were made private. Notes whose author deleted their account are deleted instead (see
+  `ACCOUNT_DATA.md`); admins see how many first (`deletedAuthorNotes` in the team list).
 - A Personal workspace has no teams: its list is empty and every change is 403.
 
 ### Team middleware
@@ -239,7 +240,7 @@ never more visible than its people and its note:
 | **Change the due date** (calendar drag, "Move to...", the panel's date field) | the creator and the assignee | `canChangeTaskDueDate` |
 | **Complete / reopen** | the creator and the assignee | `canChangeTaskStatus` |
 | **Reassign / unassign** | the creator and workspace admins (who can read the task). **Never the assignee**: they can't hand the task on or drop it | `canAssignTask` |
-| **Delete** | the creator, and workspace admins who can read the source note (so never a private note's task or a task without a note, unless they created it) | `canDeleteTask` |
+| **Delete** | the creator, and workspace admins who can read the source note (so never a private note's task or a task without a note, unless they created it). If the creator deleted their account: also the assignee and the source note's author | `canDeleteTask` |
 | Who can be the **assignee** | an active member of the task's workspace (not a deactivated account: 400 `MEMBER_DEACTIVATED`); in a Personal workspace, its owner only. Being able to read the note is **not** needed: they see the task without the note | `canBeTaskAssignee` |
 
 Per role, for a task from a **team note**, created by its author and assigned to a teammate:
@@ -313,6 +314,8 @@ Every route needs a session (`requireAuth`) and only ever acts on the session's 
 | Edit the profile (`PATCH /api/users/me`) | `firstName`, `lastName` (trimmed, 1 to 100 characters), `preferredLanguage` (en, fr, ar) and `aiLevel` (off, local, external) only. Any other field (email, password, `isActive`, avatar...) is refused with 400 | — |
 | Change the password (`POST /api/users/me/password`) | `currentPassword` must match (400 `INVALID_CURRENT_PASSWORD`, no hints); `newPassword` follows the registration rules and must differ from the current one (400 `SAME_PASSWORD`). A Google-only account gets 400 `NO_PASSWORD_SET` and sets one through the reset email instead | 5 per 15 minutes per user |
 | Deactivate the account (`POST /api/users/me/deactivate`) | `password` for password accounts (400 `PASSWORD_INCORRECT`), `confirmEmail` (their own address) for Google-only accounts (400 `CONFIRM_EMAIL_MISMATCH`). Refused with 409 `OWNERSHIP_TRANSFER_REQUIRED` and the list of `workspaces` while they own a team workspace that has other members (`canDeactivateAccount`) | 5 per 15 minutes per user |
+| Download the data (`POST /api/users/me/export`) | `password`, or a fresh Google `credential` for Google-only accounts. See `ACCOUNT_DATA.md` | 5 per 15 minutes per user |
+| Delete the account (`POST /api/users/me/delete`, preview: `GET .../deletion-preview`) | the same, and `confirm` must be `DELETE`. Refused with 409 `OWNERSHIP_TRANSFER_REQUIRED` like a deactivation. Permanent. See `ACCOUNT_DATA.md` | 5 per 15 minutes per user |
 | Reactivate (`POST /api/auth/reactivate`, no session) | `email` and `password`; wrong credentials get the login error (401). Only accounts the user deactivated themselves (`canReactivateAccount`; otherwise 403 `ACCOUNT_DEACTIVATED_BY_ADMIN`). Logs in | 10 per 15 minutes per IP, like login |
 | Reactivate with Google (`POST /api/auth/google/reactivate`, no session) | A Google ID token issued in the last 10 minutes (401 `GOOGLE_REAUTH_REQUIRED` otherwise), verified with Google again; same rules, then signs in like `POST /api/auth/google` | 10 per 15 minutes per IP |
 
@@ -391,7 +394,7 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | members | `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT`, `MEMBER_ROLE_CHANGED` | joining through an invitation (not if already a member); an admin removing someone; leaving; a role change (not the same role again) |
 | teams | `TEAM_CREATED`, `TEAM_UPDATED`, `TEAM_DELETED`, `TEAM_MEMBER_ADDED`, `TEAM_MEMBER_REMOVED`, `TEAM_ROLE_CHANGED` | the team actions (a rename to the same name or the same team role writes nothing; leaving a team yourself is recorded) |
 | invitations | `INVITATION_CREATED`, `INVITATION_RESENT`, `INVITATION_CANCELLED`, `INVITATION_ACCEPTED`, `INVITATION_DECLINED` | one entry per invitation created (not for members or pending invitations), resent, cancelled, accepted (also when already a member) or declined |
-| account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account |
+| account | `USER_REGISTERED`, `EMAIL_VERIFIED`, `PASSWORD_CHANGED`, `PASSWORD_RESET`, `ACCOUNT_DEACTIVATED`, `ACCOUNT_REACTIVATED`, `GOOGLE_LINKED`, `ACCOUNT_DELETED` | registering (password or Google); the address becoming verified (link, Google or password reset); changing or resetting the password; deactivating; reactivating (only if it was deactivated); linking Google to an existing account; deleting the account (nameless, shown nowhere) |
 | notes | `NOTE_CREATED`, `NOTE_DELETED`, `NOTE_VISIBILITY_CHANGED` | **team notes only** (never private ones): creating a team note, deleting one, and any visibility change to or from a team. Metadata: `noteId`, a `noteTitle` snapshot (addresses and links hidden), team ids and names, from/to visibility; **never content**. Edits, pins and archives are not recorded. `NOTE_UPDATED`, `NOTE_SHARED`, `NOTE_ARCHIVED`, `NOTE_RESTORED` stay reserved and unused |
 | tasks | `TASK_CREATED`, `TASK_ASSIGNED`, `TASK_COMPLETED`, `TASK_DELETED` | **tasks of team notes only** (never a private note's task or a task without a note): creating, reassigning (to someone or nobody), completing, deleting. Metadata: `taskId`, a `taskTitle` snapshot (addresses and links hidden), `noteId`, the assignee as target; **never the description**. Edits and reopening are not recorded; `TASK_UPDATED` and `TASK_REOPENED` stay reserved |
 | tags | `TAG_*` | **never recorded**: tags are personal, so admins must not see them (the names stay reserved and unused) |
@@ -453,7 +456,9 @@ Actions (`AUDIT_ACTIONS` in `src/types/auditTypes.ts`):
 | New password equal to the current one | 400 `SAME_PASSWORD` |
 | Changing the password of a Google-only account | 400 `NO_PASSWORD_SET` |
 | Deactivating: wrong password / wrong typed email | 400 `PASSWORD_INCORRECT` / `CONFIRM_EMAIL_MISMATCH` |
-| Deactivating while owning a team workspace with other members | 409 `OWNERSHIP_TRANSFER_REQUIRED` (+ `workspaces`) |
+| Exporting or deleting without a fresh Google sign-in / with another Google account | 400 `GOOGLE_REAUTH_REQUIRED` / `GOOGLE_ACCOUNT_MISMATCH` |
+| Deleting the account without typing `DELETE` | 400 `Type DELETE to confirm.` |
+| Deactivating or deleting while owning a team workspace with other members | 409 `OWNERSHIP_TRANSFER_REQUIRED` (+ `workspaces`) |
 | Logging in to a deactivated account (right credentials only) | 403 `ACCOUNT_DEACTIVATED` (+ `canReactivate`) |
 | Reactivating an account an administrator deactivated | 403 `ACCOUNT_DEACTIVATED_BY_ADMIN` |
 | Reactivating with Google using an old Google sign-in | 401 `GOOGLE_REAUTH_REQUIRED` |

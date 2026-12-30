@@ -20,3 +20,16 @@ export type UserProfile = {
 
 // A team workspace that stops the deactivation (409 OWNERSHIP_TRANSFER_REQUIRED).
 export type BlockingWorkspace = { id: number; name: string };
+
+// GET /api/users/me/deletion-preview: what deleting the account would do.
+export type DeletionPreview = {
+  // Team workspaces they own that still have other members: the deletion is refused.
+  blockingWorkspaces: BlockingWorkspace[];
+  // Team workspaces with nobody else, deleted with the account (the Personal space always is).
+  deletedWorkspaces: { id: number; name: string; otherPeoplesNotes: number }[];
+  // In the workspaces that stay:
+  privateNotesDeleted: number;
+  teamNotesKept: number;
+  tasksDeleted: number;
+  tasksKept: number;
+};

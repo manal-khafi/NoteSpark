@@ -11,6 +11,7 @@ import * as userService from "./services/userService";
 import type { Language } from "./types/authTypes";
 import type { BlockingWorkspace, UserProfile } from "./types/userTypes";
 import { AccountActivity } from "./ActivityLog";
+import { DeleteAccount, ExportData } from "./AccountData";
 import InstallApp from "./pwa/InstallApp";
 
 // Settings for a real account (server session): profile, password, language and deactivation.
@@ -497,6 +498,7 @@ function AccountSection({ profile }: { profile: UserProfile }) {
       </div>
       <InstallApp />
       <AccountActivity />
+      <ExportData profile={profile} />
       {blockers && <OwnershipBlockers blockers={blockers} />}
       <div className="settings-danger-zone">
         <span className="eyebrow">{t("DANGER ZONE")}</span>
@@ -510,6 +512,7 @@ function AccountSection({ profile }: { profile: UserProfile }) {
           {t("Deactivate my account")}
         </button>
       </div>
+      <DeleteAccount profile={profile} />
       {open && (
         <Dialog
           title={t("Deactivate your account?")}
@@ -581,7 +584,7 @@ function AccountSection({ profile }: { profile: UserProfile }) {
   );
 }
 
-function OwnershipBlockers({ blockers }: { blockers: BlockingWorkspace[] }) {
+export function OwnershipBlockers({ blockers }: { blockers: BlockingWorkspace[] }) {
   return (
     <div className="settings-owner-block" role="alert">
       <strong>{t("Transfer ownership before you go.")}</strong>

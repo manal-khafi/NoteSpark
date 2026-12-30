@@ -35,6 +35,7 @@ async function main() {
   const { createShutdown } = await import("./utils/shutdown");
   const { scheduleNotificationCleanup } = await import("./services/notificationService");
   const { scheduleAuditCleanup } = await import("./services/auditService");
+  const { scheduleLeftoverCleanup } = await import("./services/accountDeletionService");
   const { scheduleDueSoonReminders } = await import("./services/taskService");
 
   const timers = [
@@ -44,6 +45,8 @@ async function main() {
     scheduleAuditCleanup(),
     // Reminds assignees of open tasks due today or tomorrow, now and then every hour.
     scheduleDueSoonReminders(),
+    // Deletes what deleted accounts left behind once nobody can read it, now and then every 24 hours.
+    scheduleLeftoverCleanup(),
   ];
 
   const port = Number(process.env.PORT) || 4000;

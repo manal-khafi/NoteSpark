@@ -157,6 +157,8 @@ function perUserPasswordLimiter() {
 }
 export const changePasswordLimiter = perUserPasswordLimiter();
 export const deactivateLimiter = perUserPasswordLimiter();
+export const exportLimiter = perUserPasswordLimiter();
+export const deleteAccountLimiter = perUserPasswordLimiter();
 
 // Reactivating an account: like login, 10 per 15 minutes per IP.
 function reactivationLimiter() {

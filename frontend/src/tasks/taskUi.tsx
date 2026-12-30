@@ -1,3 +1,4 @@
+import { personName } from "../personName";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon } from "../App";
@@ -69,7 +70,7 @@ export function PersonBadge({ person, empty }: { person: TaskPerson | null; empt
       <span className="avatar small" aria-hidden="true">
         {initials(person.name)}
       </span>
-      <span dir="auto">{person.name}</span>
+      <span dir="auto">{personName(person.name, tr)}</span>
       {person.deactivated && <span className="task-deactivated">{tr("Deactivated")}</span>}
     </span>
   );

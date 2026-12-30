@@ -6,6 +6,8 @@ export type Team = {
   name: string;
   memberCount: number;
   myRole: TeamRole | null;
+  // Admins only: notes of this team whose authors deleted their account (deleted with the team).
+  deletedAuthorNotes?: number;
   createdAt: string;
 };
 

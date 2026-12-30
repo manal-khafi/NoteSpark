@@ -6,6 +6,9 @@ export type TeamSummary = {
   name: string;
   memberCount: number;
   myRole: TeamRole | null;
+  // Admins only, when there are any: the team's notes whose authors deleted their account. They
+  // are deleted with the team, since nobody could read them as private notes.
+  deletedAuthorNotes?: number;
   createdAt: Date;
 };
 

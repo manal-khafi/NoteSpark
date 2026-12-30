@@ -1,3 +1,4 @@
+import { personName } from "../personName";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Icon, type IconName } from "../App";
 import { ActivityItem } from "../ActivityLog";
@@ -570,7 +571,7 @@ function NoteList({ notes, onOpen }: { notes: DashboardNote[]; onOpen: (noteId: 
             </span>
             <span className="dash-muted">
               {tr(NOTE_TYPE_LABELS[note.noteType])} · {note.visibility === "team" ? (note.team?.name ?? tr("Team")) : tr("Private")} ·{" "}
-              <span dir="auto">{note.author.name}</span> · {relativeTime(note.updatedAt)}
+              <span dir="auto">{personName(note.author.name, tr)}</span> · {relativeTime(note.updatedAt)}
             </span>
           </button>
           {note.tags.length > 0 && (

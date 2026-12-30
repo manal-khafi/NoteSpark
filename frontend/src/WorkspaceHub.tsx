@@ -176,6 +176,7 @@ type Hub = {
   reactivate: (input: { email: string; password: string } | { credential: string }) => Promise<string>;
   // After the account was deactivated in Settings: back to the login screen with a message.
   finishDeactivation: () => void;
+  finishDeletion: () => void;
   // A message for the login screen (for example after deactivating).
   authNotice: string;
   // Saving the interface language to the account (server sessions only).
@@ -819,6 +820,9 @@ export default function WorkspaceHub({
           "Your account is deactivated. Your data is kept: log in again any time to reactivate it.",
         ),
       );
+    },
+    finishDeletion: () => {
+      void ctx.signOut().then(() => setAuthNotice("Your account was permanently deleted."));
     },
     authenticate,
     verifyToken: verifyEmailToken,

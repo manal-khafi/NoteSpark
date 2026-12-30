@@ -1,3 +1,4 @@
+import { personName } from "./personName";
 import { t } from "./i18n";
 import { AI_LEVEL_LABELS, parseAiLevel } from "./aiLevel";
 import type { AuditEntry } from "./types/auditTypes";
@@ -32,8 +33,8 @@ const text = (value: unknown) => (typeof value === "string" && value ? value : "
 
 export function auditSentence(entry: AuditEntry): string {
   const m = entry.metadata;
-  const actor = entry.actor.name || t("Someone");
-  const target = entry.target.name || t("someone");
+  const actor = personName(entry.actor.name, t) || t("Someone");
+  const target = personName(entry.target.name ?? "", t) || t("someone");
   const team = text(m.teamName);
   switch (entry.action) {
     case "WORKSPACE_CREATED":
@@ -61,7 +62,9 @@ export function auditSentence(entry: AuditEntry): string {
     case "MEMBER_REMOVED":
       return t("{actor} removed {target} from the workspace", { actor, target });
     case "MEMBER_LEFT":
-      return t("{actor} left the workspace", { actor });
+      return m.accountDeleted
+        ? t("A member deleted their account and left the workspace")
+        : t("{actor} left the workspace", { actor });
     case "MEMBER_ROLE_CHANGED":
       return t("{actor} changed {target}’s role to {role}", { actor, target, role: workspaceRole(m.toRole) });
     case "TEAM_CREATED":
@@ -79,11 +82,11 @@ export function auditSentence(entry: AuditEntry): string {
     case "TEAM_ROLE_CHANGED":
       return t("{actor} made {target} {role} of {team}", { actor, target, role: teamRole(m.toRole), team });
     case "INVITATION_CREATED":
-      return t("{actor} invited {email} as {role}", { actor, email: text(m.email), role: workspaceRole(m.role) });
+      return t("{actor} invited {email} as {role}", { actor, email: personName(text(m.email), t), role: workspaceRole(m.role) });
     case "INVITATION_RESENT":
-      return t("{actor} resent the invitation to {email}", { actor, email: text(m.email) });
+      return t("{actor} resent the invitation to {email}", { actor, email: personName(text(m.email), t) });
     case "INVITATION_CANCELLED":
-      return t("{actor} cancelled the invitation to {email}", { actor, email: text(m.email) });
+      return t("{actor} cancelled the invitation to {email}", { actor, email: personName(text(m.email), t) });
     case "INVITATION_ACCEPTED":
       return m.alreadyMember
         ? t("{actor} accepted an invitation (already a member)", { actor })

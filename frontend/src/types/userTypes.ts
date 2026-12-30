@@ -24,3 +24,16 @@ export type BlockingWorkspace = { id: number; name: string };
 
 // Password accounts confirm with their password; Google-only accounts type their email.
 export type DeactivateInput = { password: string } | { confirmEmail: string };
+
+// Exporting or deleting: the password, or a fresh Google credential for an account without one.
+export type IdentityInput = { password: string } | { credential: string };
+
+// What deleting the account would do, from GET /api/users/me/deletion-preview.
+export type DeletionPreview = {
+  blockingWorkspaces: BlockingWorkspace[];
+  deletedWorkspaces: { id: number; name: string; otherPeoplesNotes: number }[];
+  privateNotesDeleted: number;
+  teamNotesKept: number;
+  tasksDeleted: number;
+  tasksKept: number;
+};

@@ -44,6 +44,8 @@ export type TaskResource = {
   createdById: number;
   assignedToId: number | null;
   status: TaskStatus;
+  // The creator deleted their account, so they can't manage it any more.
+  creatorDeleted?: boolean;
   note: NoteResource | null;
 };
 

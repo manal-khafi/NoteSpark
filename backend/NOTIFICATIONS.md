@@ -71,3 +71,7 @@ for (const userId of notificationRecipients([assigneeId], access.userId)) {
 `scheduleNotificationCleanup()` (started in `src/server.ts`) deletes read notifications older
 than 90 days at startup and then every 24 hours (`setInterval(...).unref()`). Unread
 notifications are kept whatever their age.
+
+When someone deletes their account, their notifications are deleted and their name is replaced in
+other people's. A new payload field that holds a person's name must be added to `NAME_FIELDS` in
+`src/services/accountDeletionService.ts` (see `ACCOUNT_DATA.md`).

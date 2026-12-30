@@ -90,4 +90,6 @@ from `tagService.ts`. See `TAGS.md`.
 
 `scheduleAuditCleanup()` (started in `src/server.ts`) deletes entries older than 365 days at
 startup and then every 24 hours (`setInterval(...).unref()`). Nothing else edits or deletes an
-entry, except the database cascade when a workspace is deleted.
+entry, except the database cascade when a workspace is deleted, and an account deletion, which
+removes the person's name and address from entries and deletes their account events (see
+`ACCOUNT_DATA.md`).

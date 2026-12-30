@@ -107,6 +107,7 @@ date as `today` where you have it; the default is the server's UTC date.
 | Note made private / team deleted | kept with their assignee; people who can't read the note anymore see it hidden |
 | Member leaves or is removed | their assigned tasks in that workspace become unassigned, in the same transaction; their task notifications there are removed; tasks they created stay |
 | Account deactivated | keeps its tasks; shown as deactivated; can't be given new ones; no reminders |
+| Account deleted | their assigned tasks become unassigned; tasks they created stay if someone else can read them, by "Deleted user", and are deleted otherwise (`ACCOUNT_DATA.md`) |
 | Workspace deleted | its tasks are deleted |
 
 ## Notes list

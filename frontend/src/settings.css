@@ -744,3 +744,57 @@ html[dir="rtl"] .note-card h3 {
 .ai-level-note strong {
   color: #023047;
 }
+
+/* Account data: download and permanent deletion. */
+.settings-data {
+  border: 1px solid #dce5ea;
+  border-radius: 10px;
+  padding: 25px;
+  margin: 25px 0;
+}
+.settings-data h3 {
+  font-size: 17px;
+}
+.settings-data > p {
+  margin: 8px 0 16px;
+  font-size: 12px;
+  line-height: 1.8;
+  color: #526b7a;
+}
+.settings-data > p:last-child {
+  margin: 8px 0 0;
+}
+.settings-data > p:empty {
+  display: none;
+}
+.settings-delete {
+  margin-top: 20px;
+}
+.settings-consequences {
+  padding: 14px 16px;
+  border-radius: 8px;
+  background: #f5f8fa;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.settings-consequences ul {
+  margin: 4px 0 12px;
+  padding-inline-start: 18px;
+  list-style: disc;
+}
+.settings-irreversible {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border: 1px solid #efc4b8;
+  border-inline-start: 4px solid #b9472e;
+  border-radius: 8px;
+  background: #fff8f6;
+  color: #8f2f1b;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.settings-irreversible span {
+  color: #526b7a;
+}

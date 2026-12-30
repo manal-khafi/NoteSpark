@@ -44,8 +44,17 @@ export async function listTeams(access: WorkspaceAccess): Promise<TeamSummary[]>
     orderBy: [{ name: "asc" }, { id: "asc" }],
     select: { id: true, name: true, createdAt: true, _count: { select: { members: true } } },
   });
+  const orphans = isAdmin(access)
+    ? await prisma.note.groupBy({
+        by: ["teamId"],
+        where: { workspaceId: access.workspaceId, teamId: { not: null }, user: { deletedAt: { not: null } } },
+        _count: { _all: true },
+      })
+    : [];
+  const orphansOf = (teamId: number) => orphans.find((row) => row.teamId === teamId)?._count._all ?? 0;
   return teams.map(({ _count, ...team }) => ({
     ...team,
+    ...(orphansOf(team.id) ? { deletedAuthorNotes: orphansOf(team.id) } : {}),
     memberCount: _count.members,
     myRole: access.teams.find((t) => t.teamId === team.id)?.role ?? null,
   }));
@@ -140,7 +149,8 @@ export async function renameTeam(access: WorkspaceAccess, teamId: number, name: 
 }
 
 // Notes shared with the team go back to private (and lose the team) first, then the team and
-// its memberships are deleted. Notes of other teams are not touched.
+// its memberships are deleted. Notes of other teams are not touched. Notes whose author deleted
+// their account are deleted instead: as private notes nobody could ever read them.
 export async function deleteTeam(access: WorkspaceAccess, teamId: number): Promise<{ notesMadePrivate: number }> {
   const deleted = await prisma.$transaction(async (tx) => {
     const fresh = await lockWorkspaceAccess(tx, access);
@@ -148,6 +158,9 @@ export async function deleteTeam(access: WorkspaceAccess, teamId: number): Promi
     assertCanManageTeams(fresh);
     const name = await teamName(tx, team.id);
     const members = await tx.teamMember.findMany({ where: { teamId: team.id }, select: { userId: true } });
+    const orphans = await tx.note.deleteMany({
+      where: { teamId: team.id, workspaceId: fresh.workspaceId, user: { deletedAt: { not: null } } },
+    });
     const notes = await tx.note.updateMany({
       where: { teamId: team.id, workspaceId: fresh.workspaceId },
       data: { visibility: "private", teamId: null },
@@ -160,7 +173,7 @@ export async function deleteTeam(access: WorkspaceAccess, teamId: number): Promi
         action: "TEAM_DELETED",
         entityType: "team",
         entityId: team.id,
-        metadata: { teamId: team.id, teamName: name, memberCount: members.length, notesMadePrivate: notes.count },
+        metadata: { teamId: team.id, teamName: name, memberCount: members.length, notesMadePrivate: notes.count, ...(orphans.count ? { notesDeleted: orphans.count } : {}) },
       },
       tx,
     );

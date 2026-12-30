@@ -266,6 +266,29 @@ describe("POST /transfer-ownership", () => {
     expect(await roleOf(ws.id, target)).toEqual({ role: "admin", isOwner: true });
   });
 
+  // The way out for an owner who wants to close their account: no deactivated member blocks it.
+  it("an owner with only deactivated members can't transfer to them, but can remove them and is then unblocked", async () => {
+    const owner = await fx.makeUser("stuck-owner");
+    const gone = await fx.makeUser("gone");
+    const goneAdmin = await fx.makeUser("gone-admin");
+    const ws = await fx.makeWorkspace(owner.id);
+    await fx.addMember(ws.id, gone.id);
+    await fx.addMember(ws.id, goneAdmin.id, "admin");
+    for (const user of [gone, goneAdmin]) {
+      expect((await call(user).post("/api/users/me/deactivate", { password: PASSWORD })).status).toBe(204);
+    }
+    const base = `/api/workspaces/${ws.id}`;
+    const transfer = await call(owner).post(`${base}/transfer-ownership`, { userId: gone.id, password: PASSWORD });
+    expect(transfer.status).toBe(400);
+    expect(transfer.body.code).toBe("MEMBER_DEACTIVATED");
+    const blocked = await call(owner).post("/api/users/me/deactivate", { password: PASSWORD });
+    expect(blocked.body.code).toBe("OWNERSHIP_TRANSFER_REQUIRED");
+
+    for (const user of [gone, goneAdmin]) expect((await call(owner).delete(`${base}/members/${user.id}`)).status).toBe(204);
+    expect(await prisma.workspaceMember.count({ where: { workspaceId: ws.id } })).toBe(1);
+    expect((await call(owner).post("/api/users/me/deactivate", { password: PASSWORD })).status).toBe(204);
+  });
+
   it("refuses a target who already owns 10 team workspaces", async () => {
     const { owner, other, ws, base } = await setup();
     for (let i = 0; i < 10; i++) await fx.makeWorkspace(other.id);

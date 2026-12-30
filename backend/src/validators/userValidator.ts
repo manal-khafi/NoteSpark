@@ -51,6 +51,22 @@ export const deactivateSchema = z.strictObject(
   { error: "Invalid request." },
 );
 
+// Exporting or deleting: the password, or a fresh Google credential for an account without one.
+const identity = {
+  password: z.string().max(1024).optional(),
+  credential: z.string().max(10_000).optional(),
+};
+export const confirmIdentitySchema = z.strictObject(identity, { error: "Invalid request." });
+
+export const DELETE_WORD = "DELETE";
+// The word is the same in every language, typed exactly.
+export const deleteAccountSchema = z.strictObject(
+  { ...identity, confirm: z.literal(DELETE_WORD, { error: "Type DELETE to confirm." }) },
+  { error: "Invalid request." },
+);
+
+export type ConfirmIdentityInput = z.infer<typeof confirmIdentitySchema>;
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 export type UpdateProfileInput = z.infer<typeof updateProfileSchema>;
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type DeactivateInput = z.infer<typeof deactivateSchema>;
