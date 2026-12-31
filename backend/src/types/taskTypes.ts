@@ -13,6 +13,11 @@ export const TASK_SORTS = ["dueDate", "createdAt", "title", "completedAt"] as co
 export type TaskSort = (typeof TASK_SORTS)[number];
 export type SortOrder = "asc" | "desc";
 
+// The board's columns. Doing is an open task with a startedAt, so everything about open tasks
+// (reminders, counts, limits, filters) includes it. A completed task is always in Done.
+export const TASK_COLUMNS = ["todo", "doing", "done"] as const;
+export type TaskColumn = (typeof TASK_COLUMNS)[number];
+
 // A person on a task: display name, and whether the account is deactivated (it keeps its tasks).
 export type TaskPerson = { id: number; name: string; deactivated: boolean };
 
@@ -26,6 +31,7 @@ export type TaskListItem = {
   id: number;
   title: string;
   status: TaskStatus;
+  column: TaskColumn;
   // A calendar date, YYYY-MM-DD, or null.
   dueDate: string | null;
   isOverdue: boolean;
@@ -56,4 +62,5 @@ export type MyTaskSummary = {
   next: TaskListItem[];
 };
 
-export type TaskPage = { tasks: TaskListItem[]; nextCursor: string | null; counts: TaskCounts };
+// total: how many match every filter, only when one column is asked for.
+export type TaskPage = { tasks: TaskListItem[]; nextCursor: string | null; counts: TaskCounts; total?: number };

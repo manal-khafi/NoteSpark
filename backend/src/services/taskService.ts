@@ -18,6 +18,7 @@ import {
   OPEN_TASK_LIMIT,
   type MyTaskSummary,
   type SortOrder,
+  type TaskColumn,
   type TaskCounts,
   type TaskDetail,
   type TaskListItem,
@@ -97,6 +98,7 @@ const taskSelect = {
   title: true,
   status: true,
   dueDate: true,
+  startedAt: true,
   completedAt: true,
   createdAt: true,
   updatedAt: true,
@@ -109,6 +111,15 @@ const detailSelect = { ...taskSelect, description: true, completedBy: { select: 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof taskSelect }>;
 type DetailRow = Prisma.TaskGetPayload<{ select: typeof detailSelect }>;
 type PersonRow = { id: number; firstName: string; lastName: string; isActive: boolean; deletedAt: Date | null };
+
+// The task's column on the board, always from these two (never stored).
+export const columnOf = (task: { status: TaskStatus; startedAt: Date | null }): TaskColumn =>
+  task.status === "completed" ? "done" : task.startedAt ? "doing" : "todo";
+const columnWhere: Record<TaskColumn, Prisma.TaskWhereInput> = {
+  todo: { status: "open", startedAt: null },
+  doing: { status: "open", startedAt: { not: null } },
+  done: { status: "completed" },
+};
 
 const personOf = (row: PersonRow): TaskPerson => ({
   id: row.id,
@@ -141,6 +152,7 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
     id: row.id,
     title: row.title,
     status: row.status,
+    column: columnOf(row),
     dueDate: due,
     isOverdue: open && due !== null && due < today,
     isDueToday: open && due === today,
@@ -315,8 +327,11 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     if (input.dueDate !== undefined && !canChangeTaskDueDate(fresh, task)) {
       throw new HttpError(403, TASK_DUE_DATE_FORBIDDEN, "TASK_DUE_DATE_FORBIDDEN");
     }
-    const statusChanged = input.status !== undefined && input.status !== row.status;
-    if (input.status !== undefined && !canChangeTaskStatus(fresh, task)) {
+    // A move on the board, or the checkbox: completing goes to Done and reopening to To do.
+    const column = columnOf(row);
+    const target = input.column ?? (input.status === undefined || input.status === row.status ? column : input.status === "completed" ? "done" : "todo");
+    const statusChanged = (target === "done") !== (column === "done");
+    if ((input.status !== undefined || input.column !== undefined) && !canChangeTaskStatus(fresh, task)) {
       throw new HttpError(403, TASK_STATUS_FORBIDDEN, "TASK_STATUS_FORBIDDEN");
     }
     const assigneeChanged = input.assignedToId !== undefined && input.assignedToId !== row.assignedToId;
@@ -333,7 +348,7 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     if (assigneeChanged && input.assignedToId) await assertTaskAssignee(fresh, input.assignedToId, tx);
 
     const dueChanged = input.dueDate !== undefined && input.dueDate !== currentDue;
-    const completing = statusChanged && input.status === "completed";
+    const completing = statusChanged && target === "done";
     const data: Prisma.TaskUncheckedUpdateInput = {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
@@ -342,6 +357,8 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
       ...(assigneeChanged ? { assignedToId: input.assignedToId ?? null } : {}),
       // A new due date or a new assignee: the reminder can be sent again.
       ...(dueChanged || assigneeChanged ? { dueSoonNotifiedFor: null } : {}),
+      // Only a task in Doing has a start date: since when it is there.
+      ...(target !== column ? { startedAt: target === "doing" ? new Date() : null } : {}),
       ...(statusChanged
         ? completing
           ? { status: "completed" as TaskStatus, completedAt: new Date(), completedById: fresh.userId }
@@ -481,7 +498,8 @@ export async function listTasks(access: WorkspaceAccess, query: ListTasksQuery):
   const countsPromise = countsFor(where, today);
 
   const list = [...where];
-  if (query.status !== "all") list.push({ status: query.status });
+  if (query.column) list.push(columnWhere[query.column]);
+  else if (query.status !== "all") list.push({ status: query.status });
   if (query.overdue !== undefined) {
     list.push(
       query.overdue
@@ -492,17 +510,20 @@ export async function listTasks(access: WorkspaceAccess, query: ListTasksQuery):
   if (query.dueToday !== undefined) {
     list.push(query.dueToday ? { status: "open", dueDate: dayDate(today) } : { NOT: { status: "open", dueDate: dayDate(today) } });
   }
+  const totalPromise = query.column ? prisma.task.count({ where: { AND: [...list] } }) : undefined;
   if (query.cursor) list.push(afterCursor(decodeCursor(query.cursor, query.sort, query.order), query.sort, query.order));
 
-  const [rows, counts] = await Promise.all([
+  const [rows, counts, total] = await Promise.all([
     prisma.task.findMany({ where: { AND: list }, orderBy: orderBy(query.sort, query.order), take: query.limit + 1, select: taskSelect }),
     countsPromise,
+    totalPromise,
   ]);
   const page = rows.slice(0, query.limit);
   return {
     tasks: page.map((row) => toItem(access, row, today)),
     nextCursor: rows.length > query.limit ? encodeCursor(query.sort, query.order, page[page.length - 1]) : null,
     counts,
+    ...(total === undefined ? {} : { total }),
   };
 }
 

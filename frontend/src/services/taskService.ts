@@ -1,7 +1,7 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
-import type { TaskChanges, TaskDetail, TaskFilters, TaskInput, TaskItem, TaskPage } from "../types/taskTypes";
-import { TASK_PAGE_SIZE, TASK_SEARCH_MIN } from "../types/taskTypes";
+import type { TaskChanges, TaskColumn, TaskDetail, TaskFilters, TaskInput, TaskItem, TaskPage } from "../types/taskTypes";
+import { TASK_PAGE_MAX, TASK_PAGE_SIZE, TASK_SEARCH_MIN } from "../types/taskTypes";
 
 // Tasks of a workspace. The session cookie identifies the caller; the server decides what each
 // person can see and change (backend/ACCESS_RULES.md, Tasks).
@@ -41,6 +41,22 @@ export async function listTasks(
   signal?: AbortSignal,
 ): Promise<TaskPage> {
   const { data } = await api.get<TaskPage>(`${base(workspaceId)}/tasks`, { params: filterParams(filters, cursor), signal });
+  return data;
+}
+
+// One column of the board, with the page's filters. The status filter and the sort don't apply: a
+// column has its own. count: how many cards are already shown (a reload keeps them).
+export async function listColumn(
+  workspaceId: number,
+  filters: TaskFilters,
+  column: TaskColumn,
+  cursor: string | null,
+  count = 0,
+  signal?: AbortSignal,
+): Promise<TaskPage> {
+  const limit = Math.min(Math.max(count, TASK_PAGE_SIZE), TASK_PAGE_MAX);
+  const { status: _status, ...params } = filterParams({ ...filters, sort: column === "done" ? "completedAt" : "dueDate" }, cursor, limit);
+  const { data } = await api.get<TaskPage>(`${base(workspaceId)}/tasks`, { params: { ...params, column }, signal });
   return data;
 }
 

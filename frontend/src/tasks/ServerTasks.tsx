@@ -8,7 +8,8 @@ import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
 import { DEFAULT_TASK_FILTERS, TASK_SEARCH_MAX, TASK_SEARCH_MIN } from "../types/taskTypes";
 import type { TaskCounts, TaskDetail, TaskFilters, TaskItem, TaskSort } from "../types/taskTypes";
-import { DueBadge, PersonBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
+import TaskBoard from "./TaskBoard";
+import { DoingBadge, DueBadge, PersonBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
 
 // The Tasks page for real accounts: one list of the tasks I can see, with filters as removable
 // chips, header counts, a side panel and a create dialog. The demo keeps its tasks in App.tsx.
@@ -21,6 +22,17 @@ const SORT_LABELS: Record<TaskSort, string> = {
   title: "Title (A to Z)",
   completedAt: "Recently completed",
 };
+
+// List or board, remembered on this device (storage can be blocked: then only until a reload).
+type View = "list" | "board";
+const VIEW_KEY = "notespark-task-view";
+function readView(): View {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "board" ? "board" : "list";
+  } catch {
+    return "list";
+  }
+}
 
 type Chip = { key: string; label: string; remove: () => void };
 
@@ -45,6 +57,18 @@ export default function ServerTasks({
   const personal = hub.space.personal;
   const ids = { search: useId(), status: useId(), assignee: useId(), creator: useId(), note: useId(), due: useId(), from: useId(), to: useId(), sort: useId() };
   const [filters, setFilters] = useState<TaskFilters>(DEFAULT_TASK_FILTERS);
+  const [view, setView] = useState<View>(readView);
+  const board = view === "board";
+  const [boardKey, setBoardKey] = useState(0);
+  const showView = (next: View) => {
+    setView(next);
+    if (next === "list") setTasks(null);
+    try {
+      localStorage.setItem(VIEW_KEY, next);
+    } catch {
+      // Not remembered.
+    }
+  };
   const [text, setText] = useState("");
   const [tasks, setTasks] = useState<TaskItem[] | null>(null);
   const [counts, setCounts] = useState<TaskCounts | null>(null);
@@ -61,6 +85,8 @@ export default function ServerTasks({
 
   const load = useCallback(async () => {
     request.current?.abort();
+    // The board loads its own columns.
+    if (board) return setBoardKey((key) => key + 1);
     const controller = new AbortController();
     request.current = controller;
     setError("");
@@ -73,7 +99,7 @@ export default function ServerTasks({
     } catch (e) {
       if (!controller.signal.aborted) setError(taskService.taskErrorMessage(e));
     }
-  }, [workspaceId, filters]);
+  }, [workspaceId, filters, board]);
 
   useEffect(() => {
     void load();
@@ -157,7 +183,8 @@ export default function ServerTasks({
 
   const chips: Chip[] = [
     ...(filters.q ? [{ key: "q", label: tr("Search: “{p0}”", { p0: filters.q }), remove: () => { setText(""); set({ q: "" }); } }] : []),
-    ...(filters.status !== "open"
+    // The board has its own columns instead of the status filter.
+    ...(!board && filters.status !== "open"
       ? [{ key: "status", label: tr(filters.status === "completed" ? "Completed" : "Open and completed"), remove: () => set({ status: "open" }) }]
       : []),
     ...(filters.assignee !== ""
@@ -245,18 +272,29 @@ export default function ServerTasks({
           <Icon name="check" size={15} />
           {tr("My tasks")}
         </button>
+        <div className="task-view-switch" role="group" aria-label={tr("View")}>
+          {(["list", "board"] as const).map((option) => (
+            <button key={option} type="button" className="button" aria-pressed={view === option} onClick={() => showView(option)}>
+              {tr(option === "list" ? "List" : "Board")}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="page-toolbar task-toolbar">
         <div className="filter-group">
-          <label htmlFor={ids.status} className="sr-only">
-            {tr("Task status")}
-          </label>
-          <select id={ids.status} value={filters.status} onChange={(e) => set({ status: e.target.value as TaskFilters["status"] })}>
-            <option value="open">{tr("Open")}</option>
-            <option value="completed">{tr("Completed")}</option>
-            <option value="all">{tr("Open and completed")}</option>
-          </select>
+          {!board && (
+            <>
+              <label htmlFor={ids.status} className="sr-only">
+                {tr("Task status")}
+              </label>
+              <select id={ids.status} value={filters.status} onChange={(e) => set({ status: e.target.value as TaskFilters["status"] })}>
+                <option value="open">{tr("Open")}</option>
+                <option value="completed">{tr("Completed")}</option>
+                <option value="all">{tr("Open and completed")}</option>
+              </select>
+            </>
+          )}
           {!personal && (
             <>
               <label htmlFor={ids.assignee} className="sr-only">
@@ -334,16 +372,20 @@ export default function ServerTasks({
             <label htmlFor={ids.to}>{tr("to")}</label>
             <input id={ids.to} type="date" value={filters.dueTo} min={filters.dueFrom || undefined} onChange={(e) => set({ dueTo: e.target.value })} />
           </span>
-          <label htmlFor={ids.sort} className="sr-only">
-            {tr("Sort tasks")}
-          </label>
-          <select id={ids.sort} value={filters.sort} onChange={(e) => set({ sort: e.target.value as TaskSort })}>
-            {(Object.keys(SORT_LABELS) as TaskSort[]).map((sort) => (
-              <option key={sort} value={sort}>
-                {tr(SORT_LABELS[sort])}
-              </option>
-            ))}
-          </select>
+          {!board && (
+            <>
+              <label htmlFor={ids.sort} className="sr-only">
+                {tr("Sort tasks")}
+              </label>
+              <select id={ids.sort} value={filters.sort} onChange={(e) => set({ sort: e.target.value as TaskSort })}>
+                {(Object.keys(SORT_LABELS) as TaskSort[]).map((sort) => (
+                  <option key={sort} value={sort}>
+                    {tr(SORT_LABELS[sort])}
+                  </option>
+                ))}
+              </select>
+            </>
+          )}
         </div>
       </div>
 
@@ -372,7 +414,16 @@ export default function ServerTasks({
         </div>
       )}
 
-      {error ? (
+      {board ? (
+        <TaskBoard
+          workspaceId={workspaceId}
+          filters={filters}
+          reloadKey={boardKey}
+          onOpen={setPanelTask}
+          onCounts={setCounts}
+          onNotify={onNotify}
+        />
+      ) : error ? (
         <div className="hub-load-error" role="alert">
           <p className="hub-error">{tr(error)}</p>
           <button type="button" className="button" onClick={() => void load()}>
@@ -427,6 +478,7 @@ export default function ServerTasks({
                     )}
                   </span>
                 </button>
+                <DoingBadge task={task} />
                 <DueBadge task={task} />
                 <PersonBadge person={task.assignee} />
               </li>
@@ -468,6 +520,7 @@ export default function ServerTasks({
           commentId={panelComment?.task === panelTask ? panelComment.id : null}
           onClose={() => setPanelTask(null)}
           onChanged={(task) => {
+            if (board) return void load();
             replace(task);
             void taskService
               .listTasks(workspaceId, filters)

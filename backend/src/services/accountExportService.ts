@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
 import { loadWorkspaceAccess, readableNotesWhere, readableTasksWhere } from "./accessService";
+import { columnOf } from "./taskService";
 import { withoutMentionIds } from "../validators/commentValidator";
 
 // "Download my data": one JSON document with everything the user wrote or is part of (see
@@ -120,6 +121,8 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       title: task.title,
       description: task.description,
       status: task.status,
+      column: columnOf(task),
+      startedAt: task.startedAt,
       dueDate: day(task.dueDate),
       workspace: task.workspace.name,
       createdByMe: task.createdById === userId,

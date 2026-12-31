@@ -342,6 +342,9 @@ model Task {
   dueDate            DateTime?  @map("due_date") @db.Date
   // The due date a TASK_DUE_SOON reminder was sent for; cleared when the due date changes.
   dueSoonNotifiedFor DateTime?  @map("due_soon_notified_for") @db.Date
+  // Board: an open task with a date here is in Doing, without one in To do. Completing or moving
+  // back to To do clears it (taskService.ts).
+  startedAt          DateTime?  @map("started_at")
   completedAt        DateTime?  @map("completed_at")
   createdAt          DateTime   @default(now()) @map("created_at")
   updatedAt          DateTime   @updatedAt @map("updated_at")

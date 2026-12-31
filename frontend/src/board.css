@@ -1,0 +1,184 @@
+/* The task board (tasks/TaskBoard.tsx). Grid and logical properties, so Arabic runs right to left. */
+.board {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.board-column {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 320px;
+  padding: 16px 14px;
+  border: 1px solid #e3e9ee;
+  border-radius: 11px;
+  background: #f1f5f8;
+}
+.board-column.drop {
+  background: #e3f4fa;
+  box-shadow: inset 0 0 0 2px #219ebc;
+}
+.board-column h2 {
+  margin: 0;
+  color: #023047;
+  font-size: 15px;
+}
+.board-column h2 span,
+.board-tabs span {
+  color: #526b7a;
+  font-size: 12px;
+  font-weight: 500;
+}
+.board-column ul {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.board-empty {
+  margin: 0;
+  color: #526b7a;
+  font-size: 13px;
+}
+.board-card {
+  position: relative;
+  padding: 12px 13px 6px;
+  border: 1px solid #dce5ea;
+  border-radius: 9px;
+  background: white;
+}
+.board-card.dragging {
+  opacity: 0.45;
+}
+.board-card-open {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #023047;
+  text-align: start;
+  cursor: pointer;
+}
+@media (hover: hover) and (pointer: fine) {
+  .board-card.movable {
+    cursor: grab;
+    user-select: none;
+  }
+}
+.board-card-open strong {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.board-card-open:focus-visible,
+.board-tabs button:focus-visible,
+.board-menu button:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid #0b7a99;
+  outline-offset: 2px;
+}
+.board-card-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #526b7a;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.board-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+.board-card-meta .due-label {
+  font-size: 12px;
+}
+.board-move {
+  position: relative;
+  display: flex;
+  justify-content: flex-end;
+}
+.board-move > .text-button {
+  min-height: 36px;
+  font-size: 13px;
+}
+.board-menu {
+  position: absolute;
+  inset-block-start: 100%;
+  inset-inline-end: 0;
+  z-index: 20;
+  min-width: 170px;
+  padding: 5px;
+  border: 1px solid #c9d5dc;
+  border-radius: 9px;
+  background: white;
+  box-shadow: 0 8px 24px #02304726;
+}
+.board-menu button {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #023047;
+  font-size: 14px;
+  text-align: start;
+  cursor: pointer;
+}
+.board-menu button:hover,
+.board-menu button:focus {
+  background: #e5f3f8;
+}
+.board-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.board-tabs button {
+  min-height: 46px;
+  padding: 6px 4px;
+  border: 1px solid #dce5ea;
+  border-radius: 9px;
+  background: white;
+  color: #023047;
+  font-size: 13px;
+  font-weight: 600;
+}
+.board-tabs button[aria-selected="true"] {
+  border-color: #ffb703;
+  background: #fff4d6;
+}
+.task-view-switch {
+  display: inline-flex;
+  gap: 4px;
+}
+.task-panel-column {
+  width: auto;
+  min-width: 120px;
+}
+@media (max-width: 760px) {
+  .board {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .board-column {
+    min-height: 200px;
+  }
+  .board-move > .text-button,
+  .board-menu button,
+  .board-card-open,
+  .task-view-switch .button {
+    min-height: 44px;
+  }
+}

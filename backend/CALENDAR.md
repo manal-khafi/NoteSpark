@@ -51,7 +51,7 @@ Response:
   "from": "2026-03-01",
   "to": "2026-03-31",
   "events": [
-    { "type": "task", "id": 7, "title": "Prepare beta", "date": "2026-03-18", "status": "open",
+    { "type": "task", "id": 7, "title": "Prepare beta", "date": "2026-03-18", "status": "open", "column": "doing",
       "isOverdue": false, "assignee": { "id": 3, "name": "Mo Tester", "deactivated": false },
       "sourceNote": { "id": 12, "title": "Team plan", "visibility": "team" }, "noteHidden": false,
       "canEdit": true, "canChangeDate": true, "canChangeStatus": true },

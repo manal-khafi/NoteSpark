@@ -143,6 +143,12 @@ function EventChip({ event, full, dragging, onOpen, onMove, onPointerDown }: Chi
             <span className={full ? "" : "sr-only"}>{tr("Overdue")}</span>
           </span>
         )}
+        {task && !done && task.column === "doing" && (
+          <span className="cal-flag" title={tr("Doing")}>
+            <Icon name="bolt" size={11} />
+            <span className={full ? "" : "sr-only"}>{tr("Doing")}</span>
+          </span>
+        )}
         {note?.isPinned && (
           <span className="cal-flag">
             <Icon name="pin" size={11} />

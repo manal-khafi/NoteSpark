@@ -14,6 +14,7 @@ dates, the reminders and the helpers for later features.
 | `src/policies/accessPolicies.ts` (Tasks) | `canReadTask`, `canEditTask`, `canAssignTask`, ... |
 | `src/services/accessService.ts` | `readableTasksWhere`, `assertTaskAssignee` |
 | `tests/taskRoutes.test.ts` | the routes, rules, lifecycle, notifications, audit and helpers |
+| `tests/taskBoard.test.ts` | every move between the board's columns, their order and pages |
 
 ## Data
 
@@ -29,6 +30,31 @@ dates, the reminders and the helpers for later features.
 - `dueSoonNotifiedFor` (`DATE`): the due date the last reminder was sent for (see below).
 - 500 open tasks per person per workspace (counted on the tasks they created; 409
   `TASK_LIMIT_REACHED`). Completed tasks don't count.
+
+## Board: To do, Doing, Done
+
+A task's column is never stored. `columnOf` works it out, and every task item has it as `column`:
+
+| `column` | `status` | `startedAt` |
+| --- | --- | --- |
+| `todo` | `open` | null |
+| `doing` | `open` | since when it is in Doing |
+| `done` | `completed` | null (ignored if set) |
+
+So **Doing is an open task**: reminders, overdue, counts, the calendar, the dashboard and the
+500 open-task limit include it without a rule of their own.
+
+- **Moving:** `PATCH /tasks/:taskId` with `{ "column": "todo" | "doing" | "done" }`
+  (`canChangeTaskStatus`: the creator and the assignee). `column` and `status` together are
+  refused (400). Moving to Done is completing, moving out of it is reopening. `/complete`,
+  `/reopen` and `status` still work; reopening always goes to To do.
+- **`startedAt`** is set when a task enters Doing and cleared when it leaves, also to Done. A move
+  to the same column changes nothing. Clients can't send it.
+- Moves between To do and Doing are not in the audit log and notify nobody.
+- **Reading a column:** `GET /tasks?column=doing` with the usual filters (`status` is then
+  ignored), and `total`, how many match. The app asks for `sort=dueDate` in To do and Doing (no
+  due date last, then oldest first) and `sort=completedAt` in Done (latest first). The order is
+  automatic: there is no manual position.
 
 ## "Today", overdue and due today
 

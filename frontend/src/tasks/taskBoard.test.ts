@@ -1,0 +1,35 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { placeTask } from "./boardOrder.ts";
+import { TASK_COLUMN_LABELS } from "../types/taskTypes.ts";
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const task = (id: number, dueDate: string | null, completedAt: string | null = null) => ({ id, dueDate, completedAt });
+
+test("a card lands where the server would put it", () => {
+  for (const column of ["todo", "doing"] as const) {
+    const tasks = [task(5, "2026-01-01"), task(2, "2026-03-01"), task(1, null), task(9, null)];
+    const ids = (dueDate: string | null) => placeTask(column, tasks, task(4, dueDate)).map((t) => t.id);
+    assert.deepEqual(ids("2026-02-01"), [5, 4, 2, 1, 9]);
+    assert.deepEqual(ids("2026-03-01"), [5, 2, 4, 1, 9]);
+    assert.deepEqual(ids(null), [5, 2, 1, 4, 9]);
+  }
+  const done = [task(3, null, "2026-05-02T00:00:00.000Z"), task(8, "2026-01-01", "2026-05-01T00:00:00.000Z")];
+  assert.deepEqual(placeTask("done", done, task(1, null, "2026-06-01T00:00:00.000Z")).map((t) => t.id), [1, 3, 8]);
+  assert.deepEqual(placeTask("done", done, done[1]).map((t) => t.id), [3, 8]);
+});
+
+test("every board text is in English, French and Arabic", () => {
+  const keys = [...read("./TaskBoard.tsx").matchAll(/tr\("((?:[^"\\]|\\.)+)"/g)].map((m) => m[1]);
+  assert.ok(keys.length >= 8, String(keys.length));
+  const en = JSON.parse(read("../locales/en.json"));
+  for (const lang of ["fr", "ar"]) {
+    const catalog = JSON.parse(read(`../locales/${lang}.json`));
+    for (const key of [...keys, ...Object.values(TASK_COLUMN_LABELS), "List", "Board", "View", "Column"]) {
+      assert.equal(en[key], key, `en: ${key}`);
+      assert.ok(catalog[key] && catalog[key] !== key, `${lang}: ${key}`);
+      assert.deepEqual(catalog[key].match(/\{\w+\}/g)?.sort(), key.match(/\{\w+\}/g)?.sort(), `${lang}: ${key}`);
+    }
+  }
+});

@@ -6,8 +6,13 @@ export const TASK_DESCRIPTION_MAX = 5000;
 export const TASK_SEARCH_MIN = 2;
 export const TASK_SEARCH_MAX = 100;
 export const TASK_PAGE_SIZE = 20;
+export const TASK_PAGE_MAX = 50;
 
 export type TaskStatus = "open" | "completed";
+// The board. Doing is an open task that was started; Done is a completed one (backend/TASKS.md).
+export const TASK_COLUMNS = ["todo", "doing", "done"] as const;
+export type TaskColumn = (typeof TASK_COLUMNS)[number];
+export const TASK_COLUMN_LABELS: Record<TaskColumn, string> = { todo: "To do", doing: "Doing", done: "Done" };
 export type TaskSort = "dueDate" | "createdAt" | "title" | "completedAt";
 
 // A deactivated account keeps its tasks; shown with a badge.
@@ -19,6 +24,7 @@ export type TaskItem = {
   id: number;
   title: string;
   status: TaskStatus;
+  column: TaskColumn;
   // A calendar date (YYYY-MM-DD), the same everywhere.
   dueDate: string | null;
   isOverdue: boolean;
@@ -39,7 +45,7 @@ export type TaskDetail = TaskItem & { description: string | null; completedBy: T
 
 export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };
 
-export type TaskPage = { tasks: TaskItem[]; nextCursor: string | null; counts: TaskCounts };
+export type TaskPage = { tasks: TaskItem[]; nextCursor: string | null; counts: TaskCounts; total?: number };
 
 export type TaskFilters = {
   status: "open" | "completed" | "all";
@@ -83,4 +89,6 @@ export type TaskChanges = Partial<{
   assignedToId: number | null;
   takeawayId: number | null;
   status: TaskStatus;
+  // Instead of status: a move on the board.
+  column: TaskColumn;
 }>;

@@ -6,7 +6,7 @@ import { Spinner } from "../WorkspacePeople";
 import * as taskService from "../services/taskService";
 import { TASK_TITLE_MAX } from "../types/taskTypes";
 import type { TaskItem } from "../types/taskTypes";
-import { DueBadge, PersonBadge, TaskCreateDialog, TaskPanel } from "./taskUi";
+import { DoingBadge, DueBadge, PersonBadge, TaskCreateDialog, TaskPanel } from "./taskUi";
 
 // The Tasks section of a saved note: its tasks I can see, a quick add, and check-off. A task
 // from a takeaway comes in through `fromTakeaway` (the takeaway's "Create a task" button).
@@ -120,6 +120,7 @@ export default function NoteTasks({
                     </span>
                   )}
                 </button>
+                <DoingBadge task={task} />
                 <DueBadge task={task} />
                 <PersonBadge person={task.assignee} />
               </li>

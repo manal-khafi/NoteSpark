@@ -1,6 +1,6 @@
 import type { NoteType, TaskStatus, Visibility } from "@prisma/client";
 import type { NoteTagSummary } from "./tagTypes";
-import type { TaskPerson } from "./taskTypes";
+import type { TaskColumn, TaskPerson } from "./taskTypes";
 
 // The calendar of one workspace: tasks on their due dates, notes on their note dates.
 // See backend/CALENDAR.md.
@@ -17,6 +17,7 @@ export type CalendarTaskEvent = {
   // The due date, YYYY-MM-DD.
   date: string;
   status: TaskStatus;
+  column: TaskColumn;
   isOverdue: boolean;
   assignee: TaskPerson | null;
   // Only when the caller can read the note; otherwise null with noteHidden true.

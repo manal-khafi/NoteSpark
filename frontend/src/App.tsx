@@ -1,6 +1,6 @@
 import { TwoFactorLinkPage, TwoFactorLogin } from "./TwoFactorAuth";
 import { twoFactorLink } from "./twoFactorLink";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import AuthFlow from "./AuthFlow";
 import Settings from "./Settings";
@@ -652,9 +652,12 @@ function WorkspaceApp() {
     )
       setPage("Dashboard");
   }, [permissions.people, permissions.auditLog, page, hub.serverSession]);
+  // One timer: an older message must not take a newer one away.
+  const toastTimer = useRef(0);
   const notify = (message: string) => {
     setToast(message);
-    window.setTimeout(() => setToast(""), 4000);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 4000);
   };
   // A message from before a workspace switch (which remounts this screen), shown once.
   useEffect(() => {

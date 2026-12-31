@@ -10,8 +10,8 @@ import * as memberService from "../services/memberService";
 import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
-import { TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
-import type { TaskChanges, TaskDetail, TaskItem, TaskPerson } from "../types/taskTypes";
+import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
+import type { TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson } from "../types/taskTypes";
 
 // Pieces shared by the Tasks page and the note editor's Tasks section (real accounts).
 
@@ -27,6 +27,16 @@ const addDays = (day: string, days: number) => {
   const [y, m, d] = day.split("-").map(Number);
   return taskService.localToday(new Date(y, m - 1, d + days));
 };
+
+// Next to an open task that is in Doing on the board; nothing for the others.
+export function DoingBadge({ task }: { task: Pick<TaskItem, "status" | "column"> }) {
+  return task.status === "open" && task.column === "doing" ? (
+    <span className="due-label doing">
+      <Icon name="bolt" size={12} />
+      {tr("Doing")}
+    </span>
+  ) : null;
+}
 
 // "Overdue · 3 Mar", "Today", "Tomorrow" or the date: with an icon and words, never color alone.
 export function DueBadge({ task }: { task: Pick<TaskItem, "dueDate" | "isOverdue" | "isDueToday" | "status"> }) {
@@ -307,6 +317,7 @@ export function TaskPanel({
   const [state, setState] = useState<"saved" | "unsaved" | "saving">("saved");
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   // Focus goes back to what opened the panel.
@@ -388,18 +399,22 @@ export function TaskPanel({
     }
   };
 
-  const toggle = async () => {
-    if (!task) return;
-    const done = task.status !== "completed";
+  // The checkbox and the column list: saved at once (unsaved text in the form stays).
+  const moveTo = async (column: TaskColumn) => {
+    if (!task || moving || column === task.column) return;
     const previous = task;
-    setTask({ ...task, status: done ? "completed" : "open" });
+    setMoving(true);
+    setError("");
+    setTask({ ...task, column, status: column === "done" ? "completed" : "open" });
     try {
-      const updated = await taskService.setTaskDone(workspaceId, task.id, done);
+      const updated = await taskService.updateTask(workspaceId, task.id, { column });
       setTask(updated);
       onChanged(updated);
     } catch (err) {
       setTask(previous);
       setError(taskService.taskErrorMessage(err));
+    } finally {
+      setMoving(false);
     }
   };
 
@@ -452,12 +467,28 @@ export function TaskPanel({
                 role="checkbox"
                 aria-checked={task.status === "completed"}
                 aria-label={tr("Completed")}
-                disabled={!task.permissions.changeStatus}
-                onClick={() => void toggle()}
+                disabled={!task.permissions.changeStatus || moving}
+                onClick={() => void moveTo(task.column === "done" ? "todo" : "done")}
               >
                 {task.status === "completed" && <Icon name="check" size={17} />}
               </button>
-              <span>{tr(task.status === "completed" ? "Completed" : "Open")}</span>
+              {task.permissions.changeStatus ? (
+                <select
+                  className="task-panel-column"
+                  aria-label={tr("Column")}
+                  value={task.column}
+                  disabled={moving}
+                  onChange={(e) => void moveTo(e.target.value as TaskColumn)}
+                >
+                  {TASK_COLUMNS.map((column) => (
+                    <option key={column} value={column}>
+                      {tr(TASK_COLUMN_LABELS[column])}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span>{tr(TASK_COLUMN_LABELS[task.column])}</span>
+              )}
               <DueBadge task={task} />
               <span className={`task-save-state ${state}`} role="status" aria-live="polite">
                 {state === "saving" ? tr("Saving...") : state === "unsaved" ? tr("Unsaved changes") : tr("Saved")}

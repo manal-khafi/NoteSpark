@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  TASK_COLUMNS,
   TASK_DESCRIPTION_MAX,
   TASK_PAGE_DEFAULT,
   TASK_PAGE_MAX,
@@ -19,6 +20,8 @@ export const TASK_DESCRIPTION_ERROR = `A description can be up to ${TASK_DESCRIP
 export const DUE_DATE_ERROR = "Use a due date like 2026-03-18.";
 export const TAKEAWAY_NEEDS_NOTE = "A takeaway can only be linked with its note.";
 export const TASK_UPDATE_EMPTY = "Nothing to change.";
+export const COLUMN_ERROR = "column must be todo, doing or done.";
+export const COLUMN_OR_STATUS = "Send column or status, not both.";
 
 const chars = (value: string) => Array.from(value).length;
 const noNul = (value: string) => !value.includes("\u0000");
@@ -80,10 +83,13 @@ export const updateTaskSchema = z
       // null: no takeaway (the note stays).
       takeawayId: id("Unknown takeaway.").nullable().optional(),
       status: z.enum(["open", "completed"], { error: "status must be open or completed." }).optional(),
+      // The board: a move to another column (done completes the task).
+      column: z.enum(TASK_COLUMNS, { error: COLUMN_ERROR }).optional(),
     },
     { error: "Invalid request." },
   )
-  .refine((body) => Object.values(body).some((value) => value !== undefined), TASK_UPDATE_EMPTY);
+  .refine((body) => Object.values(body).some((value) => value !== undefined), TASK_UPDATE_EMPTY)
+  .refine((body) => body.column === undefined || body.status === undefined, COLUMN_OR_STATUS);
 
 const bool = (name: string) =>
   z.enum(["true", "false"], { error: `${name} must be true or false.` }).transform((value) => value === "true");
@@ -92,6 +98,8 @@ export const listTasksQuery = z
   .strictObject(
     {
       status: z.enum(["open", "completed", "all"], { error: "status must be open, completed or all." }).default("open"),
+      // One column of the board; status is then ignored.
+      column: z.enum(TASK_COLUMNS, { error: COLUMN_ERROR }).optional(),
       // me, unassigned, or a member's id.
       assignee: z.union([z.literal("me"), z.literal("unassigned"), numericId("Invalid assignee.")]).optional(),
       creator: z.union([z.literal("me"), numericId("Invalid creator.")]).optional(),
