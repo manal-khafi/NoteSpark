@@ -1,0 +1,139 @@
+/* "My day" (myDay/MyDayPage.tsx). Logical properties, so Arabic runs right to left. */
+.my-day {
+  max-width: 860px;
+}
+.my-day h1:focus {
+  outline: none;
+}
+.my-day-section {
+  margin-bottom: 18px;
+  padding: 16px 20px;
+  border: 1px solid #e3e9ee;
+  border-radius: 11px;
+  background: white;
+}
+.my-day-section.overdue:has(li) {
+  border-color: #fb8500;
+}
+.my-day-section h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  color: #023047;
+  font-size: 15px;
+}
+.my-day-section h2 span {
+  color: #526b7a;
+  font-size: 13px;
+  font-weight: 500;
+}
+.my-day-section ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.my-day-section li {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  border-bottom: 1px solid #eef3f6;
+}
+.my-day-section li:last-child {
+  border-bottom: 0;
+}
+.my-day-section > .button {
+  margin-top: 10px;
+}
+.my-day-empty {
+  margin: 0;
+  color: #526b7a;
+  font-size: 13px;
+}
+.my-day-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-inline-start: -13px;
+  cursor: pointer;
+}
+.my-day-check input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #219ebc;
+}
+.my-day-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 11px 0;
+  border: 0;
+  background: none;
+  color: #023047;
+  text-align: start;
+  cursor: pointer;
+}
+.my-day-open strong {
+  /* As wide as its text, so an Arabic title in an English page stays next to its checkbox. */
+  align-self: flex-start;
+  max-width: 100%;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.my-day-open:hover strong {
+  text-decoration: underline;
+}
+.my-day-open:focus-visible,
+.my-day-check input:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid #0b7a99;
+  outline-offset: 2px;
+}
+.my-day-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  color: #526b7a;
+  font-size: 12px;
+}
+.my-day-meta .due-label {
+  color: #526b7a;
+  font-size: 12px;
+}
+.my-day-meta .due-label.overdue,
+.my-day-meta .due-label.today-due {
+  color: #023047;
+}
+.my-day-meta .due-label.doing {
+  color: #0b5a73;
+}
+.my-day-where {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.my-day-unread {
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: #fff0b8;
+  color: #023047;
+}
+@media (max-width: 760px) {
+  .my-day-section {
+    padding: 14px;
+  }
+  .my-day .button {
+    min-height: 44px;
+  }
+}

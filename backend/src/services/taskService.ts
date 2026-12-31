@@ -26,11 +26,14 @@ import {
   type TaskPerson,
   type TaskSort,
 } from "../types/taskTypes";
+import type { MyDayPage, MyDayTask } from "../types/myDayTypes";
+import { isCalendarDate } from "../utils/calendarDate";
 import { HttpError } from "../utils/errorUtils";
 import { FOLD_FROM, FOLD_TO, containsPattern } from "../utils/searchText";
 import type { CreateTaskInput, ListTasksQuery, UpdateTaskInput } from "../validators/taskValidator";
 import {
   NOTE_NOT_FOUND,
+  type NamedAccess,
   WORKSPACE_NOT_FOUND,
   assertCanReadNote,
   assertTaskAssignee,
@@ -410,6 +413,9 @@ export async function unassignMemberTasks(tx: Db, workspaceId: number, userId: n
 // Lists
 
 const NULLABLE_SORTS: TaskSort[] = ["dueDate", "completedAt"];
+// The largest id the database can hold (a larger one in a cursor would be a database error).
+const MAX_ID = 2_147_483_647;
+
 type Cursor = { s: TaskSort; o: SortOrder; v: string | null; id: number };
 
 function sortValue(sort: TaskSort, row: TaskRow): string | null {
@@ -428,8 +434,9 @@ function decodeCursor(raw: string, sort: TaskSort, order: SortOrder): Cursor {
     const valueOk =
       c.v === null
         ? NULLABLE_SORTS.includes(sort)
-        : typeof c.v === "string" && (sort === "title" || !Number.isNaN(new Date(c.v).getTime()));
-    if (c.s === sort && c.o === order && valueOk && Number.isInteger(c.id)) return c;
+        : typeof c.v === "string" &&
+          (sort === "title" || (sort === "dueDate" ? isCalendarDate(c.v) : !Number.isNaN(new Date(c.v).getTime())));
+    if (c.s === sort && c.o === order && valueOk && Number.isInteger(c.id) && c.id > 0 && c.id <= MAX_ID) return c;
   } catch {
     // Falls through to the same 400.
   }
@@ -627,6 +634,46 @@ export async function getMyTaskSummary(access: WorkspaceAccess, today: string, n
     counts: { open, overdue, dueToday, dueNext7Days, completedLast7Days, assignedToOthers },
     next: rows.map((row) => toItem(access, row, today)),
   };
+}
+
+// "My day" (MY_DAY.md): the same "my tasks", in several workspaces at once. Each workspace has its
+// own rules in the OR, so a task only comes through the access of its own workspace.
+const myTasksAcross = (accesses: NamedAccess[]): Prisma.TaskWhereInput => ({ OR: accesses.map(myTasksWhere) });
+
+function toMyDayTask(accesses: NamedAccess[], row: TaskRow, today: string): MyDayTask {
+  const access = accesses.find((a) => a.workspaceId === row.workspaceId)!;
+  const workspace = { id: access.workspaceId, name: access.workspaceName, personal: access.type === "personal" };
+  return { ...toItem(access, row, today), workspace };
+}
+
+// A page of them by due date (none last), then oldest first; total counts every page.
+export async function listMyTasksAcross(
+  accesses: NamedAccess[],
+  extra: Prisma.TaskWhereInput,
+  today: string,
+  limit: number,
+  cursor: string | null,
+): Promise<MyDayPage> {
+  const where = [myTasksAcross(accesses), extra];
+  const after = cursor ? [afterCursor(decodeCursor(cursor, "dueDate", "asc"), "dueDate", "asc")] : [];
+  const [rows, total] = await Promise.all([
+    prisma.task.findMany({ where: { AND: [...where, ...after] }, orderBy: orderBy("dueDate", "asc"), take: limit + 1, select: taskSelect }),
+    prisma.task.count({ where: { AND: where } }),
+  ]);
+  const page = rows.slice(0, limit);
+  return {
+    tasks: page.map((row) => toMyDayTask(accesses, row, today)),
+    nextCursor: rows.length > limit ? encodeCursor("dueDate", "asc", page[page.length - 1]) : null,
+    total,
+  };
+}
+
+// The ones among these ids that are the caller's, by id.
+export async function myTasksById(accesses: NamedAccess[], ids: number[], today: string): Promise<Map<number, MyDayTask>> {
+  const rows = ids.length
+    ? await prisma.task.findMany({ where: { AND: [myTasksAcross(accesses), { id: { in: ids } }] }, select: taskSelect })
+    : [];
+  return new Map(rows.map((row) => [row.id, toMyDayTask(accesses, row, today)]));
 }
 
 // ---------------------------------------------------------------------------

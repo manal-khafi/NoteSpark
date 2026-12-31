@@ -57,6 +57,33 @@ export async function loadWorkspaceAccess(
   };
 }
 
+// The caller's access in every workspace they are a member of now, with its name: two queries,
+// however many workspaces there are.
+export type NamedAccess = WorkspaceAccess & { workspaceName: string };
+export async function loadAllAccesses(userId: number): Promise<NamedAccess[]> {
+  const [memberships, teams] = await Promise.all([
+    prisma.workspaceMember.findMany({
+      where: { userId },
+      select: { workspaceId: true, role: true, isOwner: true, workspace: { select: { type: true, name: true } } },
+      orderBy: { workspaceId: "asc" },
+    }),
+    prisma.teamMember.findMany({
+      where: { userId },
+      select: { teamId: true, role: true, team: { select: { workspaceId: true } } },
+      orderBy: { teamId: "asc" },
+    }),
+  ]);
+  return memberships.map((m) => ({
+    userId,
+    workspaceId: m.workspaceId,
+    type: m.workspace.type,
+    role: m.role,
+    isOwner: m.isOwner,
+    teams: teams.filter((t) => t.team.workspaceId === m.workspaceId).map(({ teamId, role }) => ({ teamId, role })),
+    workspaceName: m.workspace.name,
+  }));
+}
+
 export async function getAccessSummary(access: WorkspaceAccess): Promise<AccessSummary> {
   const teams = await prisma.teamMember.findMany({
     where: { userId: access.userId, team: { workspaceId: access.workspaceId } },

@@ -292,6 +292,12 @@ assignee).
 | Move a task to another day | the existing `PATCH /tasks/:taskId` with `{ dueDate }`: `canChangeTaskDueDate` (403 `TASK_DUE_DATE_FORBIDDEN`) | 60 writes (tasks) |
 | Create on a day | the existing `POST /tasks` (`dueDate`) and `POST /notes` (`noteDate`), with their own rules | as tasks / notes |
 
+## My day (`src/routes/myDayRoutes.ts`, see `MY_DAY.md`)
+
+`GET /api/my-day` and `/api/my-day/:section`: any logged-in user, **only their own tasks**
+(`myTasksWhere` inside `readableTasksWhere`, for each workspace they are a member of now) and their
+own reminders. It takes no user or workspace id. 60 reads a minute per user.
+
 ## Dashboard (`src/routes/dashboardRoutes.ts`, see `DASHBOARD.md`)
 
 | Action | Allowed | Rate limit |

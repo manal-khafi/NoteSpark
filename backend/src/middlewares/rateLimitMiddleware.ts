@@ -228,6 +228,8 @@ export const aiStatusLimiter = perUserMinuteLimiter(60);
 export const calendarReadLimiter = perUserMinuteLimiter(60);
 // Dashboard: 60 reads a minute per user (its own count).
 export const dashboardReadLimiter = perUserMinuteLimiter(60);
+// My day: 60 reads a minute per user (its own count).
+export const myDayReadLimiter = perUserMinuteLimiter(60);
 
 // GET /api/health/ai calls the AI service: 30 a minute per IP (the result is also cached 10 s).
 export const healthAiLimiter = rateLimit({

@@ -12,6 +12,7 @@ import { authRoutes } from "./routes/authRoutes";
 import { auditRoutes } from "./routes/auditRoutes";
 import { invitationRoutes, workspaceInvitationRoutes } from "./routes/invitationRoutes";
 import { memberRoutes } from "./routes/memberRoutes";
+import { myDayRoutes } from "./routes/myDayRoutes";
 import { notificationRoutes } from "./routes/notificationRoutes";
 import { noteRoutes } from "./routes/noteRoutes";
 import { tagRoutes } from "./routes/tagRoutes";
@@ -45,6 +46,7 @@ app.use("/api/workspaces/:workspaceId", memberRoutes, teamRoutes, workspaceInvit
 app.use("/api/invitations", invitationRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/my-day", myDayRoutes);
 app.use("/api/ai", aiRoutes);
 
 app.use(notFoundHandler);

@@ -16,6 +16,7 @@ import ServerNotes from "./notes/ServerNotes";
 import ServerTasks from "./tasks/ServerTasks";
 import ServerCalendar from "./calendar/ServerCalendar";
 import ServerDashboard from "./dashboard/ServerDashboard";
+import MyDayPage from "./myDay/MyDayPage";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -648,7 +649,8 @@ function WorkspaceApp() {
   useEffect(() => {
     if (
       (page === "Workspace" && !permissions.people) ||
-      (page === "Audit Log" && (!permissions.auditLog || hub.serverSession))
+      (page === "Audit Log" && (!permissions.auditLog || hub.serverSession)) ||
+      (page === "My day" && !hub.serverSession)
     )
       setPage("Dashboard");
   }, [permissions.people, permissions.auditLog, page, hub.serverSession]);
@@ -808,6 +810,8 @@ function WorkspaceApp() {
   const activeTask = tasks.find((t) => t.id === selectedTask);
   const nav: { name: string; icon: IconName; count?: number }[] = [
     { name: "Dashboard", icon: "grid" },
+    // Real accounts only: my tasks of all my workspaces.
+    ...(hub.serverSession ? [{ name: "My day", icon: "clock" as const }] : []),
     { name: "Notes", icon: "note", count: notes.filter((n) => !n.archived).length },
     { name: "Tasks", icon: "check", count: openTasks.length },
     { name: "Calendar", icon: "calendar" },
@@ -1249,6 +1253,8 @@ function WorkspaceApp() {
               }}
               onNotify={notify}
             />
+          ) : page === "My day" && hub.serverSession ? (
+            <MyDayPage onNotify={notify} onReadReminder={(id) => void feed.read(id)} />
           ) : page === "Notes" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerNotes
               key={hub.space.serverId}

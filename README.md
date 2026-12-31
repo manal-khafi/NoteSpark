@@ -27,6 +27,8 @@ keyboard).
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
   open/completed status, a To do / Doing / Done board, and hourly reminders for tasks due today or
   tomorrow.
+- **My day:** overdue tasks, tasks due today, tasks in progress and recent reminders from all your
+  workspaces. See [`backend/MY_DAY.md`](backend/MY_DAY.md).
 - **Comments:** on notes and tasks, with @mentions of people who can already see them. See
   [`backend/COMMENTS.md`](backend/COMMENTS.md).
 - **Structure with AI:** a two-step flow, preview then apply. The suggestions come from an
