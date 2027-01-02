@@ -29,6 +29,7 @@ import type { AiLevelInfo } from "../types/aiTypes";
 import AiPreviewDialog from "./AiPreviewDialog";
 import ExportDialog from "./ExportDialog";
 import ItemList, { type DraftItem } from "./ItemList";
+import TagSuggestionsBox from "./TagSuggestionsBox";
 import TemplateDialog from "./TemplateDialog";
 import { applyTemplate, baseOf, canUndo, onlyHeadings, type Applied, type TemplateLanguage } from "./noteTemplates";
 
@@ -754,6 +755,24 @@ export default function NoteEditor({
           />
         ) : (
           <p className="subtle">{tr("Tags can be added once the note is saved.")}</p>
+        )}
+        {saved && canEdit && !gone && aiLevel && aiLevel.level !== "off" && (
+          <TagSuggestionsBox
+            key={saved.id}
+            workspaceId={workspaceId}
+            noteId={saved.id}
+            rawContent={draft.rawContent}
+            noteTags={noteTags}
+            disabled={busyAction || status === "saving" || status === "conflict"}
+            beforeSuggest={async () => !latest.current.dirty || save()}
+            onLevel={setAiLevel}
+            onAdded={async (tags, created) => {
+              setNoteTags(tags);
+              if (created) setMyTags((await tagService.listTags(workspaceId)).tags);
+            }}
+            describeError={(e) => tagError404(e) ?? tagService.tagErrorMessage(e)}
+            onNotify={onNotify}
+          />
         )}
       </div>
 

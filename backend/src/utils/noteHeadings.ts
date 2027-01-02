@@ -50,6 +50,18 @@ export function withoutEmptyHeadings(text: string): string {
     .join("\n");
 }
 
+// The text without the headings of the app's templates, also in "Decisions: we launch Monday". For tag
+// suggestions: a heading the app wrote is not what the note is about.
+export function withoutTemplateHeadings(text: string): string {
+  return withoutEmptyHeadings(text)
+    .split("\n")
+    .map((line) => {
+      const label = /^([^:：]{1,40}?)\s*[:：]/.exec(clean(line));
+      return label && KNOWN.has(keyOf(label[1])) ? clean(line).slice(label[0].length) : line;
+    })
+    .join("\n");
+}
+
 type Suggestions<T> = { bullets: string[]; takeaways: string[]; tasks: T[] };
 
 // Whatever answered (the external model, the AI service or the backend's own rules): drops

@@ -221,6 +221,8 @@ export const commentReadLimiter = perUserMinuteLimiter(120);
 export const commentWriteLimiter = perUserMinuteLimiter(20);
 // AI structuring: 15 requests a minute per user.
 export const aiStructureLimiter = perUserMinuteLimiter(15);
+// Tag suggestions: 10 a minute per user (their own count).
+export const tagSuggestLimiter = perUserMinuteLimiter(10);
 // Applying AI suggestions: 30 a minute per user. The AI status: 60 a minute per user.
 export const aiApplyLimiter = perUserMinuteLimiter(30);
 export const aiStatusLimiter = perUserMinuteLimiter(60);

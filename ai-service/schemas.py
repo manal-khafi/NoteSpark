@@ -40,13 +40,13 @@ def _no_nul(value: str) -> str:
     return value
 
 
-class StructureNoteRequest(BaseModel):
+class SuggestTagsRequest(BaseModel):
+    """A note's text, for tag suggestions; StructureNoteRequest adds to it."""
+
     model_config = ConfigDict(extra="forbid")
 
     rawContent: str = Field(min_length=1, max_length=MAX_RAW_CONTENT_CHARS)
     title: str | None = Field(default=None, max_length=MAX_TITLE_CHARS)
-    noteType: NoteType = "general"
-    language: Language | None = None
     # The person agreed to the external-provider notice. Without it no external model is called.
     allowExternal: bool = False
 
@@ -69,6 +69,11 @@ class StructureNoteRequest(BaseModel):
         _no_nul(value)
         cleaned = re.sub(r"\s+", " ", value).strip()
         return cleaned[:MAX_TITLE_CHARS] if cleaned else None
+
+
+class StructureNoteRequest(SuggestTagsRequest):
+    noteType: NoteType = "general"
+    language: Language | None = None
 
 
 class ExtractedTask(BaseModel):

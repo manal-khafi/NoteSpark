@@ -26,18 +26,41 @@ it. The routes and their rules are in `ACCESS_RULES.md` (Tags).
 
 | Backend | |
 | --- | --- |
-| `src/routes/tagRoutes.ts` | `/api/workspaces/:workspaceId/tags...` and the only two note routes of the module, `PUT` / `POST /notes/:noteId/tags` |
+| `src/routes/tagRoutes.ts` | `/api/workspaces/:workspaceId/tags...` and the note routes of the module: `PUT` / `POST /notes/:noteId/tags`, `POST /notes/:noteId/tags/suggest` |
 | `src/controllers/tagController.ts`, `src/validators/tagValidator.ts`, `src/types/tagTypes.ts` | |
 | `src/services/tagService.ts` | the routes' logic, and the helpers below |
+| `src/services/tagSuggestionService.ts`, `src/utils/tagSuggestions.ts` | suggestions (below): the flow, and the word rules |
 | `src/policies/accessPolicies.ts` | `canManageTag` (owner, own workspace), `canTagNote` (= `canReadNote`) |
 | `src/services/accessService.ts` | `readableNotesWhere(access)`: `canReadNote` as a Prisma filter |
-| `tests/tagRoutes.test.ts` | |
+| `tests/tagRoutes.test.ts`, `tests/tagSuggestions.test.ts` | |
 
 | Frontend | |
 | --- | --- |
 | `src/services/tagService.ts`, `src/types/tagTypes.ts` | API calls and types |
 | `src/components/TagChip.tsx`, `src/components/TagPicker.tsx` | reusable, see below |
 | `src/TagManager.tsx`, `src/tags.css` | the Tags page for real accounts (the demo keeps its own page in `App.tsx`) |
+
+## Suggestions
+
+"Suggest tags" under a note's tags (`frontend/src/notes/TagSuggestionsBox.tsx`) calls
+`POST /notes/:noteId/tags/suggest { allowExternal? }`. It **saves nothing**: the person ticks the ones
+they want, and each is added with the usual `POST /notes/:noteId/tags`.
+
+- **Order:** the caller's existing tags written in the title or text, then at most 2 new names, 5 in
+  all. Tags already on the note are left out, and a new name that is one of the caller's tags in
+  another form (capitals, accents, Arabic article, simple plural) becomes that tag.
+- **Words, not meaning:** "budget" never suggests a "Finance" tag. New names are words of the title or
+  words written at least twice, without common words, template headings, links and addresses.
+- **AI level** (AI.md): `off` is 403 `AI_OFF`; `local` uses only the rules in the backend (nothing is
+  sent, not even to the AI service); `external`, after the notice, asks the external model for new
+  names. It gets the title and the first 20,000 characters, **never the person's tags**.
+- **The external answer is untrusted:** only an array of names is read, each checked by `cleanTagName`
+  (the tag rules, plus letters, digits and a few signs only, 3 words at most). Anything else is ignored,
+  and with nothing usable left the built-in rules answer (`fallbackUsed`).
+- **Nothing to suggest:** fewer than 5 words (`too_short`), 10 tags already (`full`) or no idea
+  (`none`), with an empty list. The first two never call any AI. With 100 tags, no new name.
+- Only for people who can **edit** the note, like all AI on a note. 10 requests a minute per person.
+- Dismissed suggestions are not remembered. Nothing is logged or audited.
 
 ## For the notes module
 

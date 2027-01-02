@@ -50,6 +50,12 @@ export const replaceNoteTagsSchema = z.strictObject(
 // with this name (and color).
 export const attachTagByNameSchema = createTagSchema;
 
+// POST /notes/:noteId/tags/suggest. allowExternal: the person accepted the external-provider notice.
+export const suggestTagsSchema = z.strictObject(
+  { allowExternal: z.boolean({ error: "allowExternal must be true or false." }).default(false) },
+  { error: "Invalid request." },
+);
+
 // For the notes list (owned by the notes module): ?tagId=3, or ?tagIds=3,5&tagMatch=all.
 // Gives { tagIds, mode }, or tagIds: [] when there is no tag filter. Pass them to
 // findNoteIdsByTags (see backend/TAGS.md).
@@ -71,5 +77,6 @@ export const tagFilterQuery = z
   }));
 
 export type CreateTagInput = z.infer<typeof createTagSchema>;
+export type SuggestTagsInput = z.infer<typeof suggestTagsSchema>;
 export type UpdateTagInput = z.infer<typeof updateTagSchema>;
 export type TagFilter = z.infer<typeof tagFilterQuery>;

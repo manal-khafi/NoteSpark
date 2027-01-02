@@ -7,9 +7,10 @@ from flask import Flask, jsonify, request
 from pydantic import ValidationError
 
 from config import AiConfig
-from schemas import StructureNoteRequest
+from schemas import StructureNoteRequest, SuggestTagsRequest
 from services.llm_provider import build_llm_provider
 from services.structurer import structure_note_request
+from services.tag_suggester import suggest_tags
 
 # Privacy: never log note content, titles, bullets, takeaways, or task text.
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -98,6 +99,22 @@ def create_app(test_config: dict | None = None) -> Flask:
 
         result = structure_note_request(req_model, cfg)
         return jsonify(result.model_dump()), 200
+
+    @app.post("/api/v1/notes/tags")
+    def tags():
+        # Names for new tags, from the external model only: the local rules for tags are in the
+        # backend, so a note whose AI level is "NoteSpark only" never comes here.
+        cfg: AiConfig = app.config["AI_CONFIG"]
+        if not _authorized(cfg):
+            return jsonify({"message": "Unauthorized."}), 401
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            return jsonify({"message": "Invalid JSON request body."}), 400
+        try:
+            req_model = SuggestTagsRequest.model_validate(payload)
+        except ValidationError:
+            return jsonify({"message": "Invalid request."}), 400
+        return jsonify(suggest_tags(req_model, cfg)), 200
 
     @app.errorhandler(413)
     def payload_too_large(_err):

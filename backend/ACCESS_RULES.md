@@ -221,6 +221,7 @@ Details and the helpers for the notes module: `TAGS.md`.
 | Delete (`DELETE /tags/:tagId`) | the tag's owner only; anyone else 404. Removes its links to notes, **never the notes** | same |
 | Replace my tags on a note (`PUT /notes/:noteId/tags { tagIds }`) | anyone who can **read** the note (`canTagNote` = `canReadNote`), otherwise 404 `Note not found.`. Every id must be one of the caller's tags in this workspace, otherwise 404 `Tag not found.` and nothing changes. At most 10 per note per user (400). Other people's tags on the note are untouched; the note itself (and its `updatedAt`) never changes | same |
 | Attach by name (`POST /notes/:noteId/tags { name, color? }`) | same as above. Uses the caller's tag with that name in any case (200), or creates it (201, counts toward the 100). 11th tag on the note: 409 `NOTE_TAG_LIMIT_REACHED`, and no tag is created | same |
+| Suggest tags (`POST /notes/:noteId/tags/suggest { allowExternal? }`) | people who can **edit** the note: not readable 404, not `canEditNote` 403. AI off: 403 `AI_OFF`. Returns suggestions only, from the caller's own tags and new names; nothing is saved. See TAGS.md (Suggestions) | 10 per minute per user |
 
 - A tag id of another user, of another workspace, unknown or malformed: always the same **404 `Tag not found.`**
 - Tags are never written to the activity log (admins must not see them), produce no notifications, and are never logged.

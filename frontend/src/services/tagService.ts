@@ -1,6 +1,7 @@
 import { api } from "./api";
+import { AI_LEVEL_UNREADABLE } from "../aiLevel";
 import type { ApiError } from "./api";
-import type { AttachTagResult, Tag, TagColor, TagLimits, TagRef } from "../types/tagTypes";
+import type { AttachTagResult, Tag, TagColor, TagLimits, TagRef, TagSuggestions } from "../types/tagTypes";
 import { MAX_TAGS_PER_NOTE, MAX_TAGS_PER_WORKSPACE, TAG_NAME_MAX } from "../types/tagTypes";
 
 // My personal tags in a workspace. The session cookie identifies me; only my own tags exist here.
@@ -50,6 +51,12 @@ export async function attachTagByName(
   return data;
 }
 
+// Ideas for my tags on a note. allowExternal: I accepted the external-provider notice.
+export async function suggestTags(workspaceId: number, noteId: number, allowExternal: boolean): Promise<TagSuggestions> {
+  const { data } = await api.post<TagSuggestions>(`${base(workspaceId)}/notes/${noteId}/tags/suggest`, { allowExternal }, { timeout: 20_000 });
+  return data;
+}
+
 // The same clean-up as the server: spaces collapsed, trimmed, leading # dropped (people often
 // type it out of habit; the server refuses it).
 export function normalizeTagName(value: string): string {
@@ -68,6 +75,7 @@ export function tagErrorMessage(error: unknown): string {
   const { status, message, code } = (error ?? {}) as Partial<ApiError>;
   if (!status) return "We couldn’t reach the server. Check your connection and try again.";
   if (status === 429) return "Too many requests. Please wait a moment and try again.";
+  if (code === "AI_LEVEL_UNAVAILABLE") return AI_LEVEL_UNREADABLE;
   if (code === "TAG_EXISTS") return "You already have a tag with this name.";
   if (code === "TAG_LIMIT_REACHED")
     return `You can have up to ${MAX_TAGS_PER_WORKSPACE} tags in a workspace. Delete one to add another.`;

@@ -11,6 +11,7 @@ import {
   replaceNoteTags,
   updateTag,
 } from "../services/tagService";
+import { suggestTags } from "../services/tagSuggestionService";
 import { HttpError } from "../utils/errorUtils";
 
 // A malformed id gets the same 404 as a missing one.
@@ -50,4 +51,9 @@ export async function putNoteTags(req: Request, res: Response) {
 export async function postNoteTag(req: Request, res: Response) {
   const result = await attachTagByName(workspaceAccessOf(req), noteId(req), req.body);
   res.status(result.created ? 201 : 200).json(result);
+}
+
+// Suggestions only: nothing is saved.
+export async function postSuggestTags(req: Request, res: Response) {
+  res.json(await suggestTags(workspaceAccessOf(req), noteId(req), req.body));
 }

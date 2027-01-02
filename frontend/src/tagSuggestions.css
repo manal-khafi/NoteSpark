@@ -1,0 +1,77 @@
+/* Tag suggestions (notes/TagSuggestionsBox.tsx). Logical properties, so Arabic runs right to left. */
+.tag-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 10px;
+}
+.tag-suggest-message {
+  color: #526b7a;
+  font-size: 13px;
+}
+.tag-suggest-message:empty {
+  display: none;
+}
+.tag-suggest-panel {
+  flex: 1 1 100%;
+  padding: 14px 16px;
+  border: 1px solid #c9d5dc;
+  border-radius: 9px;
+  background: white;
+}
+.tag-suggest-panel h3 {
+  color: #023047;
+  font-size: 14px;
+  font-weight: 600;
+}
+.tag-suggest-panel p {
+  margin-top: 4px;
+  color: #526b7a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.tag-suggest-panel fieldset {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  margin: 8px 0;
+  padding: 0;
+  border: 0;
+}
+.tag-suggest-panel fieldset label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+}
+.tag-suggest-panel input {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.tag-suggest-panel .tag-chip {
+  min-width: 0;
+  font-size: 13px;
+}
+.tag-suggest-new {
+  flex-shrink: 0;
+  color: #0b6a85;
+  font-size: 12px;
+  font-weight: 600;
+}
+.tag-suggest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .tag-suggest .button,
+  .tag-suggest-panel fieldset label {
+    min-height: 44px;
+  }
+}

@@ -35,3 +35,12 @@ export type TagLimits = { tagsPerWorkspace: number; tagsPerNote: number };
 
 // POST /notes/:noteId/tags
 export type AttachTagResult = { tag: TagRef; created: boolean; tags: TagRef[] };
+
+// POST /notes/:noteId/tags/suggest: saves nothing. My existing tags first, then new names.
+export type TagSuggestion = { kind: "existing"; tag: TagRef } | { kind: "new"; name: string };
+export type TagSuggestions = {
+  suggestions: TagSuggestion[];
+  source: "llm" | "local";
+  fallbackUsed: boolean;
+  reason: "too_short" | "full" | "none" | null;
+};

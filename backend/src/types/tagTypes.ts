@@ -34,3 +34,15 @@ export type TagLimits = {
   tagsPerWorkspace: number;
   tagsPerNote: number;
 };
+
+// Tag suggestions for a note: at most this many, and at most this many that aren't tags yet.
+export const MAX_SUGGESTED_TAGS = 5;
+export const MAX_NEW_SUGGESTED_TAGS = 2;
+export type TagSuggestion = { kind: "existing"; tag: NoteTagSummary } | { kind: "new"; name: string };
+// reason: why there are none. source: llm when the external model proposed the new names.
+export type TagSuggestions = {
+  suggestions: TagSuggestion[];
+  source: "llm" | "local";
+  fallbackUsed: boolean;
+  reason: "too_short" | "full" | "none" | null;
+};

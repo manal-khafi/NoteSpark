@@ -177,7 +177,7 @@ type AiFetchResult = {
   fallbackReason?: FallbackReason;
 };
 
-function aiHeaders(): Record<string, string> {
+export function aiHeaders(): Record<string, string> {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const { token } = envConfig.aiService;
   if (token) headers.Authorization = `Bearer ${token}`;

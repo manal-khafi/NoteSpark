@@ -104,6 +104,9 @@ an `aiLevel`. Existing and new rows start as `external`.
 - Changed with `PATCH /api/users/me` and `PATCH /api/workspaces/:workspaceId` (`aiLevel`).
 - Apply still works when AI is off: it only saves suggestions already previewed and calls no AI.
 - Someone who can read a team note can duplicate it. The copy is theirs, so their own level applies.
+- "Suggest tags" follows the same level and consent (TAGS.md, Suggestions). Its endpoint on the AI
+  service, `POST /api/v1/notes/tags`, only ever asks the external model; the built-in rules are in the
+  backend.
 
 ## Audit and notifications
 

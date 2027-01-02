@@ -23,7 +23,7 @@ keyboard).
   takeaways, private or team visibility, a note date, search across titles, text, bullets, takeaways and tags (accent-insensitive,
   Arabic-aware), and conflict detection
   when two people save the same note.
-- **Tags:** personal, colored tags on notes.
+- **Tags:** personal, colored tags on notes, with optional suggestions you review first.
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
   open/completed status, a To do / Doing / Done board, and hourly reminders for tasks due today or
   tomorrow.
