@@ -17,6 +17,7 @@ import ServerTasks from "./tasks/ServerTasks";
 import ServerCalendar from "./calendar/ServerCalendar";
 import ServerDashboard from "./dashboard/ServerDashboard";
 import MyDayPage from "./myDay/MyDayPage";
+import NotFound from "./NotFound";
 import WorkspaceHub, {
   useWorkspace,
   useScopedState,
@@ -572,6 +573,7 @@ export default function App() {
 }
 
 function WorkspaceApp() {
+  const { language } = useI18n();
   const hub = useWorkspace();
   const { user, space, team, role, authMode } = hub;
   const personal = space.personal;
@@ -615,7 +617,16 @@ function WorkspaceApp() {
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
-  const [page, setPage] = useState("Dashboard");
+  // The screen is the one in the browser's address (src/address.ts).
+  const { page } = hub.address;
+  const { go } = hub;
+  const setPage = useCallback((next: string) => go({ page: next }), [go]);
+  const notFound = hub.addressMissing || hub.address.itemId === 0;
+  useEffect(() => {
+    document.title = authMode
+      ? tr("NoteSpark · A little more organized")
+      : `${tr(notFound ? "Page not found" : page)} · NoteSpark`;
+  }, [authMode, notFound, page, language]);
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
@@ -641,35 +652,17 @@ function WorkspaceApp() {
   // Real accounts: notifications from the server (the demo keeps its demo notifications).
   const feed = useNotificationFeed(hub.serverSession);
   const [focusInvitations, setFocusInvitations] = useState(false);
-  const [openServerTask, setOpenServerTask] = useState<number | null>(null);
-  const [openServerNote, setOpenServerNote] = useState<number | null>(null);
-  const clearOpenServerTask = useCallback(() => setOpenServerTask(null), []);
-  // The comment to show in that task or note (from a mention).
-  const [openServerComment, setOpenServerComment] = useState<number | null>(null);
-  // A page asked for before a workspace switch (from a notification), once it is allowed.
-  const { pendingPage, clearPendingPage } = hub;
+  // Real accounts: until the access of a team workspace has loaded, its page may still be allowed.
+  const accessPending = hub.serverSession && !personal && !hub.access;
   useEffect(() => {
-    if (!pendingPage) return;
-    if (pendingPage === "Workspace" && !permissions.people) return;
-    // "Tasks:<id>" or "Notes:<id>", and ":<comment id>": that task's panel or that note (from a
-    // notification), at that comment.
-    const item = /^(Tasks|Notes):(\d+)(?::(\d+))?$/.exec(pendingPage);
-    if (item) {
-      (item[1] === "Tasks" ? setOpenServerTask : setOpenServerNote)(Number(item[2]));
-      setOpenServerComment(item[3] ? Number(item[3]) : null);
-    }
-    setPage(item ? item[1] : pendingPage);
-    setSelectedNote(null);
-    clearPendingPage();
-  }, [pendingPage, permissions.people, clearPendingPage]);
-  useEffect(() => {
+    if (authMode || notFound) return;
     if (
-      (page === "Workspace" && !permissions.people) ||
+      (page === "Workspace" && !permissions.people && !accessPending) ||
       (page === "Audit Log" && (!permissions.auditLog || hub.serverSession)) ||
       (page === "My day" && !hub.serverSession)
     )
-      setPage("Dashboard");
-  }, [permissions.people, permissions.auditLog, page, hub.serverSession]);
+      go({ page: "Dashboard" }, true);
+  }, [authMode, notFound, accessPending, permissions.people, permissions.auditLog, page, hub.serverSession, go]);
   // One timer: an older message must not take a newer one away. Longer messages stay longer.
   const toastTimer = useRef(0);
   const notify = (message: string) => {
@@ -709,25 +702,9 @@ function WorkspaceApp() {
     setSearch("");
   };
   // Real accounts: "New note" opens the server notes editor (the demo creates a local note).
-  const [startServerNote, setStartServerNote] = useState(false);
-  // A new note's day, when it comes from the calendar.
-  const [startServerNoteDate, setStartServerNoteDate] = useState<string | null>(null);
-  const clearStartServerNote = useCallback(() => {
-    setStartServerNote(false);
-    setStartServerNoteDate(null);
-  }, []);
-  const newServerNoteOn = useCallback((day: string) => {
-    setStartServerNoteDate(day);
-    setStartServerNote(true);
-    setPage("Notes");
-  }, []);
-  // Real accounts: a note opened from a task, and a task opened from a notification.
-  const clearOpenServerNote = useCallback(() => setOpenServerNote(null), []);
-  const openNoteFromTask = useCallback((noteId: number) => {
-    setOpenServerNote(noteId);
-    setOpenServerComment(null);
-    setPage("Notes");
-  }, []);
+  // From the calendar, the new note gets that day.
+  const newServerNoteOn = useCallback((day: string) => go({ page: "Notes", itemId: "new", noteDate: day }), [go]);
+  const openNoteFromTask = useCallback((noteId: number) => go({ page: "Notes", itemId: noteId }), [go]);
   // Real accounts, from the dashboard: the Notes page filtered by one of my tags, and a section
   // of the Workspace page (scrolled to and focused), optionally with the invite dialog open.
   const [showServerTag, setShowServerTag] = useState<number | null>(null);
@@ -747,10 +724,9 @@ function WorkspaceApp() {
   }, [page, workspaceFocus]);
   const newNote = (date = TODAY) => {
     if (hub.serverSession) {
-      setPage("Notes");
+      go({ page: "Notes", itemId: "new" });
       setSelectedNote(null);
       setDrawer(false);
-      setStartServerNote(true);
       return;
     }
     const note: Note = {
@@ -1247,6 +1223,8 @@ function WorkspaceApp() {
                 })
               }
             />
+          ) : notFound ? (
+            <NotFound />
           ) : page === "Dashboard" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerDashboard
               key={hub.space.serverId}
@@ -1274,14 +1252,8 @@ function WorkspaceApp() {
           ) : page === "Notes" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerNotes
               key={hub.space.serverId}
-              startNew={startServerNote}
-              newNoteDate={startServerNoteDate}
               showTagId={showServerTag}
               onShownTag={clearShowServerTag}
-              onStarted={clearStartServerNote}
-              openNoteId={openServerNote}
-              openCommentId={openServerComment}
-              onOpenedNote={clearOpenServerNote}
               onNotify={notify}
             />
           ) : page === "Calendar" && hub.serverSession && hub.space.serverId !== undefined ? (
@@ -1289,9 +1261,6 @@ function WorkspaceApp() {
           ) : page === "Tasks" && hub.serverSession && hub.space.serverId !== undefined ? (
             <ServerTasks
               key={hub.space.serverId}
-              openTaskId={openServerTask}
-              openCommentId={openServerComment}
-              onOpened={clearOpenServerTask}
               onOpenNote={openNoteFromTask}
               onNotify={notify}
             />

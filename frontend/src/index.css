@@ -1542,6 +1542,15 @@ main {
 .empty h3 {
   font-size: 17px;
 }
+.not-found h1 {
+  margin-top: 16px;
+  font-size: 24px;
+}
+.not-found p {
+  color: #526975;
+  font-size: 14px;
+  margin-bottom: 20px;
+}
 .empty p {
   color: #8496a1;
   margin-top: 10px;

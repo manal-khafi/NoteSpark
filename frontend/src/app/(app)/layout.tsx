@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Inter, Noto_Sans_Arabic } from "next/font/google";
+import ClientApp from "./ClientApp";
 import { installPromptScript } from "../../pwa/installPrompt";
 // Global CSS in the order the Vite build produced it (main.tsx imported App, whose components
 // imported their own CSS, before index.css and settings.css). Kept identical so nothing moves.
@@ -49,7 +50,12 @@ export default function AppLayout({ children }: { children: ReactNode }) {
         {/* Keeps the browser's install offer for Settings > Account (src/pwa/installPrompt.ts). */}
         <script dangerouslySetInnerHTML={{ __html: installPromptScript }} />
       </head>
-      <body>{children}</body>
+      <body>
+        {/* Here, not in the pages: Next keeps a layout when the address changes, so Back and
+            Forward never restart the app. */}
+        <ClientApp />
+        {children}
+      </body>
     </html>
   );
 }

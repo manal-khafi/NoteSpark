@@ -417,6 +417,7 @@ export function TaskPanel({
   taskId,
   commentId = null,
   onClose: closePanel,
+  onMissing,
   onChanged,
   onDeleted,
   onOpenNote,
@@ -427,6 +428,8 @@ export function TaskPanel({
   // A comment to show (from a mention).
   commentId?: number | null;
   onClose: () => void;
+  // The task doesn't exist, or this account can't see it (otherwise the panel says so itself).
+  onMissing?: () => void;
   onChanged: (task: TaskDetail) => void;
   onDeleted: (taskId: number) => void;
   onOpenNote?: (noteId: number) => void;
@@ -500,7 +503,11 @@ export function TaskPanel({
         fill(detail);
         window.setTimeout(() => heading.current?.focus(), 0);
       })
-      .catch((err) => live && setLoadError(taskService.taskErrorMessage(err)));
+      .catch((err: unknown) => {
+        if (!live) return;
+        if (onMissing && (err as { status?: number } | null)?.status === 404) onMissing();
+        else setLoadError(taskService.taskErrorMessage(err));
+      });
     return () => {
       live = false;
     };

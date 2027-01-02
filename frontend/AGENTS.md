@@ -8,8 +8,9 @@ Express API (`../backend`); this app only renders the UI and calls it.
 - `src/app/` has separate root layouts for the app and the landing pages, so moving between them
   is a full page load:
   - `(app)/`: the app. `layout.tsx` (metadata with `noindex`, fonts, global CSS), `page.tsx` (`/`)
-    and the entry routes (`login`, `register`, `verify-email`, `reset-password`,
-    `forgot-password`, `invitation`). Every one renders `(app)/ClientApp.tsx`.
+    and one page file per address (`login`, `verify-email`, `dashboard`, `notes`, ...). The pages
+    render nothing: the layout renders `(app)/ClientApp.tsx` once, so a new address never restarts
+    the app.
   - `(site)/[lang]/` (`en`, `fr`) and `(site)/ar/`: the public landing pages, server-rendered and
     static (`lang` and `dir` set on `<html>` on the server). Arabic has its own layout only to
     preload its font; the shared part is `src/site/siteRoot.tsx`. Text in `src/site/messages.ts`,
@@ -36,10 +37,22 @@ Express API (`../backend`); this app only renders the UI and calls it.
   sitemap use `https://app.notespark.site` (`SITE_URL` overrides it at build time).
 - `(app)/ClientApp.tsx` (`"use client"`) loads `src/Root.tsx` (the
   whole app: `I18nProvider`, `App`, `ArabicKeyboard`) with `next/dynamic` and `ssr: false`. Nothing
-  of the app runs on the server. Screens are still chosen inside `App.tsx` (no per-screen URLs yet).
-- The email link readers (`verifyEmailLink.ts`, `resetPasswordLink.ts`, `forgotPasswordLink.ts`,
-  `invitationLink.ts`, `authPageLink.ts`) read the address once when they load, then clean it with
-  `history.replaceState(null, "", "/")`.
+  of the app runs on the server. `App.tsx` shows the screen the address asks for.
+- Screen addresses: `src/appRoutes.ts` (pure, tested) turns addresses into screens and back;
+  `src/address.ts` keeps the browser history in step; `WorkspaceHub.tsx` holds the current address
+  (`hub.address`, `hub.go`, `hub.close`) with the workspace, `?w=<id>`. Open a screen with
+  `hub.go`, never with Next's router or `history` directly. `/notes/<id>` and `/tasks/<id>` are
+  rewrites in `next.config.ts` to the list's page file. To add a screen: `PAGE_PATHS`, a page
+  file, and `noindexRoutes` in `next.config.ts` (checked by `appRoutes.test.ts`).
+- Logged out, a private address goes to `/login?next=...`. `nextAddress` accepts only the app's own
+  addresses; never redirect to a `next` value any other way. Addresses hold screen names and
+  numbers only: no titles, emails, searches or tokens. A missing item and a forbidden one show the
+  same `NotFound.tsx`.
+- Back and Forward ask the open note first (`hub.guardLeaving`), which saves its changes.
+- The email link readers (`verifyEmailLink.ts`, `resetPasswordLink.ts`, `invitationLink.ts`,
+  `twoFactorLink.ts`) read the address once when they load, then take the token out of it with
+  `history.replaceState(null, "", "/login")`. `forgotPasswordLink.ts` and `authPageLink.ts` have no
+  token and leave the address.
 - The app's global CSS is imported only in `src/app/(app)/layout.tsx`, in a fixed order; do not
   import CSS from components. Tailwind 4 runs through `postcss.config.mjs` (`@import "tailwindcss"`
   in `index.css`). The landing pages and the 404 page load only `src/site/landing.css`.

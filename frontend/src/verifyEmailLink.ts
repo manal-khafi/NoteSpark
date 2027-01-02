@@ -1,13 +1,13 @@
 import * as authService from "./services/authService";
 
 // The verification email links to FRONTEND_URL/verify-email?token=...
-// The app has no router, so the link is read once when this module loads (before the first
+// The link is read once when this module loads (before the first
 // render and before any third-party script), and the address is cleaned right away so the
 // token does not stay in the address bar, the browser history or Referer headers.
 function readVerifyEmailToken(): string | null {
   try {
     const { pathname, search } = window.location;
-    const base = "/";
+    const base = "/login";
     if (!pathname.replace(/\/+$/, "").endsWith("/verify-email")) return null;
     const token = new URLSearchParams(search).get("token") ?? "";
     history.replaceState(null, "", base);

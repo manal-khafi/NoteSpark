@@ -14,10 +14,11 @@ const securityHeaders = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
 ];
 
-// The account and email-link pages stay out of search results (the app's layout also says so in
+// The app, account and email-link pages stay out of search results (the app's layout also says so in
 // its metadata). / is not listed: without a session cookie it is the public English landing page
 // (src/proxy.ts).
-const noindexRoutes = "/:path(login|register|verify-email|reset-password|forgot-password|invitation|two-factor-reset|two-factor-cancel)";
+const noindexRoutes = "/:path(login|register|verify-email|reset-password|forgot-password|invitation|two-factor-reset|two-factor-cancel|dashboard|my-day|notes|tasks|calendar|tags|notifications|workspace|settings)";
+const noindexItems = "/:path(notes|tasks)/:item";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
@@ -26,14 +27,20 @@ const nextConfig: NextConfig = {
   // globalNotFound: one 404 page for the two root layouts (src/app/global-not-found.tsx).
   experimental: { agentUpgrade: false, globalNotFound: true },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${apiProxyTarget}/api/:path*` }];
+    return [
+      { source: "/api/:path*", destination: `${apiProxyTarget}/api/:path*` },
+      // One note or task: the same static page as the list; the app reads the number. Any other
+      // address under /notes and /tasks is a 404.
+      { source: "/notes/:item(new|\\d+)", destination: "/notes" },
+      { source: "/tasks/:item(\\d+)", destination: "/tasks" },
+    ];
   },
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
       // The service worker and its offline page: always checked for a new version.
       { source: "/(sw.js|offline.html)", headers: [{ key: "Cache-Control", value: "no-cache" }] },
-      { source: noindexRoutes, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] },
+      ...[noindexRoutes, noindexItems].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }] })),
     ];
   },
 };

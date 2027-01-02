@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Icon } from "../App";
 import { localDate, localNumber, t as tr, useI18n } from "../i18n";
 import { useWorkspace } from "../WorkspaceHub";
+import NotFound from "../NotFound";
 import { Spinner } from "../WorkspacePeople";
 import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
@@ -39,17 +40,9 @@ function readView(): View {
 type Chip = { key: string; label: string; remove: () => void };
 
 export default function ServerTasks({
-  openTaskId,
-  openCommentId,
-  onOpened,
   onOpenNote,
   onNotify,
 }: {
-  // A task to open (from a notification); onOpened is called once it is taken.
-  openTaskId: number | null;
-  // With openTaskId: the comment to show (from a mention).
-  openCommentId: number | null;
-  onOpened: () => void;
   onOpenNote: (noteId: number) => void;
   onNotify: (text: string) => void;
 }) {
@@ -79,8 +72,12 @@ export default function ServerTasks({
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState("");
   const [creating, setCreating] = useState(false);
-  const [panelTask, setPanelTask] = useState<number | null>(null);
-  const [panelComment, setPanelComment] = useState<{ task: number; id: number } | null>(null);
+  // The open task is the one in the address: /tasks/<id>.
+  const { address, go, close } = hub;
+  const panelTask = address.page === "Tasks" && typeof address.itemId === "number" ? address.itemId : null;
+  const openPanel = useCallback((id: number) => go({ page: "Tasks", itemId: id }), [go]);
+  const closePanel = () => close({ page: "Tasks" });
+  const [missingTask, setMissingTask] = useState<number | null>(null);
   const [notes, setNotes] = useState<{ id: number; title: string }[]>([]);
   const { all: people } = useAssignees(workspaceId);
   const request = useRef<AbortController | null>(null);
@@ -107,13 +104,6 @@ export default function ServerTasks({
     void load();
   }, [load]);
   useEffect(() => () => request.current?.abort(), []);
-
-  useEffect(() => {
-    if (openTaskId === null) return;
-    setPanelTask(openTaskId);
-    setPanelComment(openCommentId ? { task: openTaskId, id: openCommentId } : null);
-    onOpened();
-  }, [openTaskId, openCommentId, onOpened]);
 
   useEffect(() => {
     noteService
@@ -247,6 +237,8 @@ export default function ServerTasks({
   ];
   const myTasks = filters.assignee === "me";
   const dueValue = filters.overdue ? "overdue" : filters.dueToday ? "today" : "";
+
+  if (panelTask !== null && missingTask === panelTask) return <NotFound />;
 
   return (
     <div className="server-tasks">
@@ -463,7 +455,7 @@ export default function ServerTasks({
           workspaceId={workspaceId}
           filters={filters}
           reloadKey={boardKey}
-          onOpen={setPanelTask}
+          onOpen={openPanel}
           onCounts={setCounts}
           onNotify={onNotify}
         />
@@ -508,7 +500,7 @@ export default function ServerTasks({
                 >
                   {task.status === "completed" && <Icon name="check" size={17} />}
                 </button>
-                <button type="button" className="task-main" onClick={() => setPanelTask(task.id)}>
+                <button type="button" className="task-main" onClick={() => openPanel(task.id)}>
                   <strong dir="auto">{task.title}</strong>
                   <span dir="auto">
                     {task.sourceNote ? (
@@ -555,7 +547,7 @@ export default function ServerTasks({
             setCreating(false);
             onNotify(tr("Task created"));
             void load();
-            setPanelTask(task.id);
+            openPanel(task.id);
           }}
         />
       )}
@@ -564,15 +556,16 @@ export default function ServerTasks({
           key={panelTask}
           workspaceId={workspaceId}
           taskId={panelTask}
-          commentId={panelComment?.task === panelTask ? panelComment.id : null}
-          onClose={() => setPanelTask(null)}
+          commentId={address.commentId}
+          onClose={closePanel}
+          onMissing={() => setMissingTask(panelTask)}
           onChanged={(task) => {
             if (board) return void load();
             replace(task);
             refreshCounts();
           }}
           onDeleted={(id) => {
-            setPanelTask(null);
+            closePanel();
             setTasks((ts) => ts?.filter((t) => t.id !== id) ?? ts);
             void load();
           }}

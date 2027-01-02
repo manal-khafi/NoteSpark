@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Icon } from "../App";
 import { t as tr, useI18n } from "../i18n";
 import { useWorkspace } from "../WorkspaceHub";
 import { DEFAULT_NOTE_FILTERS, NOTE_SEARCH_MAX, NOTE_TYPES } from "../types/noteTypes";
 import type { NoteFilters } from "../types/noteTypes";
+import type { Address } from "../appRoutes";
 import NoteEditor from "./NoteEditor";
 import NoteList from "./NoteList";
 
@@ -52,36 +53,47 @@ function saveFilters(workspaceId: number, filters: NoteFilters) {
   }
 }
 
+// What the address shows: /notes, /notes/new or /notes/<id>.
+function viewOf({ page, itemId, noteDate, commentId }: Address): View {
+  return page !== "Notes" || itemId === undefined
+    ? { mode: "list" }
+    : { mode: "edit", noteId: itemId === "new" ? null : itemId, session: Date.now(), noteDate, commentId };
+}
+
 export default function ServerNotes({
-  startNew,
-  newNoteDate = null,
-  onStarted,
-  openNoteId = null,
-  openCommentId = null,
-  onOpenedNote,
   showTagId = null,
   onShownTag,
   onNotify,
 }: {
-  // A note to open (from a task's panel); onOpenedNote is called once it is taken.
-  openNoteId?: number | null;
-  // With openNoteId: the comment to show (from a mention).
-  openCommentId?: number | null;
-  onOpenedNote?: () => void;
   // Show the list filtered by one of the caller's tags (from the dashboard); onShownTag is
   // called once it is applied.
   showTagId?: number | null;
   onShownTag?: () => void;
-  // "New note" was pressed elsewhere in the app: open a new note, then call onStarted.
-  startNew: boolean;
-  // With startNew: the new note's day (from the calendar).
-  newNoteDate?: string | null;
-  onStarted: () => void;
   onNotify: (text: string) => void;
 }) {
   useI18n();
-  const workspaceId = useWorkspace().space.serverId!;
-  const [view, setView] = useState<View>({ mode: "list" });
+  const { space, address, go, close } = useWorkspace();
+  const workspaceId = space.serverId!;
+  const [view, setView] = useState<View>(() => viewOf(address));
+  const shown = useRef(address);
+  useEffect(() => {
+    if (shown.current === address) return;
+    shown.current = address;
+    if (address.page !== "Notes") return;
+    const next = viewOf(address);
+    setView((current) =>
+      address.keep && current.mode === "edit" && next.mode === "edit" && current.noteId === next.noteId ? current : next,
+    );
+  }, [address]);
+  // The note being edited right now: one that is saved after leaving must not change the address.
+  const session = view.mode === "edit" ? view.session : null;
+  const editing = useRef<number | null>(null);
+  useEffect(() => {
+    editing.current = session;
+    return () => {
+      editing.current = null;
+    };
+  }, [session]);
   // Kept while a note is open, so the list comes back as it was.
   const [filters, setFilters] = useState<NoteFilters>(() => readFilters(workspaceId));
   const changeFilters = useCallback(
@@ -91,24 +103,10 @@ export default function ServerNotes({
     },
     [workspaceId],
   );
-  const open = (noteId: number | null, noteDate?: string, commentId?: number | null) =>
-    setView({ mode: "edit", noteId, session: Date.now(), noteDate, commentId });
-
-  useEffect(() => {
-    if (!startNew) return;
-    open(null, newNoteDate ?? undefined);
-    onStarted();
-  }, [startNew, newNoteDate, onStarted]);
-
-  useEffect(() => {
-    if (openNoteId === null) return;
-    open(openNoteId, undefined, openCommentId);
-    onOpenedNote?.();
-  }, [openNoteId, openCommentId, onOpenedNote]);
+  const open = (noteId: number | null) => go({ page: "Notes", itemId: noteId ?? "new" });
 
   useEffect(() => {
     if (showTagId === null) return;
-    setView({ mode: "list" });
     changeFilters({ ...DEFAULT_NOTE_FILTERS, tagIds: [showTagId] });
     onShownTag?.();
   }, [showTagId, onShownTag, changeFilters]);
@@ -122,9 +120,13 @@ export default function ServerNotes({
         noteId={view.noteId}
         newNoteDate={view.noteDate}
         commentId={view.commentId}
-        onBack={() => setView({ mode: "list" })}
-        onDeleted={() => setView({ mode: "list" })}
-        onCreated={(noteId) => setView((current) => (current.mode === "edit" ? { ...current, noteId } : current))}
+        onBack={() => close({ page: "Notes" })}
+        onDeleted={() => close({ page: "Notes" })}
+        onCreated={(noteId) => {
+          if (editing.current !== view.session) return;
+          setView((current) => (current.mode === "edit" ? { ...current, noteId } : current));
+          go({ page: "Notes", itemId: noteId, keep: true }, true);
+        }}
         onOpen={(noteId) => open(noteId)}
         onNotify={onNotify}
       />

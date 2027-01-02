@@ -1,6 +1,6 @@
 import { twoFactorLink } from "./twoFactorLink";
 import type { FinishedSignIn, ResetStatus, SignInResult } from "./types/twoFactorTypes";
-import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { Dispatch, KeyboardEvent as ReactKeyboardEvent, ReactNode, SetStateAction } from "react";
 import type { Note, Task, Notice } from "./App";
@@ -20,6 +20,10 @@ import { resetPasswordToken } from "./resetPasswordLink";
 import { openedFromForgotPasswordLink } from "./forgotPasswordLink";
 import { openedAuthPage } from "./authPageLink";
 import * as userService from "./services/userService";
+import { authScreenHere, showLoginPath, useAddress, wantedAddress } from "./address";
+import type { LeaveGuard } from "./address";
+import { showsWorkspace } from "./appRoutes";
+import type { Address } from "./appRoutes";
 import { forgetInvitationToken, initialInvitationToken } from "./invitationLink";
 
 export type DemoUser = {
@@ -192,9 +196,15 @@ type Hub = {
   // Switches to a server workspace (if the user is in it) and opens a page there after the
   // app remounts, for example "Workspace" from a notification. Returns false if not a member.
   openWorkspacePage: (workspaceId: number, page: string) => boolean;
-  // The page to open once after such a switch; the app reads it on mount, then clears it.
-  pendingPage: string;
-  clearPendingPage: () => void;
+  // The screen on show, as in the browser's address (src/address.ts). go opens another one (in
+  // the current workspace unless it names one), close goes back to a list from its note or task.
+  address: Address;
+  go: (address: Address, replace?: boolean) => void;
+  close: (list: Address) => void;
+  // Asked before Back or Forward leaves the screen; returns the function that removes it.
+  guardLeaving: (guard: LeaveGuard) => () => void;
+  // The address names a workspace this account isn't in (or that doesn't exist).
+  addressMissing: boolean;
   updateSpace: (fn: (space: Space) => Space) => void;
   // Each returns "" on success, or a translation key for the error.
   createWorkspace: (name: string, description: string) => Promise<string>;
@@ -250,7 +260,6 @@ export default function WorkspaceHub({
   const [languageAttempt, setLanguageAttempt] = useState(0);
   const [authNotice, setAuthNotice] = useState("");
   const [twoFactorReset, setTwoFactorReset] = useState<ResetStatus>({ state: "none" });
-  const [pendingPage, setPendingPage] = useState("");
   const [signedIn, setSignedIn] = useState(true);
   const [authMode, setAuth] = useState<string | null>(null);
   // True when the user is logged in through the API (session cookie), not a demo account.
@@ -460,6 +469,39 @@ export default function WorkspaceHub({
       setTeamId("");
     }
   }, [space, user.email, teamId]);
+  // The address and the workspace on screen always change together.
+  const serverIdOnScreen = useRef<number | undefined>(undefined);
+  serverIdOnScreen.current = serverSession ? space.serverId : undefined;
+  const inWorkspace = (next: Address): Address => ({
+    ...next,
+    workspaceId: showsWorkspace(next.page) ? (next.workspaceId ?? serverIdOnScreen.current) : undefined,
+  });
+  // Back, Forward, or an address changed by hand.
+  const { address, setAddress, open, close, guardLeaving } = useAddress((next) => {
+    if (!signedIn) {
+      // The other login screens follow the address themselves (AuthFlow).
+      if (authMode === "TwoFactor" || authMode === "TwoFactorLink") setAuth(authScreenHere());
+      return;
+    }
+    if (!next) return go({ page: "Dashboard" }, true);
+    if (next.workspaceId !== undefined && next.workspaceId !== space.serverId) {
+      const target = spaces.find((s) => s.serverId === next.workspaceId);
+      if (target) selectSpace(target);
+    }
+    if (next.workspaceId === undefined && showsWorkspace(next.page)) go({ ...next, keep: true }, true);
+    else setAddress({ ...next, keep: true });
+  });
+  const go = useCallback((next: Address, replace = false) => open(inWorkspace(next), replace), [open]);
+  const closeTo = useCallback((list: Address) => close(inWorkspace(list)), [close]);
+  const addressMissing =
+    serverSession && address.workspaceId !== undefined && !spaces.some((s) => s.serverId === address.workspaceId);
+  const selectSpace = (next: Space) => {
+    setSpaceId(next.id);
+    setTeamId(next.teams.find((t) => t.members.includes(user.email))?.id || "");
+    if (serverUserId !== null && next.serverId !== undefined) {
+      workspaceService.rememberWorkspace(serverUserId, next.serverId);
+    }
+  };
   const switchSpace = (id: string) => {
     const next = spaces.find(
       (s) =>
@@ -468,12 +510,9 @@ export default function WorkspaceHub({
           ? s.owner === user.email
           : s.members.some((m) => m.email === user.email && m.active)),
     );
-    if (!next) return;
-    setSpaceId(id);
-    setTeamId(next.teams.find((t) => t.members.includes(user.email))?.id || "");
-    if (serverUserId !== null && next.serverId !== undefined) {
-      workspaceService.rememberWorkspace(serverUserId, next.serverId);
-    }
+    if (!next || (next.id === space.id && !addressMissing)) return;
+    selectSpace(next);
+    go({ page: "Dashboard", workspaceId: next.serverId });
   };
   // Replaces the server workspaces in the list, keeping the local data of the ones that stay.
   const applyServerWorkspaces = (list: Workspace[], owner: DemoUser) =>
@@ -491,6 +530,7 @@ export default function WorkspaceHub({
     if (serverUserId !== null && personal?.serverId !== undefined) {
       workspaceService.rememberWorkspace(serverUserId, personal.serverId);
     }
+    go({ page: "Dashboard", workspaceId: personal?.serverId }, true);
   };
   // The access of the current server workspace decides the menus. A workspace that is gone
   // (deleted, or the user was removed) sends the user back to their Personal space.
@@ -621,11 +661,16 @@ export default function WorkspaceHub({
     setServerSession(true);
     setServerUserId(serverUser.id);
     applyServerWorkspaces(workspaces, { name, email: serverUser.email, photo });
-    // The workspace last chosen in this browser, if the user still has it; otherwise Personal.
+    // The workspace of the address, or the one last chosen in this browser, if the user has it;
+    // otherwise Personal. An address with a workspace they aren't in shows "not found".
+    const wanted = wantedAddress();
+    const linked = workspaces.find((w) => w.id === wanted.workspaceId);
     const remembered = workspaceService.recallWorkspace(serverUser.id);
     const initial =
-      workspaces.find((w) => w.id === remembered) ?? workspaces.find((w) => w.type === "personal");
+      linked ?? workspaces.find((w) => w.id === remembered) ?? workspaces.find((w) => w.type === "personal");
+    if (linked) workspaceService.rememberWorkspace(serverUser.id, linked.id);
     completeLogin({ name, email: serverUser.email, photo }, initial && serverSpaceId(initial.id));
+    go(showsWorkspace(wanted.page) ? { ...wanted, workspaceId: wanted.workspaceId ?? initial?.id } : wanted, true);
     // Back to the invitation this tab was opened from, if any.
     if (inviteToken !== null) setInviteOpen(true);
   };
@@ -770,7 +815,10 @@ export default function WorkspaceHub({
     spaces,
     team,
     teamId,
-    setTeamId,
+    setTeamId: (id) => {
+      setTeamId(id);
+      go({ page: "Dashboard" });
+    },
     role,
     workspaceRole,
     authMode,
@@ -799,6 +847,8 @@ export default function WorkspaceHub({
         setSpaceId(`personal-${ALEX.email}`);
         setTeamId("");
       }
+      showLoginPath();
+      setAddress({ page: "Dashboard" });
       setAuth("Login");
       setSignedIn(false);
     },
@@ -808,6 +858,9 @@ export default function WorkspaceHub({
     inviteToAuth: (mode, email) => {
       setInviteEmail(email);
       setInviteOpen(false);
+      // Not back to the page under the invitation: another account may log in.
+      showLoginPath(mode === "Register" ? "/register" : "/login");
+      setAddress({ page: "Dashboard" });
       setAuth(mode);
       setSignedIn(false);
     },
@@ -832,6 +885,7 @@ export default function WorkspaceHub({
       setSpaceId(serverSpaceId(workspace.id));
       setTeamId("");
       if (serverUserId !== null) workspaceService.rememberWorkspace(serverUserId, workspace.id);
+      go({ page: "Dashboard", workspaceId: workspace.id });
       setNotice(message);
     },
     signInWithGoogleCredential: signInWithGoogle,
@@ -863,12 +917,21 @@ export default function WorkspaceHub({
     openWorkspacePage: (workspaceId, page) => {
       const target = spaces.find((s) => s.serverId === workspaceId);
       if (!target) return false;
-      setPendingPage(page);
-      if (target.id !== space.id) switchSpace(target.id);
+      if (target.id !== space.id) selectSpace(target);
+      // "Tasks:<id>" or "Notes:<id>", and ":<comment id>": that task or note, at that comment.
+      const item = /^(Tasks|Notes):(\d+)(?::(\d+))?$/.exec(page);
+      go(
+        item
+          ? { page: item[1]!, itemId: Number(item[2]), commentId: item[3] ? Number(item[3]) : null, workspaceId }
+          : { page, workspaceId },
+      );
       return true;
     },
-    pendingPage,
-    clearPendingPage: () => setPendingPage(""),
+    address,
+    go,
+    close: closeTo,
+    guardLeaving,
+    addressMissing,
     updateSpace,
     workspaceOptions,
     serverSession,
@@ -901,6 +964,7 @@ export default function WorkspaceHub({
         ]);
         setSpaceId(id);
         setTeamId("");
+        go({ page: "Dashboard" });
         setNotice("Workspace created");
         return "";
       }
@@ -915,6 +979,7 @@ export default function WorkspaceHub({
         setSpaceId(serverSpaceId(created.id));
         setTeamId("");
         if (serverUserId !== null) workspaceService.rememberWorkspace(serverUserId, created.id);
+        go({ page: "Dashboard", workspaceId: created.id });
         setNotice("Workspace created");
         return "";
       } catch (error) {

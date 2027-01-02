@@ -5,9 +5,9 @@ import { useEffect } from "react";
 import { registerOfflinePage } from "../../pwa/installPrompt";
 import { APP_TAB_KEY } from "../../site/landingRoute";
 
-// Every route renders the same browser-only app (pass 1 of the Next.js migration): nothing of
-// it runs on the server, so no window, document or storage access happens there. Screens are
-// still chosen inside the app; the entry routes only exist so their links load it.
+// Every route shows the same browser-only app, rendered once by the layout: nothing of it runs
+// on the server, so no window, document or storage access happens there. The app chooses the
+// screen from the address (src/address.ts); the page files only make the addresses exist.
 const Root = dynamic(() => import("../../Root"), { ssr: false });
 
 export default function ClientApp() {

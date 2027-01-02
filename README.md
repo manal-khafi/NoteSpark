@@ -314,6 +314,7 @@ because Vercel builds it.
 │   └── src/
 │       ├── app/             App Router: (app) = the app and its entry routes, (site)/[lang] = landing pages
 │       ├── site/            Landing page components, texts (en, fr, ar), SEO helpers
+│       ├── appRoutes.ts, address.ts   Screen addresses and the browser history
 │       ├── proxy.ts         Chooses landing page or app at / (session cookie)
 │       ├── notes/, tasks/, calendar/, dashboard/   Feature screens
 │       ├── components/      Shared UI components
@@ -341,9 +342,9 @@ The backend folder has a design note for each module: [`ACCESS_RULES.md`](backen
 
 ## Known limitations
 
-- **No per-screen URLs:** the whole frontend is rendered client-side (`ssr: false`), and
-  `App.tsx` chooses the screen internally, so screens can't be bookmarked or linked to.
-  `App.tsx` is also very large (about 3,100 lines).
+- **Client-side app:** the whole app is rendered in the browser (`ssr: false`), and `App.tsx` is very
+  large (about 3,100 lines). Every screen, note and task has its own address, but list filters, the
+  open Settings tab and a task opened from the dashboard or calendar are not part of it.
 - **Calendar:** you can't change a note's date after creating it. There are no recurring events,
   no external calendar sync (iCal/CalDAV), no times of day, and no calendar across workspaces
   (`backend/CALENDAR.md`).

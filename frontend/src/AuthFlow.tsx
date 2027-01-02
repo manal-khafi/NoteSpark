@@ -1,3 +1,4 @@
+import { AUTH_PATHS, authScreenHere, showAuthPath } from "./address";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { LanguageSelector, t as tr, useI18n } from "./i18n";
@@ -244,6 +245,22 @@ export default function AuthFlow({
     }
     heading.current?.focus();
   }, [screen]);
+  // The address follows the screen, and the screen follows Back and Forward.
+  const addressSet = useRef(false);
+  useEffect(() => {
+    const path = AUTH_PATHS[screen];
+    if (path) showAuthPath(path, !addressSet.current);
+    addressSet.current = true;
+  }, [screen]);
+  useEffect(() => {
+    const onPop = () => {
+      const next = authScreenHere();
+      showAuthPath(AUTH_PATHS[next]!, true);
+      navigate(next);
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
   useEffect(() => {
     if (!deadline) return;
     const update = () => setRemaining(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));

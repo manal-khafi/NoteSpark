@@ -5,6 +5,7 @@ import { localDate, localNumber, t as tr, useI18n } from "../i18n";
 import { localToday } from "../calendar/calendarDates";
 import { relativeTime } from "../notificationText";
 import { useWorkspace } from "../WorkspaceHub";
+import NotFound from "../NotFound";
 import { Dialog, ErrorText, LoadState, Spinner } from "../WorkspacePeople";
 import TagPicker from "../components/TagPicker";
 import * as memberService from "../services/memberService";
@@ -318,20 +319,41 @@ export default function NoteEditor({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty, status]);
 
+  // Set when the person chose to lose the changes, or deleted the note.
+  const discarded = useRef(false);
   // Leaving the screen another way (the sidebar): one last save of what is there.
   useEffect(
     () => () => {
       const { dirty: unsaved, canEdit: editable, status: state } = latest.current;
-      if (unsaved && editable && state !== "conflict" && !saving.current) void saveRef.current();
+      if (!discarded.current && unsaved && editable && state !== "conflict" && !saving.current) void saveRef.current();
     },
     [],
   );
 
-  const leave = async () => {
-    if (!dirty || !canEdit || gone) return onBack();
-    if (await save()) return onBack();
+  // Saves, then leaves: to the list, or where Back or Forward was going.
+  const leaveTo = useRef(onBack);
+  const leave = async (next: () => void = onBack) => {
+    while (saving.current) await new Promise((done) => window.setTimeout(done, 50));
+    if (!latest.current.dirty || !latest.current.canEdit || gone) return next();
+    if (await save()) return next();
+    leaveTo.current = next;
     setDialog("leave");
   };
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  const goneRef = useRef(gone);
+  goneRef.current = gone;
+  const { guardLeaving } = hub;
+  useEffect(
+    () =>
+      guardLeaving((proceed) => {
+        const { dirty: unsaved, canEdit: editable } = latest.current;
+        if (discarded.current || goneRef.current || !editable || !(unsaved || saving.current)) return false;
+        void leaveRef.current(proceed);
+        return true;
+      }),
+    [guardLeaving],
+  );
 
   const resolveConflict = async (keepMine: boolean) => {
     if (!saved) return;
@@ -492,6 +514,9 @@ export default function NoteEditor({
     setTemplate(null);
     focusText(template.before.rawContent.length);
   };
+
+  // A link to a note that doesn't exist, or that this account can't see.
+  if (gone && !saved && noteId !== null) return <NotFound />;
 
   if (loading || loadError) {
     return (
@@ -1015,6 +1040,7 @@ export default function NoteEditor({
             setDialog(null);
             setSaved(null);
             latest.current.dirty = false;
+            discarded.current = true;
             onNotify("Note deleted");
             onDeleted();
           }}
@@ -1071,7 +1097,8 @@ export default function NoteEditor({
                 className="button danger"
                 onClick={() => {
                   latest.current.dirty = false;
-                  onBack();
+                  discarded.current = true;
+                  leaveTo.current();
                 }}
               >
                 {tr("Leave without saving")}

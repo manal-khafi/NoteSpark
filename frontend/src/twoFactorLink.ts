@@ -10,7 +10,7 @@ function readTwoFactorLink(): TwoFactorLink | null {
     const action = path.endsWith("/two-factor-reset") ? "start" : path.endsWith("/two-factor-cancel") ? "cancel" : null;
     if (!action) return null;
     const token = new URLSearchParams(search).get("token") ?? "";
-    history.replaceState(null, "", "/");
+    history.replaceState(null, "", "/login");
     return { action, token };
   } catch {
     return null;
