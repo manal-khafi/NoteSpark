@@ -72,6 +72,12 @@ enum TaskPriority {
   high
 }
 
+enum TaskRepeat {
+  daily
+  weekly
+  monthly
+}
+
 model User {
   id                Int            @id @default(autoincrement())
   firstName         String         @map("first_name")
@@ -355,9 +361,22 @@ model Task {
   // back to To do clears it (taskService.ts).
   startedAt          DateTime?     @map("started_at")
   completedAt        DateTime?     @map("completed_at")
+  // Optional: null means the task doesn't repeat. Only the newest task of a series has it:
+  // completing a task creates the next one and hands the repeat over to it.
+  repeat             TaskRepeat?
+  // Monthly only: the day of the month asked for (1 to 31), so that the 31st comes back after a
+  // shorter month.
+  repeatDay          Int?          @map("repeat_day") @db.SmallInt
+  // The completed task this one follows. Unique: a task never gets two next tasks.
+  repeatedFromId     Int?          @unique @map("repeated_from_id")
+  // True from its creation by a repeat until someone changes the task or its checklist. Only an
+  // untouched task is removed when the one before it is reopened.
+  repeatUntouched    Boolean       @default(false) @map("repeat_untouched")
   createdAt          DateTime      @default(now()) @map("created_at")
   updatedAt          DateTime      @updatedAt @map("updated_at")
 
+  repeatedFrom  Task?          @relation("TaskRepeats", fields: [repeatedFromId], references: [id], onDelete: SetNull)
+  nextTask      Task?          @relation("TaskRepeats")
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   note          Note?          @relation(fields: [noteId], references: [id], onDelete: SetNull)
   takeaway      Takeaway?      @relation(fields: [takeawayId], references: [id], onDelete: SetNull)

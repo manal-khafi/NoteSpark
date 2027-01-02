@@ -17,6 +17,8 @@ dates, the reminders and the helpers for later features.
 | `tests/taskRoutes.test.ts` | the routes, rules, lifecycle, notifications, audit and helpers |
 | `tests/taskPriority.test.ts` | priorities: who sets them, filter, order, reminders, account data |
 | `tests/subtasks.test.ts` | the checklist: permissions, limits, lifecycle, progress, account data |
+| `src/utils/taskRepeat.ts` | the next date of a repeating task |
+| `tests/taskRepeat.test.ts` | repeating tasks: dates, the next task, reopening, several people at once |
 | `tests/taskBoard.test.ts` | every move between the board's columns, their order and pages |
 
 ## Data
@@ -86,6 +88,40 @@ in the order they were added. Nothing says who added or ticked an item.
   sent to the AI, and don't count in the 500 open tasks, the reminders or the overdue counts.
 - They are deleted with their task (database cascade).
 
+## Repeating tasks
+
+A task with a due date can repeat: `repeat` is `daily`, `weekly`, `monthly` or null (the default). The
+creator and the assignee set, change and stop it (`canEditTask`). Without a date it is refused
+(`TASK_REPEAT_NEEDS_DATE`), and so is setting it on a completed task (409 `TASK_REPEAT_COMPLETED`).
+
+**Only the newest task of a series has a `repeat`.** Completing it, from any screen, creates the next
+task in the same transaction and moves the repeat there. No job creates tasks, so there is never
+more than one open task per series.
+
+- **Date** (`nextRepeatDate`): the first date of the schedule after the due date and not before
+  today (the caller's `today`, else the server's UTC date). Finishing early keeps the schedule;
+  finishing late skips the missed dates. Dates have no time, so clock changes don't matter.
+- **Month end:** `repeatDay` keeps the day asked for: 31 January, 28 (or 29) February, 31 March. A new
+  due date, also by dragging in the calendar, is the new schedule and the new `repeatDay`.
+- **Copied:** title, description, priority, assignee, note, takeaway, and the checklist unticked. Not
+  the comments. It starts in To do. An assignee who can't be given tasks anymore is left out; if the
+  creator left the workspace, the person who completed the task is the creator. The 500 open-task
+  limit never stops it.
+- **Notifications:** no `TASK_ASSIGNED`, only the usual due-soon reminder. Tasks of team notes get
+  `TASK_CREATED` in the audit log.
+- **No duplicates:** the completed task is locked, a second completion changes nothing, and
+  `repeatedFromId` (the task it follows) is unique.
+- **Reopening** removes the next task and takes the repeat back, if nobody has touched that one.
+  `repeatUntouched` is true from its creation until any `PATCH` or any change to its checklist (add,
+  tick, rename, delete); a comment keeps it too. Otherwise both stay, no longer linked, and only the
+  next one repeats.
+- **Deleting** the open task ends the series. Completed ones stay.
+- `PATCH`, `/complete` and `/reopen` answer `{ task, series }`. `series` is null, or `{ event, task }`:
+  `created` (the whole next task), `removed` or `kept` (its id and due date). The app says it in words.
+
+A daily task of a note leaves one completed task a day there; the open ones come first in the
+note's tasks and its export, which have at most 200.
+
 ## Order and priority
 
 Everywhere tasks are listed by due date (the list, To do and Doing, My day, the dashboard, a note's
@@ -96,7 +132,7 @@ by `high`, `medium`, `low` or `none`. The app repeats the board's order in
 
 ## "Today", overdue and due today
 
-A date has no time zone, but "today" does. The list and the task endpoints accept `today`
+A date has no time zone, but "today" does. The list and the task endpoints (also completing and reopening) accept `today`
 (`YYYY-MM-DD`, the caller's local date; the app always sends it). It must be within one day of
 the server's UTC date (the widest gap between time zones), otherwise 400. Without it the server's
 UTC date is used. A task is **overdue** when it is open and its due date is before today, and

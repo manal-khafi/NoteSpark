@@ -54,6 +54,7 @@ export type IconName =
   | "lock"
   | "bolt"
   | "edit"
+  | "repeat"
   | "priorityHigh"
   | "priorityMedium"
   | "priorityLow"
@@ -70,6 +71,7 @@ export function Icon({
 }) {
   const paths: Record<IconName, ReactNode> = {
     edit: <path d="m4 20 1-5L16 4l4 4L9 19zM13 7l4 4" />,
+    repeat: <path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3" />,
     priorityHigh: <path d="m6 12 6-6 6 6M6 19l6-6 6 6" />,
     priorityMedium: <path d="M5 9h14M5 15h14" />,
     priorityLow: <path d="m6 9 6 6 6-6" />,
@@ -668,12 +670,12 @@ function WorkspaceApp() {
     )
       setPage("Dashboard");
   }, [permissions.people, permissions.auditLog, page, hub.serverSession]);
-  // One timer: an older message must not take a newer one away.
+  // One timer: an older message must not take a newer one away. Longer messages stay longer.
   const toastTimer = useRef(0);
   const notify = (message: string) => {
     setToast(message);
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast(""), 4000);
+    toastTimer.current = window.setTimeout(() => setToast(""), Math.max(4000, message.length * 90));
   };
   // A message from before a workspace switch (which remounts this screen), shown once.
   useEffect(() => {

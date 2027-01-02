@@ -6,6 +6,7 @@ import {
   TASK_PAGE_DEFAULT,
   TASK_PAGE_MAX,
   TASK_PRIORITIES,
+  TASK_REPEATS,
   TASK_SORTS,
   TASK_TITLE_MAX,
 } from "../types/taskTypes";
@@ -25,6 +26,8 @@ export const TAKEAWAY_NEEDS_NOTE = "A takeaway can only be linked with its note.
 export const TASK_UPDATE_EMPTY = "Nothing to change.";
 export const COLUMN_ERROR = "column must be todo, doing or done.";
 export const PRIORITY_ERROR = "priority must be low, medium, high or null.";
+export const REPEAT_ERROR = "repeat must be daily, weekly, monthly or null.";
+export const REPEAT_NEEDS_DATE = "A repeating task needs a due date.";
 export const COLUMN_OR_STATUS = "Send column or status, not both.";
 
 const chars = (value: string) => Array.from(value).length;
@@ -52,6 +55,8 @@ const dateOnly = (message: string) => z.string({ error: message }).refine(isCale
 
 // null: no priority.
 const priority = z.enum(TASK_PRIORITIES, { error: PRIORITY_ERROR }).nullable().optional();
+// null: it doesn't repeat.
+const repeat = z.enum(TASK_REPEATS, { error: REPEAT_ERROR }).nullable().optional();
 
 export const createTaskSchema = z
   .strictObject(
@@ -59,6 +64,7 @@ export const createTaskSchema = z
       title,
       description: description.nullable().optional(),
       priority,
+      repeat,
       dueDate: dateOnly(DUE_DATE_ERROR).nullable().optional(),
       assignedToId: id("Choose a member of this workspace.").nullable().optional(),
       noteId: id("Note not found.").optional(),
@@ -66,7 +72,8 @@ export const createTaskSchema = z
     },
     { error: "Invalid request." },
   )
-  .refine((body) => !body.takeawayId || body.noteId, TAKEAWAY_NEEDS_NOTE);
+  .refine((body) => !body.takeawayId || body.noteId, TAKEAWAY_NEEDS_NOTE)
+  .refine((body) => !body.repeat || body.dueDate, REPEAT_NEEDS_DATE);
 
 // A task suggested by the AI and accepted in the apply step: the same fields and limits as a
 // new task, except a priority (people choose it, the AI doesn't); the note is the one being structured.
@@ -86,6 +93,7 @@ export const updateTaskSchema = z
       title: title.optional(),
       description: description.nullable().optional(),
       priority,
+      repeat,
       dueDate: dateOnly(DUE_DATE_ERROR).nullable().optional(),
       // null: unassigned.
       assignedToId: id("Choose a member of this workspace.").nullable().optional(),

@@ -1,4 +1,4 @@
-import type { NoteType, TaskPriority, TaskStatus, Visibility } from "@prisma/client";
+import type { NoteType, TaskPriority, TaskRepeat, TaskStatus, Visibility } from "@prisma/client";
 import type { NoteTagSummary } from "./tagTypes";
 import type { SubtaskProgress, TaskColumn, TaskPerson } from "./taskTypes";
 
@@ -19,6 +19,7 @@ export type CalendarTaskEvent = {
   status: TaskStatus;
   column: TaskColumn;
   priority: TaskPriority | null;
+  repeat: TaskRepeat | null;
   isOverdue: boolean;
   subtasks: SubtaskProgress;
   assignee: TaskPerson | null;

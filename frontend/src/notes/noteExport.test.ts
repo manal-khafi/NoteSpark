@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import type { NoteDetail } from "../types/noteTypes.ts";
-import type { NoteTask } from "../types/taskTypes.ts";
+import { TASK_REPEAT_LABELS, type NoteTask } from "../types/taskTypes.ts";
 import { buildNoteExport, directionOf, directionRuns, printable, safeFileName } from "./noteExport.ts";
 import { wordFile } from "./noteWord.ts";
 import { openPrint, pageMargin } from "./printPage.ts";
@@ -25,6 +25,7 @@ const words = (language: Language) => ({
   person: (name: string) => name,
   columns: { todo: "To do", doing: "Doing", done: "Done" },
   priorities: { high: "High priority", medium: "Medium priority", low: "Low priority" },
+  repeats: TASK_REPEAT_LABELS,
 });
 const items = (...list: string[]) => list.map((content, position) => ({ id: position + 1, content, position }));
 const note = (changes: Partial<NoteDetail> = {}) =>
@@ -33,7 +34,7 @@ const note = (changes: Partial<NoteDetail> = {}) =>
     isPinned: false, isArchived: false, rawContent: "", bullets: [], takeaways: [], noteDate: "2027-01-02", tags: [],
     createdAt: "", updatedAt: "", permissions: { edit: true, delete: true, changeVisibility: true }, ...changes,
   }) as NoteDetail;
-const task = (changes: Partial<NoteTask> = {}) => ({ id: 1, title: "Write it", column: "todo", dueDate: null, priority: null, assignee: null, checklist: [], ...changes }) as NoteTask;
+const task = (changes: Partial<NoteTask> = {}) => ({ id: 1, title: "Write it", column: "todo", dueDate: null, priority: null, repeat: null, assignee: null, checklist: [], ...changes }) as NoteTask;
 
 const wordParts = async (n: NoteDetail, tasks: NoteTask[] = [], language: Language = "en") => {
   const zip = unzipSync(new Uint8Array(await (await wordFile(buildNoteExport(n, tasks, words(language)))).arrayBuffer()));
@@ -84,7 +85,7 @@ test("mixed lines are cut into runs that lose nothing", () => {
 
 test("the export has the note's parts in order, in the three languages, and leaves empty ones out", () => {
   const full = note({ rawContent: "one\n\ntwo", bullets: items("b"), takeaways: items("k"), tags: [{ id: 1, name: "x" }, { id: 2, name: "y" }] as NoteDetail["tags"] });
-  const tasks = [task({ column: "doing", priority: "high", checklist: [{ id: 1, title: "Book", done: true }, { id: 2, title: "<b>حجز</b>", done: false }], dueDate: "2027-02-01", assignee: { id: 2, name: "Sara", deactivated: false } }), task()];
+  const tasks = [task({ column: "doing", priority: "high", repeat: "monthly", checklist: [{ id: 1, title: "Book", done: true }, { id: 2, title: "<b>حجز</b>", done: false }], dueDate: "2027-02-01", assignee: { id: 2, name: "Sara", deactivated: false } }), task()];
   for (const language of LANGUAGES) {
     const made = buildNoteExport(full, tasks, words(language));
     const word = catalogs[language];
@@ -93,9 +94,10 @@ test("the export has the note's parts in order, in the three languages, and leav
     assert.equal(made.details.length, 4);
     const section = made.sections[3];
     assert.ok(section.kind === "tasks" && section.limit === "");
-    assert.equal(section.tasks[0].details.length, 4);
+    assert.equal(section.tasks[0].details.length, 5);
     assert.equal(section.tasks[0].details[1], word["High priority"]);
-    assert.ok(section.tasks[0].details[3].includes("Sara"));
+    assert.equal(section.tasks[0].details[3], word["Repeats monthly"]);
+    assert.ok(section.tasks[0].details[4].includes("Sara"));
     assert.deepEqual(section.tasks.map((t) => t.subtasks), [[{ text: "Book", direction: "ltr", done: true }, { text: "<b>حجز</b>", direction: "ltr", done: false }], []]);
     assert.deepEqual(section.tasks[1].details, [word["To do"], word.Unassigned]);
     assert.deepEqual(buildNoteExport(note({ rawContent: " \n " }), [], words(language)).sections, []);

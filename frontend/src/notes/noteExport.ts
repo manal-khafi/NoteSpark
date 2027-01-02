@@ -1,5 +1,5 @@
 import type { NoteDetail } from "../types/noteTypes";
-import type { NoteTask, TaskColumn, TaskPriority } from "../types/taskTypes";
+import type { NoteTask, TaskColumn, TaskPriority, TaskRepeat } from "../types/taskTypes";
 
 // What an exported note contains, the same for PDF (PrintNote.tsx) and Word (noteWord.ts). The
 // note and its tasks come from the API, which applies the access rules: nothing is added here.
@@ -95,6 +95,7 @@ type Words = {
   person: (name: string) => string;
   columns: Record<TaskColumn, string>;
   priorities: Record<TaskPriority, string>;
+  repeats: Record<TaskRepeat, string>;
 };
 
 export function buildNoteExport(note: NoteDetail, tasks: NoteTask[], words: Words): NoteExport {
@@ -125,6 +126,7 @@ export function buildNoteExport(note: NoteDetail, tasks: NoteTask[], words: Word
             t(words.columns[task.column]),
             ...(task.priority ? [t(words.priorities[task.priority])] : []),
             ...(task.dueDate ? [t("Due date: {p0}", { p0: date(task.dueDate) })] : []),
+            ...(task.repeat ? [t(words.repeats[task.repeat])] : []),
             task.assignee ? t("Assignee: {p0}", { p0: printable(person(task.assignee.name)) }) : t("Unassigned"),
           ],
         };

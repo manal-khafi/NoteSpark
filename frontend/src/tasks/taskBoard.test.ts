@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { placeTask } from "./boardOrder.ts";
-import { TASK_COLUMN_LABELS, TASK_PRIORITY_LABELS, type TaskPriority } from "../types/taskTypes.ts";
+import { withSeries } from "./series.ts";
+import { TASK_COLUMN_LABELS, TASK_PRIORITY_LABELS, TASK_REPEAT_LABELS, TASK_REPEAT_OPTIONS, type SeriesChange, type TaskItem, type TaskPriority } from "../types/taskTypes.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 const task = (id: number, dueDate: string | null, completedAt: string | null = null, priority: TaskPriority | null = null) => ({ id, dueDate, completedAt, priority });
@@ -43,5 +44,26 @@ test("every board text is in English, French and Arabic", () => {
       assert.ok(catalog[key] && catalog[key] !== key, `${lang}: ${key}`);
       assert.deepEqual(catalog[key].match(/\{\w+\}/g)?.sort(), key.match(/\{\w+\}/g)?.sort(), `${lang}: ${key}`);
     }
+  }
+});
+
+test("a list after completing or reopening a repeating task", () => {
+  const list = [1, 2, 3].map((id) => ({ id }) as TaskItem);
+  const ids = (changed: number, series: object | null) => withSeries(list, changed, series as SeriesChange | null).map((t) => t.id);
+  assert.deepEqual(ids(2, { event: "created", task: { id: 9 } }), [1, 2, 9, 3]);
+  // Already there (the list was loaded again meanwhile): once.
+  assert.deepEqual(ids(1, { event: "created", task: { id: 3 } }), [1, 3, 2]);
+  assert.deepEqual(ids(7, { event: "created", task: { id: 9 } }), [1, 2, 3, 9]);
+  assert.deepEqual(ids(1, { event: "removed", task: { id: 2 } }), [1, 3]);
+  assert.deepEqual(ids(1, { event: "kept", task: { id: 2 } }), [1, 2, 3]);
+  assert.deepEqual(ids(1, null), [1, 2, 3]);
+});
+
+test("every repeat word is translated", () => {
+  const own = [...read("./taskUi.tsx").matchAll(/"((?:Next task created|The next task|Completing this task|Choose a due date|In shorter|It repeats|Does not repeat)[^"]*)"/g)].map((m) => m[1]);
+  assert.equal(own.length, 8);
+  for (const language of ["en", "fr", "ar"]) {
+    const words = JSON.parse(read(`../locales/${language}.json`));
+    for (const key of [...Object.values(TASK_REPEAT_LABELS), ...Object.values(TASK_REPEAT_OPTIONS), ...own]) assert.ok(words[key], `${language}: ${key}`);
   }
 });

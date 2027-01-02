@@ -22,6 +22,15 @@ export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
   medium: "Medium priority",
   low: "Low priority",
 };
+// How often a task repeats (backend/TASKS.md, Repeating tasks).
+export const TASK_REPEATS = ["daily", "weekly", "monthly"] as const;
+export type TaskRepeat = (typeof TASK_REPEATS)[number];
+export const TASK_REPEAT_OPTIONS: Record<TaskRepeat, string> = { daily: "Daily", weekly: "Weekly", monthly: "Monthly" };
+export const TASK_REPEAT_LABELS: Record<TaskRepeat, string> = {
+  daily: "Repeats daily",
+  weekly: "Repeats weekly",
+  monthly: "Repeats monthly",
+};
 export type TaskSort = "dueDate" | "priority" | "createdAt" | "title" | "completedAt";
 
 // A deactivated account keeps its tasks; shown with a badge.
@@ -44,6 +53,8 @@ export type TaskItem = {
   dueDate: string | null;
   isOverdue: boolean;
   isDueToday: boolean;
+  // null: it doesn't repeat. Only the newest task of a series has it.
+  repeat: TaskRepeat | null;
   subtasks: SubtaskProgress;
   assignee: TaskPerson | null;
   creator: TaskPerson;
@@ -59,7 +70,17 @@ export type TaskItem = {
 
 // A note's tasks come with their checklist.
 export type NoteTask = TaskItem & { checklist: Subtask[] };
-export type TaskDetail = NoteTask & { description: string | null; completedBy: TaskPerson | null };
+export type TaskDetail = NoteTask & {
+  description: string | null;
+  completedBy: TaskPerson | null;
+  // Only right after a change: what it did to the series of a repeating task.
+  series?: SeriesChange | null;
+};
+// The next task was created, was removed on reopening, or stays because someone had changed it.
+export type SeriesChange =
+  | { event: "created"; task: TaskDetail }
+  | { event: "removed"; task: { id: number; dueDate: string | null } }
+  | { event: "kept"; task: { id: number; dueDate: string | null } };
 
 export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };
 
@@ -97,6 +118,7 @@ export type TaskInput = {
   title: string;
   description?: string | null;
   priority?: TaskPriority | null;
+  repeat?: TaskRepeat | null;
   dueDate?: string | null;
   assignedToId?: number | null;
   noteId?: number;
@@ -107,6 +129,7 @@ export type TaskChanges = Partial<{
   title: string;
   description: string | null;
   priority: TaskPriority | null;
+  repeat: TaskRepeat | null;
   dueDate: string | null;
   assignedToId: number | null;
   takeawayId: number | null;

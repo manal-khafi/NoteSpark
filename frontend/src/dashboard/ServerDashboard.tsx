@@ -11,7 +11,7 @@ import type { ApiError } from "../services/api";
 import * as dashboardService from "../services/dashboardService";
 import * as notificationService from "../services/notificationService";
 import * as taskService from "../services/taskService";
-import { DoingBadge, DueBadge, PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel } from "../tasks/taskUi";
+import { DoingBadge, DueBadge, PriorityBadge, RepeatBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, seriesMessage } from "../tasks/taskUi";
 import type { Dashboard, DashboardNote, DayCount, Section } from "../types/dashboardTypes";
 import { NOTE_TYPE_LABELS, NOTE_TYPES, type NoteType } from "../types/noteTypes";
 import type { TaskItem } from "../types/taskTypes";
@@ -493,8 +493,8 @@ function NextTasks({
     setError("");
     setDone((d) => new Set(d).add(task.id));
     try {
-      await taskService.setTaskDone(workspaceId, task.id, true);
-      onNotify(tr("Task completed"));
+      const { series } = await taskService.setTaskDone(workspaceId, task.id, true);
+      onNotify([tr("Task completed"), seriesMessage(series)].filter(Boolean).join(" · "));
       onDone();
     } catch (e) {
       setDone((d) => {
@@ -525,6 +525,7 @@ function NextTasks({
                   <PriorityBadge priority={task.priority} />
                   {!checked && <DoingBadge task={task} />}
                   <DueBadge task={task} />
+                  <RepeatBadge repeat={task.repeat} />
                   <SubtaskBadge subtasks={task.subtasks} />
                   {task.sourceNote ? (
                     <span className="dash-muted" dir="auto">

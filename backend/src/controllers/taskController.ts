@@ -22,7 +22,8 @@ function taskId(req: Request): number {
   return id;
 }
 
-// ?today=YYYY-MM-DD: the caller's date, for overdue and due today (see TASKS.md).
+// ?today=YYYY-MM-DD: the caller's date, for overdue, due today and the next date of a repeating
+// task (see TASKS.md).
 function todayOf(req: Request): string | undefined {
   const today = req.query.today;
   if (today === undefined) return undefined;
@@ -45,15 +46,15 @@ export async function getOneTask(req: Request, res: Response) {
 }
 
 export async function patchTask(req: Request, res: Response) {
-  res.json({ task: await updateTask(workspaceAccessOf(req), taskId(req), req.body) });
+  res.json(await updateTask(workspaceAccessOf(req), taskId(req), req.body, todayOf(req)));
 }
 
 export async function completeTask(req: Request, res: Response) {
-  res.json({ task: await setTaskStatus(workspaceAccessOf(req), taskId(req), "completed") });
+  res.json(await setTaskStatus(workspaceAccessOf(req), taskId(req), "completed", todayOf(req)));
 }
 
 export async function reopenTask(req: Request, res: Response) {
-  res.json({ task: await setTaskStatus(workspaceAccessOf(req), taskId(req), "open") });
+  res.json(await setTaskStatus(workspaceAccessOf(req), taskId(req), "open", todayOf(req)));
 }
 
 export async function removeTask(req: Request, res: Response) {

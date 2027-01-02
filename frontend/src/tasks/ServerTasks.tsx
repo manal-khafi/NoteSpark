@@ -8,8 +8,9 @@ import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
 import { DEFAULT_TASK_FILTERS, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_SEARCH_MAX, TASK_SEARCH_MIN } from "../types/taskTypes";
 import type { TaskCounts, TaskDetail, TaskFilters, TaskItem, TaskSort } from "../types/taskTypes";
+import { withSeries } from "./series";
 import TaskBoard from "./TaskBoard";
-import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
+import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, RepeatBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, useAssignees, seriesMessage } from "./taskUi";
 
 // The Tasks page for real accounts: one list of the tasks I can see, with filters as removable
 // chips, header counts, a side panel and a create dialog. The demo keeps its tasks in App.tsx.
@@ -167,6 +168,10 @@ export default function ServerTasks({
     try {
       const updated = await taskService.setTaskDone(workspaceId, task.id, done);
       replace(updated);
+      if (updated.series) {
+        onNotify(seriesMessage(updated.series));
+        refreshCounts();
+      }
     } catch (e) {
       flip(task.status);
       shiftCounts(task, !done);
@@ -174,8 +179,25 @@ export default function ServerTasks({
     }
   };
 
-  const replace = (updated: TaskItem | TaskDetail) =>
-    setTasks((ts) => ts?.map((t) => (t.id === updated.id ? { ...t, ...updated } : t)) ?? ts);
+  // The next task of a repeating one is shown if the filters that depend on it let it through.
+  const shown = (task: TaskItem) =>
+    filters.status !== "completed" &&
+    !filters.overdue &&
+    (!filters.dueToday || task.isDueToday) &&
+    (!filters.dueFrom || (task.dueDate ?? "") >= filters.dueFrom) &&
+    (!filters.dueTo || (task.dueDate ?? "") <= filters.dueTo);
+  const replace = (updated: TaskDetail) =>
+    setTasks((ts) => {
+      if (!ts) return ts;
+      const { series, ...task } = updated;
+      const list = ts.map((t) => (t.id === task.id ? { ...t, ...task } : t));
+      return series?.event === "created" && !shown(series.task) ? list : withSeries(list, task.id, series);
+    });
+  const refreshCounts = () =>
+    void taskService
+      .listTasks(workspaceId, filters)
+      .then((page) => setCounts(page.counts))
+      .catch(() => undefined);
 
   const set = (patch: Partial<TaskFilters>) => setFilters((f) => ({ ...f, ...patch }));
   const personName = (id: number) => people.find((p) => p.id === id)?.name ?? "…";
@@ -503,6 +525,7 @@ export default function ServerTasks({
                 <PriorityBadge priority={task.priority} />
                 <DoingBadge task={task} />
                 <DueBadge task={task} />
+                <RepeatBadge repeat={task.repeat} />
                 <SubtaskBadge subtasks={task.subtasks} />
                 <PersonBadge person={task.assignee} />
               </li>
@@ -546,10 +569,7 @@ export default function ServerTasks({
           onChanged={(task) => {
             if (board) return void load();
             replace(task);
-            void taskService
-              .listTasks(workspaceId, filters)
-              .then((page) => setCounts(page.counts))
-              .catch(() => undefined);
+            refreshCounts();
           }}
           onDeleted={(id) => {
             setPanelTask(null);

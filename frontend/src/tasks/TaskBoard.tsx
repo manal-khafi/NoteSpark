@@ -7,7 +7,7 @@ import { TASK_COLUMNS, TASK_COLUMN_LABELS } from "../types/taskTypes";
 import type { TaskColumn, TaskCounts, TaskFilters, TaskItem } from "../types/taskTypes";
 import { Spinner } from "../WorkspacePeople";
 import { placeTask } from "./boardOrder";
-import { DueBadge, PersonBadge, PriorityBadge, SubtaskBadge } from "./taskUi";
+import { DueBadge, PersonBadge, PriorityBadge, RepeatBadge, SubtaskBadge, seriesMessage } from "./taskUi";
 import "../board.css";
 
 // The Tasks page as a board: To do, Doing and Done. Every move works with the "Move to…" button of
@@ -140,7 +140,8 @@ export default function TaskBoard({
     try {
       const saved = await taskService.updateTask(workspaceId, task.id, { column: to });
       setColumns((current) => current && { ...current, [to]: { ...current[to], tasks: placeTask(to, current[to].tasks, saved) } });
-      onNotify(tr("“{title}” moved to {column}", { title: task.title, column: tr(TASK_COLUMN_LABELS[to]) }));
+      const moved = tr("“{title}” moved to {column}", { title: task.title, column: tr(TASK_COLUMN_LABELS[to]) });
+      onNotify([moved, seriesMessage(saved.series)].filter(Boolean).join(" · "));
       if (from === "done" || to === "done") void load();
     } catch (e) {
       focusNext.current = `[data-task="${task.id}"] .board-card-open`;
@@ -313,6 +314,7 @@ export default function TaskBoard({
                     <div className="board-card-meta">
                       <PriorityBadge priority={task.priority} />
                       <DueBadge task={task} />
+                      <RepeatBadge repeat={task.repeat} />
                       <SubtaskBadge subtasks={task.subtasks} />
                       <PersonBadge person={task.assignee} />
                     </div>

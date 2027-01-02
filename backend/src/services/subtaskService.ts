@@ -27,6 +27,8 @@ async function change(
     const row = await lockedReadableTask(tx, fresh, taskId);
     if (!canEditTask(fresh, resourceOf(row))) throw new HttpError(403, TASK_EDIT_FORBIDDEN, "TASK_EDIT_FORBIDDEN");
     await apply(tx, row.subtasks.length);
+    // Work has started on it: reopening the task before it no longer removes it (TASKS.md).
+    if (row.repeatUntouched) await tx.task.update({ where: { id: taskId }, data: { repeatUntouched: false } });
     return tx.subtask.findMany({ where: { taskId }, ...checklistSelect });
   });
 }

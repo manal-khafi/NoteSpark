@@ -25,7 +25,7 @@ keyboard).
   when two people save the same note.
 - **Tags:** personal, colored tags on notes, with optional suggestions you review first.
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
-  optional priorities, a simple checklist, open/completed status, a To do / Doing / Done board, and
+  optional priorities, a simple checklist, daily, weekly or monthly repeats, open/completed status, a To do / Doing / Done board, and
   hourly reminders for tasks due today or tomorrow.
 - **Export a note:** to PDF (the browser's print window) or Word (`docx`, loaded only when used), with
   its bullets, takeaways and the tasks you can see (with their checklists), never its comments. Files are made in the

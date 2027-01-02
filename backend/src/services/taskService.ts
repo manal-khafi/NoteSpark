@@ -19,6 +19,7 @@ import {
   TASK_PRIORITIES,
   type MyTaskSummary,
   type NoteTaskItem,
+  type SeriesChange,
   type SortOrder,
   type TaskColumn,
   type TaskCounts,
@@ -27,10 +28,12 @@ import {
   type TaskPage,
   type TaskPerson,
   type TaskSort,
+  type TaskUpdate,
 } from "../types/taskTypes";
 import type { MyDayPage, MyDayTask } from "../types/myDayTypes";
 import { isCalendarDate } from "../utils/calendarDate";
 import { HttpError } from "../utils/errorUtils";
+import { dayOfMonth, isOnRepeatDay, nextRepeatDate } from "../utils/taskRepeat";
 import { FOLD_FROM, FOLD_TO, containsPattern } from "../utils/searchText";
 import type { CreateTaskInput, ListTasksQuery, UpdateTaskInput } from "../validators/taskValidator";
 import {
@@ -60,6 +63,8 @@ export const TASK_DUE_DATE_FORBIDDEN = "Only the task’s creator or assignee ca
 export const TASK_STATUS_FORBIDDEN = "Only the task’s creator or assignee can complete or reopen it.";
 export const TASK_ASSIGN_FORBIDDEN = "Only the task’s creator or a workspace admin can change who it is assigned to.";
 export const TASK_DELETE_FORBIDDEN = "Only the task’s creator, or an admin who can read its note, can delete it.";
+export const TASK_REPEAT_NEEDS_DATE = "A repeating task needs a due date.";
+export const TASK_REPEAT_COMPLETED = "Reopen this task to make it repeat.";
 export const INVALID_CURSOR = "Invalid cursor.";
 export const INVALID_TODAY = "Invalid today date.";
 
@@ -104,6 +109,7 @@ const taskSelect = {
   status: true,
   priority: true,
   dueDate: true,
+  repeat: true,
   startedAt: true,
   completedAt: true,
   createdAt: true,
@@ -116,7 +122,7 @@ const taskSelect = {
 } satisfies Prisma.TaskSelect;
 export const checklistSelect = { select: { id: true, title: true, done: true }, orderBy: { id: "asc" } } satisfies Prisma.Task$subtasksArgs;
 const noteTaskSelect = { ...taskSelect, subtasks: checklistSelect } satisfies Prisma.TaskSelect;
-const detailSelect = { ...noteTaskSelect, description: true, completedBy: { select: personSelect } } satisfies Prisma.TaskSelect;
+const detailSelect = { ...noteTaskSelect, description: true, repeatDay: true, repeatUntouched: true, completedBy: { select: personSelect } } satisfies Prisma.TaskSelect;
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof taskSelect }>;
 type DetailRow = Prisma.TaskGetPayload<{ select: typeof detailSelect }>;
@@ -167,6 +173,7 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
     dueDate: due,
     isOverdue: open && due !== null && due < today,
     isDueToday: open && due === today,
+    repeat: row.repeat,
     subtasks: { done: row.subtasks.filter((subtask) => subtask.done).length, total: row.subtasks.length },
     assignee: row.assignedTo ? personOf(row.assignedTo) : null,
     creator: personOf(row.createdBy),
@@ -312,6 +319,8 @@ export async function createTaskIn(tx: Db, access: WorkspaceAccess, input: Creat
       description: input.description ?? null,
       priority: input.priority ?? null,
       dueDate: input.dueDate ? dayDate(input.dueDate) : null,
+      repeat: input.repeat ?? null,
+      repeatDay: input.repeat === "monthly" && input.dueDate ? dayOfMonth(input.dueDate) : null,
     },
     select: detailSelect,
   });
@@ -325,17 +334,86 @@ export async function getTask(access: WorkspaceAccess, taskId: number, today?: s
   return toDetail(access, row, resolveToday(today));
 }
 
-// Each field is checked against its own rule: the text fields, the priority and the takeaway (canEditTask),
+// ---------------------------------------------------------------------------
+// Repeating tasks (TASKS.md). Only the newest task of a series repeats. Both run while the changed
+// task is locked, so two people completing it at once make one next task.
+
+const dueOf = (row: { dueDate: Date | null }) => (row.dueDate ? dayString(row.dueDate) : null);
+
+// The task was just completed: the next one, and the repeat moves to it.
+async function createNextTask(tx: Db, access: WorkspaceAccess, row: DetailRow, today: string): Promise<SeriesChange | null> {
+  const due = dueOf(row);
+  const next = row.repeat && due ? nextRepeatDate(due, row.repeat, row.repeatDay, today) : null;
+  if (!next) return null;
+  // Someone who can't be given tasks anymore isn't; a creator who left is replaced by the person
+  // who completed the task.
+  const assignable =
+    row.assignedToId !== null &&
+    (await assertTaskAssignee(access, row.assignedToId, tx).then(
+      () => true,
+      (error) => {
+        if (error instanceof HttpError) return false;
+        throw error;
+      },
+    ));
+  const creator = await tx.workspaceMember.findFirst({ where: { workspaceId: row.workspaceId, userId: row.createdById }, select: { userId: true } });
+  await tx.task.update({ where: { id: row.id }, data: { repeat: null, repeatDay: null } });
+  const created = await tx.task.create({
+    data: {
+      workspaceId: row.workspaceId,
+      createdById: creator ? row.createdById : access.userId,
+      noteId: row.noteId,
+      takeawayId: row.takeawayId,
+      assignedToId: assignable ? row.assignedToId : null,
+      title: row.title,
+      description: row.description,
+      priority: row.priority,
+      dueDate: dayDate(next),
+      repeat: row.repeat,
+      repeatDay: row.repeatDay,
+      repeatedFromId: row.id,
+      repeatUntouched: true,
+      subtasks: { create: row.subtasks.map(({ title }) => ({ title })) },
+    },
+    select: detailSelect,
+  });
+  await recordTask(tx, access, "TASK_CREATED", created, created.assignedToId);
+  return { event: "created", task: toDetail(access, created, today) };
+}
+
+// The task was just reopened. Its next task goes if nobody changed it, commented on it or started
+// it, and the repeat comes back; otherwise both stay, and only the next one repeats.
+async function undoNextTask(tx: Db, access: WorkspaceAccess, row: DetailRow): Promise<SeriesChange | null> {
+  const [found] = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM tasks WHERE repeated_from_id = ${row.id} FOR UPDATE`;
+  if (!found) return null;
+  const next = await tx.task.findUniqueOrThrow({ where: { id: found.id }, select: { ...detailSelect, _count: { select: { comments: true } } } });
+  const due = dueOf(row);
+  const task = { id: next.id, dueDate: dueOf(next) };
+  if (!next.repeatUntouched || next.status !== "open" || next._count.comments > 0 || !due) {
+    // No longer linked: the reopened task can repeat on its own, if someone asks for it.
+    await tx.task.update({ where: { id: next.id }, data: { repeatedFromId: null } });
+    return canReadTask(access, resourceOf(next)) ? { event: "kept", task } : null;
+  }
+  await recordTask(tx, access, "TASK_DELETED", next);
+  await tx.task.delete({ where: { id: next.id } });
+  // Its date may have been changed while it was completed: then that is the day of the month.
+  const repeatDay = next.repeatDay && !isOnRepeatDay(due, next.repeatDay) ? dayOfMonth(due) : next.repeatDay;
+  await tx.task.update({ where: { id: row.id }, data: { repeat: next.repeat, repeatDay } });
+  return { event: "removed", task };
+}
+
+// Each field is checked against its own rule: the text fields, the priority, the repeat and the takeaway (canEditTask),
 // the status (canChangeTaskStatus) and the assignee (canAssignTask). A field sent with its
 // current value changes nothing and needs no permission.
-export async function updateTask(access: WorkspaceAccess, taskId: number, input: UpdateTaskInput): Promise<TaskDetail> {
+export async function updateTask(access: WorkspaceAccess, taskId: number, input: UpdateTaskInput, callerToday?: string): Promise<TaskUpdate> {
+  const today = resolveToday(callerToday);
   const result = await prisma.$transaction(async (tx) => {
     const fresh = await freshAccess(tx, access);
     const row = await lockedReadableTask(tx, fresh, taskId);
     const task = resourceOf(row);
-    const currentDue = row.dueDate ? dayString(row.dueDate) : null;
+    const currentDue = dueOf(row);
 
-    const edits = [input.title, input.description, input.priority, input.takeawayId].some((value) => value !== undefined);
+    const edits = [input.title, input.description, input.priority, input.repeat, input.takeawayId].some((value) => value !== undefined);
     if (edits && !canEditTask(fresh, task)) throw new HttpError(403, TASK_EDIT_FORBIDDEN, "TASK_EDIT_FORBIDDEN");
     // The due date (the calendar's drag sends only this): its own code, so the app can say why.
     if (input.dueDate !== undefined && !canChangeTaskDueDate(fresh, task)) {
@@ -363,11 +441,22 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
 
     const dueChanged = input.dueDate !== undefined && input.dueDate !== currentDue;
     const completing = statusChanged && target === "done";
+    const reopening = statusChanged && target !== "done";
+    const due = input.dueDate !== undefined ? input.dueDate : currentDue;
+    const repeat = input.repeat !== undefined ? input.repeat : row.repeat;
+    if (repeat && !due) throw new HttpError(400, TASK_REPEAT_NEEDS_DATE, "TASK_REPEAT_NEEDS_DATE");
+    // A completed task has handed its repeat over.
+    if (input.repeat && target === "done" && !completing) throw new HttpError(409, TASK_REPEAT_COMPLETED, "TASK_REPEAT_COMPLETED");
+    // The schedule follows the due date: a new date is also the new day of the month.
+    const repeatDay = repeat !== "monthly" || !due ? null : dueChanged || repeat !== row.repeat ? dayOfMonth(due) : row.repeatDay;
     const data: Prisma.TaskUncheckedUpdateInput = {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.priority !== undefined ? { priority: input.priority } : {}),
       ...(input.takeawayId !== undefined ? { takeawayId: input.takeawayId } : {}),
+      repeat,
+      repeatDay,
+      repeatUntouched: false,
       ...(dueChanged ? { dueDate: input.dueDate ? dayDate(input.dueDate) : null } : {}),
       ...(assigneeChanged ? { assignedToId: input.assignedToId ?? null } : {}),
       // A new due date or a new assignee: the reminder can be sent again.
@@ -380,10 +469,13 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
           : { status: "open" as TaskStatus, completedAt: null, completedById: null }
         : {}),
     };
-    const updated = await tx.task.update({ where: { id: row.id }, data, select: detailSelect });
+    let updated = await tx.task.update({ where: { id: row.id }, data, select: detailSelect });
     if (assigneeChanged) await recordTask(tx, fresh, "TASK_ASSIGNED", updated, updated.assignedToId);
     if (completing) await recordTask(tx, fresh, "TASK_COMPLETED", updated);
-    return { fresh, updated, previousAssignee: row.assignedToId, assigneeChanged, completing };
+    const series = completing ? await createNextTask(tx, fresh, updated, today) : reopening ? await undoNextTask(tx, fresh, updated) : null;
+    // The repeat moved to the next task, or came back from it.
+    if (series) updated = await tx.task.findUniqueOrThrow({ where: { id: row.id }, select: detailSelect });
+    return { series, fresh, updated, previousAssignee: row.assignedToId, assigneeChanged, completing };
   });
 
   const { fresh, updated } = result;
@@ -392,11 +484,11 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     else if (result.assigneeChanged && result.previousAssignee) await resolveTaskNotifications(updated.id, [result.previousAssignee]);
     if (result.assigneeChanged && updated.status === "open") await notifyAssigned(updated, fresh.userId);
   });
-  return toDetail(fresh, updated);
+  return { task: toDetail(fresh, updated, today), series: result.series };
 }
 
-export async function setTaskStatus(access: WorkspaceAccess, taskId: number, status: TaskStatus): Promise<TaskDetail> {
-  return updateTask(access, taskId, { status });
+export async function setTaskStatus(access: WorkspaceAccess, taskId: number, status: TaskStatus, today?: string): Promise<TaskUpdate> {
+  return updateTask(access, taskId, { status }, today);
 }
 
 // Not readable: 404. Readable but not deletable: 403. Its notifications go with it.

@@ -51,6 +51,7 @@ async function calendarTasks(access: WorkspaceAccess, query: CalendarQuery, toda
     status: task.status,
     column: task.column,
     priority: task.priority,
+    repeat: task.repeat,
     isOverdue: task.isOverdue,
     subtasks: task.subtasks,
     assignee: task.assignee,

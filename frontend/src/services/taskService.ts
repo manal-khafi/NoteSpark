@@ -1,6 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
-import type { NoteTask, Subtask, TaskChanges, TaskColumn, TaskDetail, TaskFilters, TaskInput, TaskPage } from "../types/taskTypes";
+import type { NoteTask, SeriesChange, Subtask, TaskChanges, TaskColumn, TaskDetail, TaskFilters, TaskInput, TaskPage } from "../types/taskTypes";
 import { TASK_PAGE_MAX, TASK_PAGE_SIZE, TASK_SEARCH_MIN } from "../types/taskTypes";
 
 // Tasks of a workspace. The session cookie identifies the caller; the server decides what each
@@ -80,14 +80,19 @@ export async function createTask(workspaceId: number, input: TaskInput): Promise
   return data.task;
 }
 
+// A change answers with the task, and with what it did to the series of a repeating one. The next
+// date depends on the day it is here.
+type TaskReply = { task: TaskDetail; series: SeriesChange | null };
+const today = () => ({ params: { today: localToday() } });
+
 export async function updateTask(workspaceId: number, taskId: number, changes: TaskChanges): Promise<TaskDetail> {
-  const { data } = await api.patch<{ task: TaskDetail }>(`${base(workspaceId)}/tasks/${taskId}`, changes);
-  return data.task;
+  const { data } = await api.patch<TaskReply>(`${base(workspaceId)}/tasks/${taskId}`, changes, today());
+  return { ...data.task, series: data.series };
 }
 
 export async function setTaskDone(workspaceId: number, taskId: number, done: boolean): Promise<TaskDetail> {
-  const { data } = await api.post<{ task: TaskDetail }>(`${base(workspaceId)}/tasks/${taskId}/${done ? "complete" : "reopen"}`, {});
-  return data.task;
+  const { data } = await api.post<TaskReply>(`${base(workspaceId)}/tasks/${taskId}/${done ? "complete" : "reopen"}`, {}, today());
+  return { ...data.task, series: data.series };
 }
 
 export async function deleteTask(workspaceId: number, taskId: number): Promise<void> {
@@ -132,6 +137,8 @@ const CODE_MESSAGES: Record<string, string> = {
   SUBTASK_LIMIT_REACHED: "A task can have up to 50 subtasks.",
   TASK_LIMIT_REACHED: "You can have up to 500 open tasks in a workspace. Complete or delete some first.",
   MEMBER_DEACTIVATED: "This member’s account is deactivated. Choose someone else.",
+  TASK_REPEAT_NEEDS_DATE: "A repeating task needs a due date.",
+  TASK_REPEAT_COMPLETED: "Reopen this task to make it repeat.",
   TAKEAWAY_NOT_IN_NOTE: "Choose a takeaway of this task’s note.",
 };
 export function taskErrorMessage(error: unknown): string {

@@ -1,4 +1,4 @@
-import type { TaskPriority, TaskStatus, Visibility } from "@prisma/client";
+import type { TaskPriority, TaskRepeat, TaskStatus, Visibility } from "@prisma/client";
 
 // Tasks: see backend/TASKS.md and ACCESS_RULES.md (Tasks).
 
@@ -18,6 +18,9 @@ export type SortOrder = "asc" | "desc";
 
 // Highest first. A task without one has null.
 export const TASK_PRIORITIES = ["high", "medium", "low"] as const satisfies readonly TaskPriority[];
+
+// How often a task repeats. A task that doesn't has null.
+export const TASK_REPEATS = ["daily", "weekly", "monthly"] as const satisfies readonly TaskRepeat[];
 
 // The board's columns. Doing is an open task with a startedAt, so everything about open tasks
 // (reminders, counts, limits, filters) includes it. A completed task is always in Done.
@@ -48,6 +51,8 @@ export type TaskListItem = {
   dueDate: string | null;
   isOverdue: boolean;
   isDueToday: boolean;
+  // Only the newest task of a series has it (see TASKS.md, Repeating tasks).
+  repeat: TaskRepeat | null;
   subtasks: SubtaskProgress;
   assignee: TaskPerson | null;
   creator: TaskPerson;
@@ -67,6 +72,13 @@ export type TaskDetail = TaskListItem & {
   description: string | null;
   completedBy: TaskPerson | null;
 };
+
+// What a change did to the series of a repeating task: completing it created the next one, or
+// reopening it removed the next one, or left it because someone had already changed it.
+export type SeriesChange =
+  | { event: "created"; task: TaskDetail }
+  | { event: "removed" | "kept"; task: { id: number; dueDate: string | null } };
+export type TaskUpdate = { task: TaskDetail; series: SeriesChange | null };
 
 // A task of a note, with its checklist (the note's export shows it).
 export type NoteTaskItem = TaskListItem & { checklist: SubtaskItem[] };

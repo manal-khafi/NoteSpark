@@ -124,6 +124,8 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       status: task.status,
       column: columnOf(task),
       priority: task.priority,
+      repeat: task.repeat,
+      repeatDay: task.repeatDay,
       subtasks: task.subtasks,
       startedAt: task.startedAt,
       dueDate: day(task.dueDate),

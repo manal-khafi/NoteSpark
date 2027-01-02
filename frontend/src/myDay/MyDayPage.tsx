@@ -4,7 +4,7 @@ import { localDate, localNumber, t as tr, useI18n } from "../i18n";
 import { relativeTime } from "../notificationText";
 import * as myDayService from "../services/myDayService";
 import * as taskService from "../services/taskService";
-import { DoingBadge, DueBadge, PriorityBadge, SubtaskBadge } from "../tasks/taskUi";
+import { DoingBadge, DueBadge, PriorityBadge, RepeatBadge, SubtaskBadge, seriesMessage } from "../tasks/taskUi";
 import { MY_DAY_SECTIONS } from "../types/myDayTypes";
 import type { MyDay, MyDaySection, MyDayTask } from "../types/myDayTypes";
 import { useWorkspace, workspaceLabel } from "../WorkspaceHub";
@@ -98,8 +98,10 @@ export default function MyDayPage({
       (next || page.current?.querySelector<HTMLElement>("h1"))?.focus();
     }, 0);
     try {
-      await taskService.setTaskDone(task.workspace.id, task.id, true);
-      onNotify(tr("“{title}” completed", { title: task.title }));
+      const { series } = await taskService.setTaskDone(task.workspace.id, task.id, true);
+      onNotify([tr("“{title}” completed", { title: task.title }), seriesMessage(series)].filter(Boolean).join(" · "));
+      // The next task can belong on this page too.
+      if (series) void load();
     } catch (e) {
       setDay((current) => {
         if (!current || current[section].tasks.some((t) => t.id === task.id)) return current;
@@ -200,6 +202,7 @@ export default function MyDayPage({
                         <PriorityBadge priority={task.priority} />
                         {section !== "doing" && <DoingBadge task={task} />}
                         <DueBadge task={task} />
+                        <RepeatBadge repeat={task.repeat} />
                         <SubtaskBadge subtasks={task.subtasks} />
                         {where(task)}
                       </span>
@@ -245,6 +248,7 @@ export default function MyDayPage({
                     {!reminder.isRead && <span className="my-day-unread">{tr("Unread")}</span>}
                     <PriorityBadge priority={reminder.task.priority} />
                     <DueBadge task={reminder.task} />
+                    <RepeatBadge repeat={reminder.task.repeat} />
                     <SubtaskBadge subtasks={reminder.task.subtasks} />
                     {where(reminder.task)}
                     <span>{relativeTime(reminder.createdAt)}</span>

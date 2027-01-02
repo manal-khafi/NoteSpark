@@ -5,8 +5,9 @@ import { localNumber, t as tr, useI18n } from "../i18n";
 import { Spinner } from "../WorkspacePeople";
 import * as taskService from "../services/taskService";
 import { TASK_TITLE_MAX } from "../types/taskTypes";
-import type { NoteTask, TaskItem } from "../types/taskTypes";
-import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel } from "./taskUi";
+import type { NoteTask, TaskDetail, TaskItem } from "../types/taskTypes";
+import { withSeries } from "./series";
+import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, RepeatBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, seriesMessage } from "./taskUi";
 
 // The Tasks section of a saved note: its tasks I can see, a quick add, and check-off. A task
 // from a takeaway comes in through `fromTakeaway` (the takeaway's "Create a task" button).
@@ -65,13 +66,17 @@ export default function NoteTasks({
     }
   };
 
+  const changed = (task: TaskDetail) =>
+    setTasks((ts) => ts && withSeries(ts.map((t) => (t.id === task.id ? task : t)), task.id, task.series));
+
   const toggle = async (task: TaskItem) => {
     const done = task.status !== "completed";
     const flip = (status: TaskItem["status"]) => setTasks((ts) => ts?.map((t) => (t.id === task.id ? { ...t, status } : t)) ?? ts);
     flip(done ? "completed" : "open");
     try {
       const updated = await taskService.setTaskDone(workspaceId, task.id, done);
-      setTasks((ts) => ts?.map((t) => (t.id === updated.id ? updated : t)) ?? ts);
+      changed(updated);
+      if (updated.series) onNotify(seriesMessage(updated.series));
     } catch (err) {
       flip(task.status);
       onNotify(tr(taskService.taskErrorMessage(err)));
@@ -123,6 +128,7 @@ export default function NoteTasks({
                 <PriorityBadge priority={task.priority} />
                 <DoingBadge task={task} />
                 <DueBadge task={task} />
+                <RepeatBadge repeat={task.repeat} />
                 <SubtaskBadge subtasks={task.subtasks} />
                 <PersonBadge person={task.assignee} />
               </li>
@@ -177,7 +183,7 @@ export default function NoteTasks({
           workspaceId={workspaceId}
           taskId={panelTask}
           onClose={() => setPanelTask(null)}
-          onChanged={(task) => setTasks((ts) => ts?.map((t) => (t.id === task.id ? task : t)) ?? ts)}
+          onChanged={changed}
           onDeleted={(id) => {
             setPanelTask(null);
             setTasks((ts) => ts?.filter((t) => t.id !== id) ?? ts);

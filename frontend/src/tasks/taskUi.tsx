@@ -11,8 +11,8 @@ import * as memberService from "../services/memberService";
 import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
-import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_TITLE_MAX } from "../types/taskTypes";
-import type { Subtask, SubtaskProgress, TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson, TaskPriority } from "../types/taskTypes";
+import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_REPEATS, TASK_REPEAT_LABELS, TASK_REPEAT_OPTIONS, TASK_TITLE_MAX } from "../types/taskTypes";
+import type { SeriesChange, Subtask, SubtaskProgress, TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson, TaskPriority, TaskRepeat } from "../types/taskTypes";
 
 // Pieces shared by the Tasks page and the note editor's Tasks section (real accounts).
 
@@ -63,6 +63,71 @@ export function SubtaskBadge({ subtasks: { done, total } }: { subtasks: SubtaskP
         {counts.done}/{counts.total}
       </span>
     </span>
+  );
+}
+
+// A small sign next to a task that repeats; with its words in the task's panel.
+export function RepeatBadge({ repeat, words = false }: { repeat: TaskRepeat | null; words?: boolean }) {
+  if (!repeat) return null;
+  const label = tr(TASK_REPEAT_LABELS[repeat]);
+  return (
+    <span className="due-label repeat" title={label}>
+      <Icon name="repeat" size={13} />
+      <span className={words ? "" : "sr-only"}>{label}</span>
+    </span>
+  );
+}
+
+// What completing or reopening a repeating task did, in words, with the date; "" for the others.
+export function seriesMessage(series: SeriesChange | null | undefined): string {
+  if (!series) return "";
+  const text = {
+    created: "Next task created, due {p0}.",
+    removed: "The next task, due {p0}, was removed.",
+    kept: "The next task, due {p0}, stays because it was already changed. Only that one repeats.",
+  }[series.event];
+  const { dueDate } = series.task;
+  return tr(text, { p0: dueDate ? localDate(dueDate, { dateStyle: "long" }) : "–" });
+}
+
+// Right under the due date it depends on.
+function RepeatField({
+  id,
+  value,
+  dueDate,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: TaskRepeat | null;
+  dueDate: string;
+  disabled?: boolean;
+  onChange: (repeat: TaskRepeat | null) => void;
+}) {
+  const help = !disabled && !dueDate ? "Choose a due date first." : value && !disabled ? "Completing this task creates the next one. A new due date moves the whole schedule." : "";
+  return (
+    <div className="repeat-field">
+      <label htmlFor={id}>{tr("Repeat")}</label>
+      <select
+        id={id}
+        value={value ?? ""}
+        disabled={disabled || !dueDate}
+        aria-describedby={help ? `${id}-help` : undefined}
+        onChange={(e) => onChange((e.target.value || null) as TaskRepeat | null)}
+      >
+        <option value="">{tr("Does not repeat")}</option>
+        {TASK_REPEATS.map((repeat) => (
+          <option key={repeat} value={repeat}>
+            {tr(TASK_REPEAT_OPTIONS[repeat])}
+          </option>
+        ))}
+      </select>
+      {help && (
+        <p className="repeat-help" id={`${id}-help`}>
+          {tr(help)} {value === "monthly" && Number(dueDate.slice(8)) > 28 && tr("In shorter months, it is due on the last day.")}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -218,7 +283,7 @@ export function TaskCreateDialog({
   onClose: () => void;
 }) {
   useI18n();
-  const ids = { title: useId(), due: useId(), assignee: useId(), priority: useId(), note: useId(), description: useId() };
+  const ids = { title: useId(), due: useId(), repeat: useId(), assignee: useId(), priority: useId(), note: useId(), description: useId() };
   const { options } = useAssignees(workspaceId);
   const noteChoices = useNoteChoices(!note, workspaceId);
   const [title, setTitle] = useState(initialTitle.replace(/\s+/g, " ").trim().slice(0, TASK_TITLE_MAX));
@@ -226,6 +291,7 @@ export function TaskCreateDialog({
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
   const [priority, setPriority] = useState<TaskPriority | null>(null);
+  const [repeat, setRepeat] = useState<TaskRepeat | null>(null);
   const [noteId, setNoteId] = useState<number | null>(note?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -244,6 +310,7 @@ export function TaskCreateDialog({
         title,
         ...(description.trim() ? { description } : {}),
         ...(dueDate ? { dueDate } : {}),
+        ...(dueDate && repeat ? { repeat } : {}),
         ...(priority ? { priority } : {}),
         ...(assigneeId !== null ? { assignedToId: assigneeId } : {}),
         ...(noteId !== null ? { noteId } : {}),
@@ -299,6 +366,7 @@ export function TaskCreateDialog({
           <label htmlFor={ids.due}>{tr("Due date")}</label>
           <input id={ids.due} type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
         </div>
+        <RepeatField id={ids.repeat} value={dueDate ? repeat : null} dueDate={dueDate} onChange={setRepeat} />
         <div>
           <label htmlFor={ids.assignee}>{tr("Assignee")}</label>
           <select
@@ -366,7 +434,7 @@ export function TaskPanel({
 }) {
   useI18n();
   const hub = useWorkspace();
-  const ids = { heading: useId(), title: useId(), description: useId(), due: useId(), assignee: useId(), priority: useId() };
+  const ids = { heading: useId(), title: useId(), description: useId(), due: useId(), repeat: useId(), assignee: useId(), priority: useId() };
   const { all, options } = useAssignees(workspaceId);
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -376,6 +444,7 @@ export function TaskPanel({
     dueDate: "",
     assigneeId: null as number | null,
     priority: null as TaskPriority | null,
+    repeat: null as TaskRepeat | null,
   });
   const [state, setState] = useState<"saved" | "unsaved" | "saving">("saved");
   const [error, setError] = useState("");
@@ -417,6 +486,7 @@ export function TaskPanel({
       dueDate: detail.dueDate ?? "",
       assigneeId: detail.assignee?.id ?? null,
       priority: detail.priority,
+      repeat: detail.repeat,
     });
     setState("saved");
   };
@@ -462,6 +532,8 @@ export function TaskPanel({
       if (title !== task.title) changes.title = title;
       if ((form.description.trim() || null) !== (task.description ?? null)) changes.description = form.description.trim() || null;
       if (form.priority !== task.priority) changes.priority = form.priority;
+      // A completed task has handed its repeat over to the next one.
+      if (task.status === "open" && form.repeat !== task.repeat) changes.repeat = form.repeat;
     }
     if (task.permissions.changeDueDate && (form.dueDate || null) !== task.dueDate) changes.dueDate = form.dueDate || null;
     if (task.permissions.assign && form.assigneeId !== (task.assignee?.id ?? null)) changes.assignedToId = form.assigneeId;
@@ -491,6 +563,11 @@ export function TaskPanel({
     try {
       const updated = await taskService.updateTask(workspaceId, task.id, { column });
       setTask(updated);
+      // The repeat went to the next task, or came back.
+      if (updated.series) {
+        setForm((f) => ({ ...f, repeat: updated.repeat }));
+        onNotify(seriesMessage(updated.series));
+      }
       onChanged(updated);
     } catch (err) {
       setTask((current) => current && { ...current, column: previous.column, status: previous.status });
@@ -573,6 +650,7 @@ export function TaskPanel({
               )}
               <PriorityBadge priority={task.priority} />
               <DueBadge task={task} />
+              <RepeatBadge repeat={task.repeat} words />
               <span className={`task-save-state ${state}`} role="status" aria-live="polite">
                 {state === "saving" ? tr("Saving...") : state === "unsaved" ? tr("Unsaved changes") : tr("Saved")}
               </span>
@@ -610,9 +688,16 @@ export function TaskPanel({
                   readOnly={!task.permissions.changeDueDate}
                   disabled={!task.permissions.changeDueDate}
                   value={form.dueDate}
-                  onChange={(e) => change({ dueDate: e.target.value })}
+                  onChange={(e) => change({ dueDate: e.target.value, ...(e.target.value ? {} : { repeat: null }) })}
                 />
               </div>
+              <RepeatField
+                id={ids.repeat}
+                value={form.repeat}
+                dueDate={form.dueDate}
+                disabled={!task.permissions.edit || task.status === "completed"}
+                onChange={(repeat) => change({ repeat })}
+              />
               <div>
                 <label htmlFor={ids.assignee}>{tr("Assignee")}</label>
                 {task.permissions.assign ? (
@@ -735,6 +820,7 @@ export function TaskPanel({
           }
         >
           <p>{tr("“{p0}” is deleted for everyone. This can’t be undone.", { p0: task.title })}</p>
+          {task.repeat && <p>{tr("It repeats: deleting it also ends the series. Its completed tasks stay.")}</p>}
           {task.subtasks.total > 0 && <p>{tr("Subtasks deleted with it: {p0}", { p0: localNumber(task.subtasks.total) })}</p>}
         </Dialog>
       )}
