@@ -16,6 +16,7 @@ import "../../index.css";
 import "../../settings.css";
 import "../../export.css";
 import "../../tagSuggestions.css";
+import "../../checklist.css";
 
 // Self-hosted by Next (no request to Google from the browser). index.css and settings.css use
 // these variables, with the family names as a fallback.

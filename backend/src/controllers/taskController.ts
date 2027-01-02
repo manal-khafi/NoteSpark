@@ -11,6 +11,7 @@ import {
   setTaskStatus,
   updateTask,
 } from "../services/taskService";
+import { addSubtask, deleteSubtask, updateSubtask } from "../services/subtaskService";
 import { HttpError } from "../utils/errorUtils";
 import { isCalendarDate, listTasksQuery } from "../validators/taskValidator";
 
@@ -58,6 +59,19 @@ export async function reopenTask(req: Request, res: Response) {
 export async function removeTask(req: Request, res: Response) {
   await deleteTask(workspaceAccessOf(req), taskId(req));
   res.status(204).end();
+}
+
+// The checklist: each change answers with all of it.
+export async function postSubtask(req: Request, res: Response) {
+  res.status(201).json({ checklist: await addSubtask(workspaceAccessOf(req), taskId(req), req.body) });
+}
+
+export async function patchSubtask(req: Request, res: Response) {
+  res.json({ checklist: await updateSubtask(workspaceAccessOf(req), taskId(req), parseId(req.params.subtaskId), req.body) });
+}
+
+export async function removeSubtask(req: Request, res: Response) {
+  res.json({ checklist: await deleteSubtask(workspaceAccessOf(req), taskId(req), parseId(req.params.subtaskId)) });
 }
 
 export async function getNoteTasks(req: Request, res: Response) {

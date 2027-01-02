@@ -366,6 +366,7 @@ model Task {
   completedBy   User?          @relation("TaskCompleter", fields: [completedById], references: [id], onDelete: SetNull)
   notifications Notification[]
   comments      Comment[]
+  subtasks      Subtask[]
 
   @@index([assignedToId, status])
   @@index([dueDate])
@@ -377,6 +378,22 @@ model Task {
   // The due-soon job: open tasks with a due date, by date.
   @@index([status, dueDate])
   @@map("tasks")
+}
+
+// The checklist of a task, one level only, in the order the items were added. Who can see and
+// change it follows the task (taskService.ts).
+model Subtask {
+  id        Int      @id @default(autoincrement())
+  taskId    Int      @map("task_id")
+  // Plain text, 1 to 200 characters.
+  title     String
+  done      Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, id])
+  @@map("subtasks")
 }
 
 model Tag {

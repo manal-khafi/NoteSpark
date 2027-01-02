@@ -137,11 +137,25 @@
   .print-note .print-details li::before {
     content: none;
   }
+  .print-note .print-subtasks {
+    margin-top: 2pt;
+    font-size: 10pt;
+  }
+  .print-note .print-subtasks li {
+    margin: 0 0 1pt;
+    padding-inline-start: 15pt;
+    text-indent: -13pt;
+  }
+  .print-note .print-subtasks li::before {
+    content: none;
+  }
   /* On the title's side, also when the two are in languages with different directions. */
-  .print-note li[dir="ltr"] > .print-muted {
+  .print-note li[dir="ltr"] > .print-muted,
+  .print-note li[dir="ltr"] > .print-subtasks > li {
     text-align: left;
   }
-  .print-note li[dir="rtl"] > .print-muted {
+  .print-note li[dir="rtl"] > .print-muted,
+  .print-note li[dir="rtl"] > .print-subtasks > li {
     text-align: right;
   }
   .print-note .print-details,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { strFromU8, unzipSync } from "fflate";
 import type { NoteDetail } from "../types/noteTypes.ts";
-import type { TaskItem } from "../types/taskTypes.ts";
+import type { NoteTask } from "../types/taskTypes.ts";
 import { buildNoteExport, directionOf, directionRuns, printable, safeFileName } from "./noteExport.ts";
 import { wordFile } from "./noteWord.ts";
 import { openPrint, pageMargin } from "./printPage.ts";
@@ -33,9 +33,9 @@ const note = (changes: Partial<NoteDetail> = {}) =>
     isPinned: false, isArchived: false, rawContent: "", bullets: [], takeaways: [], noteDate: "2027-01-02", tags: [],
     createdAt: "", updatedAt: "", permissions: { edit: true, delete: true, changeVisibility: true }, ...changes,
   }) as NoteDetail;
-const task = (changes: Partial<TaskItem> = {}) => ({ id: 1, title: "Write it", column: "todo", dueDate: null, priority: null, assignee: null, ...changes }) as TaskItem;
+const task = (changes: Partial<NoteTask> = {}) => ({ id: 1, title: "Write it", column: "todo", dueDate: null, priority: null, assignee: null, checklist: [], ...changes }) as NoteTask;
 
-const wordParts = async (n: NoteDetail, tasks: TaskItem[] = [], language: Language = "en") => {
+const wordParts = async (n: NoteDetail, tasks: NoteTask[] = [], language: Language = "en") => {
   const zip = unzipSync(new Uint8Array(await (await wordFile(buildNoteExport(n, tasks, words(language)))).arrayBuffer()));
   const xml = strFromU8(zip["word/document.xml"]);
   return { xml, paragraphs: xml.match(/<w:p>.*?<\/w:p>/gs) ?? [] };
@@ -84,7 +84,7 @@ test("mixed lines are cut into runs that lose nothing", () => {
 
 test("the export has the note's parts in order, in the three languages, and leaves empty ones out", () => {
   const full = note({ rawContent: "one\n\ntwo", bullets: items("b"), takeaways: items("k"), tags: [{ id: 1, name: "x" }, { id: 2, name: "y" }] as NoteDetail["tags"] });
-  const tasks = [task({ column: "doing", priority: "high", dueDate: "2027-02-01", assignee: { id: 2, name: "Sara", deactivated: false } }), task()];
+  const tasks = [task({ column: "doing", priority: "high", checklist: [{ id: 1, title: "Book", done: true }, { id: 2, title: "<b>حجز</b>", done: false }], dueDate: "2027-02-01", assignee: { id: 2, name: "Sara", deactivated: false } }), task()];
   for (const language of LANGUAGES) {
     const made = buildNoteExport(full, tasks, words(language));
     const word = catalogs[language];
@@ -96,6 +96,7 @@ test("the export has the note's parts in order, in the three languages, and leav
     assert.equal(section.tasks[0].details.length, 4);
     assert.equal(section.tasks[0].details[1], word["High priority"]);
     assert.ok(section.tasks[0].details[3].includes("Sara"));
+    assert.deepEqual(section.tasks.map((t) => t.subtasks), [[{ text: "Book", direction: "ltr", done: true }, { text: "<b>حجز</b>", direction: "ltr", done: false }], []]);
     assert.deepEqual(section.tasks[1].details, [word["To do"], word.Unassigned]);
     assert.deepEqual(buildNoteExport(note({ rawContent: " \n " }), [], words(language)).sections, []);
     const many = buildNoteExport(note(), Array.from({ length: 200 }, () => task()), words(language)).sections[0];
@@ -106,12 +107,14 @@ test("the export has the note's parts in order, in the three languages, and leav
 test("Word: Arabic paragraphs, bullets and runs are right to left, also in the English app", async () => {
   const { paragraphs } = await wordParts(
     note({ title: "خطة", rawContent: "القرارات: نطلق Next.js يوم الاثنين.\nDécisions : on lance lundi\n2027", bullets: items("نقطة", "point été") }),
-    [task({ title: "اكتب التقرير" }), task({ title: "Ship", priority: "low" })],
+    [task({ title: "اكتب التقرير" }), task({ title: "Ship", priority: "low", checklist: [{ id: 1, title: "احجز القاعة", done: false }, { id: 2, title: "Call <Sara>", done: true }] })],
   );
   const find = (text: string) => paragraphs.find((p) => textOf(p) === text) ?? assert.fail(text);
   const isRtl = (p: string) => /<w:bidi\/>/.test(p);
   for (const text of ["خطة", "القرارات: نطلق Next.js يوم الاثنين.", "2027", "نقطة", "اكتب التقرير"]) assert.ok(isRtl(find(text)), text);
   for (const text of ["Décisions : on lance lundi", "point été", "Bullet points", "To do · Unassigned", "To do · Low priority · Unassigned"]) assert.ok(!isRtl(find(text)), text);
+  assert.ok(isRtl(find("☐ احجز القاعة")) && !isRtl(find("☑ Call &lt;Sara&gt;")), "subtasks follow their own text");
+  assert.match(find("☐ احجز القاعة"), /<w:jc w:val="right"\/>/, "beside its English title");
   // In the Arabic app, the Arabic details of an English task: on the left, which Word calls "right" here.
   const arabic = (await wordParts(note(), [task({ title: "Ship" })], "ar")).paragraphs.at(-1)!;
   assert.ok(isRtl(arabic) && /<w:jc w:val="right"\/>/.test(arabic), arabic);

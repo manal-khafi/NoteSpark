@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  SUBTASK_TITLE_MAX,
   TASK_COLUMNS,
   TASK_DESCRIPTION_MAX,
   TASK_PAGE_DEFAULT,
@@ -18,6 +19,7 @@ import { SEARCH_LENGTH_ERROR, SEARCH_WORDS_ERROR } from "./noteValidator";
 
 export const TASK_TITLE_ERROR = `Use a title between 1 and ${TASK_TITLE_MAX} characters.`;
 export const TASK_DESCRIPTION_ERROR = `A description can be up to ${TASK_DESCRIPTION_MAX.toLocaleString("en-US")} characters.`;
+export const SUBTASK_TITLE_ERROR = `Use between 1 and ${SUBTASK_TITLE_MAX} characters for a subtask.`;
 export const DUE_DATE_ERROR = "Use a due date like 2026-03-18.";
 export const TAKEAWAY_NEEDS_NOTE = "A takeaway can only be linked with its note.";
 export const TASK_UPDATE_EMPTY = "Nothing to change.";
@@ -98,6 +100,20 @@ export const updateTaskSchema = z
   .refine((body) => Object.values(body).some((value) => value !== undefined), TASK_UPDATE_EMPTY)
   .refine((body) => body.column === undefined || body.status === undefined, COLUMN_OR_STATUS);
 
+// A checklist item: plain text on one line, trimmed. Invisible characters alone are empty too.
+const subtaskTitle = z
+  .string({ error: SUBTASK_TITLE_ERROR })
+  .transform((value) => value.replace(/\s+/g, " ").trim())
+  .refine((value) => /[^\p{Z}\p{C}]/u.test(value) && chars(value) <= SUBTASK_TITLE_MAX && noNul(value), SUBTASK_TITLE_ERROR);
+
+export const createSubtaskSchema = z.strictObject({ title: subtaskTitle }, { error: "Invalid request." });
+export const updateSubtaskSchema = z
+  .strictObject(
+    { title: subtaskTitle.optional(), done: z.boolean({ error: "done must be true or false." }).optional() },
+    { error: "Invalid request." },
+  )
+  .refine((body) => Object.values(body).some((value) => value !== undefined), TASK_UPDATE_EMPTY);
+
 const bool = (name: string) =>
   z.enum(["true", "false"], { error: `${name} must be true or false.` }).transform((value) => value === "true");
 
@@ -155,4 +171,6 @@ export const listTasksQuery = z
 
 export type CreateTaskInput = z.infer<typeof createTaskSchema>;
 export type UpdateTaskInput = z.infer<typeof updateTaskSchema>;
+export type CreateSubtaskInput = z.infer<typeof createSubtaskSchema>;
+export type UpdateSubtaskInput = z.infer<typeof updateSubtaskSchema>;
 export type ListTasksQuery = z.infer<typeof listTasksQuery>;

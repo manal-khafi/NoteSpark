@@ -1,6 +1,6 @@
 import { api } from "./api";
 import type { ApiError } from "./api";
-import type { TaskChanges, TaskColumn, TaskDetail, TaskFilters, TaskInput, TaskItem, TaskPage } from "../types/taskTypes";
+import type { NoteTask, Subtask, TaskChanges, TaskColumn, TaskDetail, TaskFilters, TaskInput, TaskPage } from "../types/taskTypes";
 import { TASK_PAGE_MAX, TASK_PAGE_SIZE, TASK_SEARCH_MIN } from "../types/taskTypes";
 
 // Tasks of a workspace. The session cookie identifies the caller; the server decides what each
@@ -61,8 +61,8 @@ export async function listColumn(
   return data;
 }
 
-export async function listNoteTasks(workspaceId: number, noteId: number): Promise<TaskItem[]> {
-  const { data } = await api.get<{ tasks: TaskItem[] }>(`${base(workspaceId)}/notes/${noteId}/tasks`, {
+export async function listNoteTasks(workspaceId: number, noteId: number): Promise<NoteTask[]> {
+  const { data } = await api.get<{ tasks: NoteTask[] }>(`${base(workspaceId)}/notes/${noteId}/tasks`, {
     params: { today: localToday() },
   });
   return data.tasks;
@@ -94,6 +94,27 @@ export async function deleteTask(workspaceId: number, taskId: number): Promise<v
   await api.delete(`${base(workspaceId)}/tasks/${taskId}`);
 }
 
+// The checklist. Each change answers with the whole list as it is now.
+type ChecklistReply = { checklist: Subtask[] };
+const subtasks = (workspaceId: number, taskId: number) => `${base(workspaceId)}/tasks/${taskId}/subtasks`;
+
+export async function addSubtask(workspaceId: number, taskId: number, title: string): Promise<Subtask[]> {
+  return (await api.post<ChecklistReply>(subtasks(workspaceId, taskId), { title })).data.checklist;
+}
+
+export async function updateSubtask(
+  workspaceId: number,
+  taskId: number,
+  subtaskId: number,
+  changes: { title?: string; done?: boolean },
+): Promise<Subtask[]> {
+  return (await api.patch<ChecklistReply>(`${subtasks(workspaceId, taskId)}/${subtaskId}`, changes)).data.checklist;
+}
+
+export async function deleteSubtask(workspaceId: number, taskId: number, subtaskId: number): Promise<Subtask[]> {
+  return (await api.delete<ChecklistReply>(`${subtasks(workspaceId, taskId)}/${subtaskId}`)).data.checklist;
+}
+
 export const isTaskGone = (error: unknown) => {
   const { status } = (error ?? {}) as Partial<ApiError>;
   return status === 404;
@@ -107,6 +128,8 @@ const CODE_MESSAGES: Record<string, string> = {
   TASK_STATUS_FORBIDDEN: "Only the task’s creator or assignee can complete or reopen it.",
   TASK_ASSIGN_FORBIDDEN: "Only the task’s creator or a workspace admin can change who it is assigned to.",
   TASK_DELETE_FORBIDDEN: "Only the task’s creator, or an admin who can read its note, can delete it.",
+  SUBTASK_NOT_FOUND: "That subtask was just deleted. The checklist is up to date now.",
+  SUBTASK_LIMIT_REACHED: "A task can have up to 50 subtasks.",
   TASK_LIMIT_REACHED: "You can have up to 500 open tasks in a workspace. Complete or delete some first.",
   MEMBER_DEACTIVATED: "This member’s account is deactivated. Choose someone else.",
   TAKEAWAY_NOT_IN_NOTE: "Choose a takeaway of this task’s note.",

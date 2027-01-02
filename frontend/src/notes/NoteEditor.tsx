@@ -21,7 +21,7 @@ import {
 } from "../types/noteTypes";
 import type { NoteChanges, NoteDetail, NoteItem, NoteType, StructurePreview, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
-import type { TaskItem } from "../types/taskTypes";
+import type { NoteTask } from "../types/taskTypes";
 import Comments from "../Comments";
 import NoteTasks from "../tasks/NoteTasks";
 import { AI_LEVEL_DESCRIPTIONS, AI_LEVEL_LABELS, aiLevelReason } from "../aiLevel";
@@ -138,7 +138,7 @@ export default function NoteEditor({
   const [choosing, setChoosing] = useState(false);
   const [template, setTemplate] = useState<Applied | null>(null);
   // Export: "loading" while the note is saved and read again, then what goes in the file.
-  const [exporting, setExporting] = useState<"loading" | { note: NoteDetail; tasks: TaskItem[] } | null>(null);
+  const [exporting, setExporting] = useState<"loading" | { note: NoteDetail; tasks: NoteTask[] } | null>(null);
   const exportRun = useRef(0);
   const rawText = useRef<HTMLTextAreaElement>(null);
   const [taskFrom, setTaskFrom] = useState<{ id: number; content: string } | null>(null);

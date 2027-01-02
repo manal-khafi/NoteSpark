@@ -67,6 +67,7 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
     include: {
       workspace: { select: { name: true } },
       note: { select: { id: true, title: true, userId: true } },
+      subtasks: { orderBy: { id: "asc" }, select: { title: true, done: true, createdAt: true } },
       _count: { select: { comments: { where: { authorId: { not: userId } } } } },
     },
   });
@@ -123,6 +124,7 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       status: task.status,
       column: columnOf(task),
       priority: task.priority,
+      subtasks: task.subtasks,
       startedAt: task.startedAt,
       dueDate: day(task.dueDate),
       workspace: task.workspace.name,

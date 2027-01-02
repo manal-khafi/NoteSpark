@@ -1,5 +1,5 @@
 import { AlignmentType, Document, HeadingLevel, LevelFormat, Packer, Paragraph, TextRun } from "docx";
-import { directionRuns } from "./noteExport.ts";
+import { directionRuns, subtaskBox } from "./noteExport.ts";
 import type { Direction, ExportLine, NoteExport } from "./noteExport.ts";
 
 // The Word version of an exported note, made in the browser. Loaded only when someone chooses
@@ -12,6 +12,8 @@ export const WORD_TYPE = "application/vnd.openxmlformats-officedocument.wordproc
 // On Windows, macOS and phones, and it has Latin and Arabic letters.
 const FONT = { ascii: "Arial", hAnsi: "Arial", cs: "Arial", eastAsia: "Arial" };
 const LANGUAGES: Record<string, string> = { en: "en-US", fr: "fr-FR", ar: "en-US" };
+// The boxes of a checklist, in a run of their own: Word looks for a font per run.
+const SYMBOLS = "Segoe UI Symbol";
 const MUTED = "526B7A";
 
 type Look = { bold?: boolean; color?: string; size?: number };
@@ -32,8 +34,8 @@ export function wordDocument(note: NoteExport): Document {
   const muted = { color: MUTED, size: 19 };
   // On the title's side of the page. LEFT and RIGHT are the page's own sides here: the library
   // writes them the other way round for a right-to-left paragraph, as Word expects.
-  const besideTitle = (title: Direction) =>
-    title === note.direction ? { indent: { start: 360 } } : { alignment: title === "rtl" ? AlignmentType.RIGHT : AlignmentType.LEFT, indent: { end: 360 } };
+  const besideTitle = (title: Direction, own = note.direction, space = 360) =>
+    title === own ? { indent: { start: space } } : { alignment: title === "rtl" ? AlignmentType.RIGHT : AlignmentType.LEFT, indent: { end: space } };
   const children = [
     paragraph(note.title, { heading: HeadingLevel.TITLE }),
     ...note.details.map((text) => paragraph(own(text), { spacing: { after: 20 } }, muted)),
@@ -47,7 +49,19 @@ export function wordDocument(note: NoteExport): Document {
       for (const task of section.tasks) {
         children.push(
           paragraph({ text: task.title, direction: task.direction }, { numbering: { reference: "bullets", level: 0 }, keepNext: true, spacing: { after: 20 } }),
-          paragraph(own(task.details.join(" · ")), { ...besideTitle(task.direction), spacing: { after: 120 } }, muted),
+          paragraph(own(task.details.join(" · ")), { ...besideTitle(task.direction), spacing: { after: task.subtasks.length ? 40 : 120 } }, muted),
+          ...task.subtasks.map(
+            (subtask, i) =>
+              new Paragraph({
+                ...besideTitle(task.direction, subtask.direction, 600),
+                spacing: { after: i === task.subtasks.length - 1 ? 120 : 20 },
+                bidirectional: subtask.direction === "rtl",
+                children: [
+                  new TextRun({ text: `${subtaskBox(subtask.done)} `, font: SYMBOLS, size: 20, rightToLeft: subtask.direction === "rtl" }),
+                  ...runsOf(subtask.text, subtask.direction, { size: 20 }),
+                ],
+              }),
+          ),
         );
       }
       if (section.limit) children.push(paragraph(own(section.limit), {}, muted));

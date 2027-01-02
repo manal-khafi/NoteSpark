@@ -13,7 +13,7 @@ import type { CalendarData, CalendarEvent, CalendarFilters, CalendarTaskEvent } 
 import { NOTE_TYPE_LABELS, NOTE_TYPES } from "../types/noteTypes";
 import type { NoteType } from "../types/noteTypes";
 import type { Tag } from "../types/tagTypes";
-import { PriorityBadge, TaskCreateDialog, TaskPanel, useAssignees } from "../tasks/taskUi";
+import { PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, useAssignees } from "../tasks/taskUi";
 import {
   addDays,
   eachDay,
@@ -172,6 +172,7 @@ function EventChip({ event, full, dragging, onOpen, onMove, onPointerDown }: Chi
         <span className="cal-chip-title" dir="auto">
           {event.title || tr("Untitled note")}
         </span>
+        {full && task && <SubtaskBadge subtasks={task.subtasks} />}
         {full && task?.assignee && (
           <span className="cal-chip-meta" dir="auto">
             {task.assignee.deactivated ? tr("{p0} (deactivated)", { p0: task.assignee.name }) : personName(task.assignee.name, tr)}

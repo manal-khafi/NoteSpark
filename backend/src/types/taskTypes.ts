@@ -6,6 +6,9 @@ export const TASK_TITLE_MAX = 200;
 export const TASK_DESCRIPTION_MAX = 5_000;
 // Open tasks one person may have created in one workspace.
 export const OPEN_TASK_LIMIT = 500;
+// The checklist of a task.
+export const SUBTASK_TITLE_MAX = 200;
+export const SUBTASKS_MAX = 50;
 export const TASK_PAGE_MAX = 50;
 export const TASK_PAGE_DEFAULT = 20;
 
@@ -30,6 +33,11 @@ export type TaskNoteSummary = { id: number; title: string; visibility: Visibilit
 // What the caller may do (from the policies; the app's buttons mirror them).
 export type TaskPermissions = { edit: boolean; changeDueDate: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
 
+// An item of a task's checklist.
+export type SubtaskItem = { id: number; title: string; done: boolean };
+// How much of the checklist is done (both 0 without one).
+export type SubtaskProgress = { done: number; total: number };
+
 export type TaskListItem = {
   id: number;
   title: string;
@@ -40,6 +48,7 @@ export type TaskListItem = {
   dueDate: string | null;
   isOverdue: boolean;
   isDueToday: boolean;
+  subtasks: SubtaskProgress;
   assignee: TaskPerson | null;
   creator: TaskPerson;
   // null when there is no note, or when the caller can't read it (then noteHidden is true and the
@@ -54,9 +63,13 @@ export type TaskListItem = {
 };
 
 export type TaskDetail = TaskListItem & {
+  checklist: SubtaskItem[];
   description: string | null;
   completedBy: TaskPerson | null;
 };
+
+// A task of a note, with its checklist (the note's export shows it).
+export type NoteTaskItem = TaskListItem & { checklist: SubtaskItem[] };
 
 // For the caller's current filters, without the status, overdue and due-today ones.
 export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };

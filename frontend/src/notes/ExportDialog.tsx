@@ -6,7 +6,7 @@ import { isAppleMobile, isInstalledApp } from "../pwa/installPrompt";
 import { NOTE_TYPE_LABELS } from "../types/noteTypes";
 import type { NoteDetail } from "../types/noteTypes";
 import { TASK_COLUMN_LABELS, TASK_PRIORITY_LABELS } from "../types/taskTypes";
-import type { TaskItem } from "../types/taskTypes";
+import type { NoteTask } from "../types/taskTypes";
 import { Dialog, ErrorText, Spinner } from "../WorkspacePeople";
 import PrintNote from "./PrintNote";
 import { buildNoteExport } from "./noteExport";
@@ -15,7 +15,7 @@ import { openPrint } from "./printPage";
 // Export a note to PDF (the browser's print window) or Word (a file made in the browser). The
 // editor reads the note and its tasks again before this opens with them; until then `source` is
 // null. Nothing is sent or stored anywhere.
-export default function ExportDialog({ source, onClose }: { source: { note: NoteDetail; tasks: TaskItem[] } | null; onClose: () => void }) {
+export default function ExportDialog({ source, onClose }: { source: { note: NoteDetail; tasks: NoteTask[] } | null; onClose: () => void }) {
   const { language } = useI18n();
   const [fontsReady, setFontsReady] = useState(false);
   const [working, setWorking] = useState(false);

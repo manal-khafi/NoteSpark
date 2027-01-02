@@ -237,7 +237,7 @@ never more visible than its people and its note:
 | **Read** a task | its creator, its assignee, and anyone who can read its source note (`canReadNote`). A task without a note: its creator and assignee only. Admins read tasks of team notes through the note rule, nothing more | `canReadTask` / `readableTasksWhere` |
 | See the task's **source note** | only someone who can read the note. Anyone else (an assignee of a private note's task, or after the note became private) gets `sourceNote: null`, `noteHidden: true` and no takeaway id: never the note's title, content or id | `canSeeTaskNote` |
 | **Create** | any member; with a source note, only one they can read (404 otherwise). A takeaway must belong to that note (400 `TAKEAWAY_NOT_IN_NOTE`) | `canCreateTask` |
-| **Edit** title, description, priority, takeaway | the creator and the assignee | `canEditTask` |
+| **Edit** title, description, priority, takeaway, checklist | the creator and the assignee | `canEditTask` |
 | **Change the due date** (calendar drag, "Move to...", the panel's date field) | the creator and the assignee | `canChangeTaskDueDate` |
 | **Complete / reopen / move on the board** | the creator and the assignee | `canChangeTaskStatus` |
 | **Reassign / unassign** | the creator and workspace admins (who can read the task). **Never the assignee**: they can't hand the task on or drop it | `canAssignTask` |
@@ -274,6 +274,7 @@ assignee).
 | Update (`PATCH /tasks/:taskId`) | each field by its rule: title, description, priority and takeaway `canEditTask` (403 `TASK_EDIT_FORBIDDEN`), `dueDate` `canChangeTaskDueDate` (403 `TASK_DUE_DATE_FORBIDDEN`; the calendar's drag sends only this field, and it is the only way to change a due date), `status` `canChangeTaskStatus` (403 `TASK_STATUS_FORBIDDEN`), `assignedToId` `canAssignTask` (403 `TASK_ASSIGN_FORBIDDEN`; the current assignee sent again needs no permission). Not readable: 404 | 60 writes |
 | Complete / reopen (`POST /tasks/:taskId/complete`, `/reopen`), or move (`PATCH` with `column`) | `canChangeTaskStatus`; `completedAt` and `completedById` are set and cleared by the server | 60 writes |
 | Delete (`DELETE /tasks/:taskId`) | `canDeleteTask` (403 `TASK_DELETE_FORBIDDEN`); not readable: 404 | 60 writes |
+| Checklist (`POST /tasks/:taskId/subtasks`, `PATCH` / `DELETE .../subtasks/:subtaskId`) | `canEditTask` (403 `TASK_EDIT_FORBIDDEN`); task not readable: 404; item gone: 404 `SUBTASK_NOT_FOUND`; 50 per task (409 `SUBTASK_LIMIT_REACHED`). Read with the task | 60 writes |
 | A note's tasks (`GET /notes/:noteId/tasks`) | the note must be readable (404 otherwise); only the tasks the caller can read | 120 reads |
 | Notes list `taskStatus` (`GET /notes?taskStatus=open|completed|none`) | notes with an open task, with tasks all completed, or with none, counting only tasks the caller can read; inside the notes visibility rule | as the notes list |
 

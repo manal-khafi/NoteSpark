@@ -9,7 +9,7 @@ import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
 import { DEFAULT_TASK_FILTERS, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_SEARCH_MAX, TASK_SEARCH_MIN } from "../types/taskTypes";
 import type { TaskCounts, TaskDetail, TaskFilters, TaskItem, TaskSort } from "../types/taskTypes";
 import TaskBoard from "./TaskBoard";
-import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
+import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
 
 // The Tasks page for real accounts: one list of the tasks I can see, with filters as removable
 // chips, header counts, a side panel and a create dialog. The demo keeps its tasks in App.tsx.
@@ -503,6 +503,7 @@ export default function ServerTasks({
                 <PriorityBadge priority={task.priority} />
                 <DoingBadge task={task} />
                 <DueBadge task={task} />
+                <SubtaskBadge subtasks={task.subtasks} />
                 <PersonBadge person={task.assignee} />
               </li>
             ))}

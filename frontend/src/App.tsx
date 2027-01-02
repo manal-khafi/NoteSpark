@@ -53,6 +53,7 @@ export type IconName =
   | "archive"
   | "lock"
   | "bolt"
+  | "edit"
   | "priorityHigh"
   | "priorityMedium"
   | "priorityLow"
@@ -68,6 +69,7 @@ export function Icon({
   className?: string;
 }) {
   const paths: Record<IconName, ReactNode> = {
+    edit: <path d="m4 20 1-5L16 4l4 4L9 19zM13 7l4 4" />,
     priorityHigh: <path d="m6 12 6-6 6 6M6 19l6-6 6 6" />,
     priorityMedium: <path d="M5 9h14M5 15h14" />,
     priorityLow: <path d="m6 9 6 6 6-6" />,

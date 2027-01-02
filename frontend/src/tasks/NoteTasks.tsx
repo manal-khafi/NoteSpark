@@ -5,8 +5,8 @@ import { localNumber, t as tr, useI18n } from "../i18n";
 import { Spinner } from "../WorkspacePeople";
 import * as taskService from "../services/taskService";
 import { TASK_TITLE_MAX } from "../types/taskTypes";
-import type { TaskItem } from "../types/taskTypes";
-import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, TaskCreateDialog, TaskPanel } from "./taskUi";
+import type { NoteTask, TaskItem } from "../types/taskTypes";
+import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, SubtaskBadge, TaskCreateDialog, TaskPanel } from "./taskUi";
 
 // The Tasks section of a saved note: its tasks I can see, a quick add, and check-off. A task
 // from a takeaway comes in through `fromTakeaway` (the takeaway's "Create a task" button).
@@ -27,7 +27,7 @@ export default function NoteTasks({
 }) {
   useI18n();
   const inputId = useId();
-  const [tasks, setTasks] = useState<TaskItem[] | null>(null);
+  const [tasks, setTasks] = useState<NoteTask[] | null>(null);
   const [error, setError] = useState("");
   const [title, setTitle] = useState("");
   const [adding, setAdding] = useState(false);
@@ -123,6 +123,7 @@ export default function NoteTasks({
                 <PriorityBadge priority={task.priority} />
                 <DoingBadge task={task} />
                 <DueBadge task={task} />
+                <SubtaskBadge subtasks={task.subtasks} />
                 <PersonBadge person={task.assignee} />
               </li>
             ))}

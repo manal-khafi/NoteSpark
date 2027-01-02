@@ -1,12 +1,12 @@
 import type { NoteDetail } from "../types/noteTypes";
-import type { TaskColumn, TaskItem, TaskPriority } from "../types/taskTypes";
+import type { NoteTask, TaskColumn, TaskPriority } from "../types/taskTypes";
 
 // What an exported note contains, the same for PDF (PrintNote.tsx) and Word (noteWord.ts). The
 // note and its tasks come from the API, which applies the access rules: nothing is added here.
 // Comments and task descriptions are left out. No React import, so `node --test` can load it.
 
 export type Direction = "ltr" | "rtl";
-export type ExportTask = { title: string; direction: Direction; details: string[] };
+export type ExportTask = { title: string; direction: Direction; details: string[]; subtasks: (ExportLine & { done: boolean })[] };
 export type ExportSection =
   | { kind: "text"; heading: string; lines: ExportLine[] }
   | { kind: "list"; heading: string; lines: ExportLine[] }
@@ -24,6 +24,9 @@ export type NoteExport = {
 
 // The most tasks the API returns for a note (NOTE_TASKS_MAX, backend/src/services/taskService.ts).
 export const EXPORT_TASKS_MAX = 200;
+
+// The box before a subtask, ticked or not.
+export const subtaskBox = (done: boolean) => (done ? "☑" : "☐");
 
 const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u;
 
@@ -94,7 +97,7 @@ type Words = {
   priorities: Record<TaskPriority, string>;
 };
 
-export function buildNoteExport(note: NoteDetail, tasks: TaskItem[], words: Words): NoteExport {
+export function buildNoteExport(note: NoteDetail, tasks: NoteTask[], words: Words): NoteExport {
   const { t, date, person } = words;
   const direction: Direction = words.language === "ar" ? "rtl" : "ltr";
   const body = printable(note.rawContent);
@@ -117,6 +120,7 @@ export function buildNoteExport(note: NoteDetail, tasks: TaskItem[], words: Word
         return {
           title: title.text,
           direction: title.direction,
+          subtasks: task.checklist.map((item) => ({ ...line(item.title), done: item.done })),
           details: [
             t(words.columns[task.column]),
             ...(task.priority ? [t(words.priorities[task.priority])] : []),

@@ -2,8 +2,9 @@ import { personName } from "../personName";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Icon, type IconName } from "../App";
-import { localDate, t as tr, useI18n } from "../i18n";
+import { localDate, localNumber, t as tr, useI18n } from "../i18n";
 import Comments from "../Comments";
+import Checklist from "./Checklist";
 import { useWorkspace } from "../WorkspaceHub";
 import { Dialog, ErrorText, Spinner } from "../WorkspacePeople";
 import * as memberService from "../services/memberService";
@@ -11,7 +12,7 @@ import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
 import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_TITLE_MAX } from "../types/taskTypes";
-import type { TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson, TaskPriority } from "../types/taskTypes";
+import type { Subtask, SubtaskProgress, TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson, TaskPriority } from "../types/taskTypes";
 
 // Pieces shared by the Tasks page and the note editor's Tasks section (real accounts).
 
@@ -48,6 +49,21 @@ export function PriorityBadge({ priority }: { priority: TaskPriority | null }) {
       {tr(TASK_PRIORITY_LABELS[priority])}
     </span>
   ) : null;
+}
+
+// "2/5": how much of the checklist is done; nothing for a task without one.
+export function SubtaskBadge({ subtasks: { done, total } }: { subtasks: SubtaskProgress }) {
+  if (!total) return null;
+  const counts = { done: localNumber(done), total: localNumber(total) };
+  return (
+    <span className="due-label subtasks" title={tr("Subtasks: {done} of {total} done", counts)}>
+      <Icon name="list" size={13} />
+      <span className="sr-only">{tr("Subtasks: {done} of {total} done", counts)}</span>
+      <span aria-hidden="true" dir="ltr">
+        {counts.done}/{counts.total}
+      </span>
+    </span>
+  );
 }
 
 function PrioritySelect({
@@ -332,7 +348,7 @@ export function TaskPanel({
   workspaceId,
   taskId,
   commentId = null,
-  onClose,
+  onClose: closePanel,
   onChanged,
   onDeleted,
   onOpenNote,
@@ -376,6 +392,23 @@ export function TaskPanel({
     };
   }, []);
 
+  // The checklist saves each change; what is behind the panel learns about it when the panel closes.
+  const checklistChanged = useRef(false);
+  const onClose = () => {
+    if (checklistChanged.current && task) onChanged(task);
+    closePanel();
+  };
+  const showChecklist = (checklist: Subtask[]) => {
+    checklistChanged.current = true;
+    const progress = { done: checklist.filter((item) => item.done).length, total: checklist.length };
+    setTask((current) => current && { ...current, checklist, subtasks: progress });
+  };
+  // Keeps what is typed in the form.
+  const reloaded = (detail: TaskDetail) => {
+    checklistChanged.current = true;
+    setTask(detail);
+  };
+
   const fill = (detail: TaskDetail) => {
     setTask(detail);
     setForm({
@@ -409,7 +442,7 @@ export function TaskPanel({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, confirmDelete]);
+  });
 
   const change = (patch: Partial<typeof form>) => {
     setForm((f) => ({ ...f, ...patch }));
@@ -460,7 +493,7 @@ export function TaskPanel({
       setTask(updated);
       onChanged(updated);
     } catch (err) {
-      setTask(previous);
+      setTask((current) => current && { ...current, column: previous.column, status: previous.status });
       setError(taskService.taskErrorMessage(err));
     } finally {
       setMoving(false);
@@ -567,6 +600,7 @@ export function TaskPanel({
               value={form.description}
               onChange={(e) => change({ description: e.target.value })}
             />
+            <Checklist workspaceId={workspaceId} task={task} onList={showChecklist} onReloaded={reloaded} />
             <div className="task-form-row">
               <div>
                 <label htmlFor={ids.due}>{tr("Due date")}</label>
@@ -701,6 +735,7 @@ export function TaskPanel({
           }
         >
           <p>{tr("“{p0}” is deleted for everyone. This can’t be undone.", { p0: task.title })}</p>
+          {task.subtasks.total > 0 && <p>{tr("Subtasks deleted with it: {p0}", { p0: localNumber(task.subtasks.total) })}</p>}
         </Dialog>
       )}
     </>

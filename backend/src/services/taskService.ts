@@ -18,6 +18,7 @@ import {
   OPEN_TASK_LIMIT,
   TASK_PRIORITIES,
   type MyTaskSummary,
+  type NoteTaskItem,
   type SortOrder,
   type TaskColumn,
   type TaskCounts,
@@ -110,8 +111,12 @@ const taskSelect = {
   createdBy: { select: personSelect },
   assignedTo: { select: personSelect },
   note: { select: noteSelect },
+  // For the progress only.
+  subtasks: { select: { done: true } },
 } satisfies Prisma.TaskSelect;
-const detailSelect = { ...taskSelect, description: true, completedBy: { select: personSelect } } satisfies Prisma.TaskSelect;
+export const checklistSelect = { select: { id: true, title: true, done: true }, orderBy: { id: "asc" } } satisfies Prisma.Task$subtasksArgs;
+const noteTaskSelect = { ...taskSelect, subtasks: checklistSelect } satisfies Prisma.TaskSelect;
+const detailSelect = { ...noteTaskSelect, description: true, completedBy: { select: personSelect } } satisfies Prisma.TaskSelect;
 
 type TaskRow = Prisma.TaskGetPayload<{ select: typeof taskSelect }>;
 type DetailRow = Prisma.TaskGetPayload<{ select: typeof detailSelect }>;
@@ -162,6 +167,7 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
     dueDate: due,
     isOverdue: open && due !== null && due < today,
     isDueToday: open && due === today,
+    subtasks: { done: row.subtasks.filter((subtask) => subtask.done).length, total: row.subtasks.length },
     assignee: row.assignedTo ? personOf(row.assignedTo) : null,
     creator: personOf(row.createdBy),
     // Nothing about a note the caller can't read: not its title, not its id, not its takeaway.
@@ -184,19 +190,20 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
 function toDetail(access: WorkspaceAccess, row: DetailRow, today = utcToday()): TaskDetail {
   return {
     ...toItem(access, row, today),
+    checklist: row.subtasks,
     description: row.description,
     completedBy: row.completedBy ? personOf(row.completedBy) : null,
   };
 }
 
-async function freshAccess(tx: Db, access: WorkspaceAccess): Promise<WorkspaceAccess> {
+export async function freshAccess(tx: Db, access: WorkspaceAccess): Promise<WorkspaceAccess> {
   const fresh = await loadWorkspaceAccess(access.userId, access.workspaceId, tx);
   if (!fresh) throw new HttpError(404, WORKSPACE_NOT_FOUND);
   return fresh;
 }
 
 // The task, locked for the rest of the transaction, if the caller can read it; else 404.
-async function lockedReadableTask(tx: Db, access: WorkspaceAccess, taskId: number): Promise<DetailRow> {
+export async function lockedReadableTask(tx: Db, access: WorkspaceAccess, taskId: number): Promise<DetailRow> {
   await tx.$queryRaw`SELECT id FROM tasks WHERE id = ${taskId} AND workspace_id = ${access.workspaceId} FOR UPDATE`;
   const row = await tx.task.findFirst({ where: { id: taskId, workspaceId: access.workspaceId }, select: detailSelect });
   if (!row || !canReadTask(access, resourceOf(row))) throw new HttpError(404, TASK_NOT_FOUND);
@@ -585,16 +592,16 @@ export async function listTasks(access: WorkspaceAccess, query: ListTasksQuery):
 
 // The tasks of a note the caller can read (else 404), and only the ones they can read: open
 // first, soonest due first, then by priority.
-export async function listNoteTasks(access: WorkspaceAccess, noteId: number, today?: string): Promise<{ tasks: TaskListItem[] }> {
+export async function listNoteTasks(access: WorkspaceAccess, noteId: number, today?: string): Promise<{ tasks: NoteTaskItem[] }> {
   await assertCanReadNote(access, noteId);
   const day = resolveToday(today);
   const rows = await prisma.task.findMany({
     where: { AND: [readableTasksWhere(access), { noteId }] },
     orderBy: [{ status: "asc" }, ...orderBy("dueDate", "asc")],
     take: NOTE_TASKS_MAX,
-    select: taskSelect,
+    select: noteTaskSelect,
   });
-  return { tasks: rows.map((row) => toItem(access, row, day)) };
+  return { tasks: rows.map((row) => ({ ...toItem(access, row, day), checklist: row.subtasks })) };
 }
 
 // ---------------------------------------------------------------------------

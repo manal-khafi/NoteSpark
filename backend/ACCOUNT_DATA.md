@@ -15,7 +15,7 @@ cached and sent in pieces (`src/services/accountExportService.ts`).
 | `profile` | names, email, photo link, language, AI level, sign-up and verification dates, whether a password and Google are connected, two-factor on or off, since when, recovery codes left |
 | `workspaces` | the ones they are in: name, description, type, role, owner or not, join date, their teams |
 | `notes` | every note they wrote, also archived, shared, or in workspaces they left: full text, bullets, takeaways, their tags, team, dates |
-| `tasks` | the ones they created; and those assigned to or completed by them, in workspaces they are still in and while they can read them |
+| `tasks` | the ones they created; and those assigned to or completed by them, in workspaces they are still in and while they can read them; each with its checklist |
 | `comments` | every comment they wrote: text (people mentioned as "@member"), on a note or a task, workspace, dates; the title only while they can still read the item. Other people's comments only as a number, `commentsByOthers`, on their notes and tasks |
 | `tags` | name, colour, their own notes they are on; other people's notes only as a number |
 | `invitationsSent`, `invitationsReceived`, `notifications`, `activity` | type or status, workspace, dates |
@@ -38,7 +38,7 @@ would do, for the dialog. The confirmation email is sent afterwards; if it fails
 | Other workspaces | they leave them and their teams |
 | Private notes (also in workspaces they left) | deleted |
 | Team notes | kept, by "Deleted user"; their AI level still applies |
-| Tasks they created | kept if someone else can read them (another assignee, a team note, someone else's note), by "Deleted user"; deleted otherwise |
+| Tasks they created | kept if someone else can read them (another assignee, a team note, someone else's note), by "Deleted user"; deleted otherwise. Their checklists go or stay with them |
 | Tasks assigned to them | unassigned |
 | Tasks they completed | kept, completed by "Deleted user" |
 | Their comments | kept by "Deleted user" on notes and tasks that stay; deleted with the others |

@@ -9,12 +9,14 @@ dates, the reminders and the helpers for later features.
 | `src/routes/taskRoutes.ts` | the routes under `/api/workspaces/:workspaceId` |
 | `src/controllers/taskController.ts` | reads the request, calls the service |
 | `src/services/taskService.ts` | create, read, update, delete, list, the helpers, the due-soon job |
+| `src/services/subtaskService.ts` | adding, changing and deleting checklist items |
 | `src/validators/taskValidator.ts` | bodies and list filters (strict: unknown fields are refused) |
 | `src/types/taskTypes.ts` | limits and response types |
 | `src/policies/accessPolicies.ts` (Tasks) | `canReadTask`, `canEditTask`, `canAssignTask`, ... |
 | `src/services/accessService.ts` | `readableTasksWhere`, `assertTaskAssignee` |
 | `tests/taskRoutes.test.ts` | the routes, rules, lifecycle, notifications, audit and helpers |
 | `tests/taskPriority.test.ts` | priorities: who sets them, filter, order, reminders, account data |
+| `tests/subtasks.test.ts` | the checklist: permissions, limits, lifecycle, progress, account data |
 | `tests/taskBoard.test.ts` | every move between the board's columns, their order and pages |
 
 ## Data
@@ -59,6 +61,30 @@ So **Doing is an open task**: reminders, overdue, counts, the calendar, the dash
   ignored), and `total`, how many match. The app asks for `sort=dueDate` in To do and Doing (no
   due date last, then by priority, then oldest first) and `sort=completedAt` in Done (latest first). The order is
   automatic: there is no manual position.
+
+## Checklist (subtasks)
+
+A task can have a checklist, one level deep: `subtasks` rows with a `title`, `done` and `createdAt`,
+in the order they were added. Nothing says who added or ticked an item.
+
+| Route under `/tasks/:taskId` | Body |
+| --- | --- |
+| `POST /subtasks` | `{ title }` |
+| `PATCH /subtasks/:subtaskId` | `{ title?, done? }` |
+| `DELETE /subtasks/:subtaskId` | |
+
+- Whoever reads the task reads the checklist; the creator and the assignee change it (`canEditTask`).
+- Every change answers with the whole `checklist` as it is now. An item that is gone (or is another
+  task's) is a 404 `SUBTASK_NOT_FOUND`: the app says so and loads the task again.
+- Text is trimmed, on one line, 1 to 200 characters, and shown as plain text. Text with nothing
+  visible is refused. 50 per task (409 `SUBTASK_LIMIT_REACHED`).
+- Every task item has its progress, `subtasks: { done, total }`; the task itself and a note's tasks
+  also have the `checklist`.
+- It is independent of the status: a task can be completed with open items, ticking the last one
+  doesn't complete it, and completing, reopening or reassigning changes no item.
+- Changes notify nobody and aren't in the audit log. Subtasks aren't searched or sorted on, aren't
+  sent to the AI, and don't count in the 500 open tasks, the reminders or the overdue counts.
+- They are deleted with their task (database cascade).
 
 ## Order and priority
 

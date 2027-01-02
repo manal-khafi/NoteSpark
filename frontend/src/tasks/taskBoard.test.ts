@@ -33,12 +33,12 @@ test("the same due date goes by priority; the date comes first, and Done ignores
 });
 
 test("every board text is in English, French and Arabic", () => {
-  const keys = [...read("./TaskBoard.tsx").matchAll(/tr\("((?:[^"\\]|\\.)+)"/g)].map((m) => m[1]);
+  const keys = [read("./TaskBoard.tsx"), read("./Checklist.tsx")].flatMap((file) => [...file.matchAll(/tr\("((?:[^"\\]|\\.)+)"/g)].map((m) => m[1]));
   assert.ok(keys.length >= 8, String(keys.length));
   const en = JSON.parse(read("../locales/en.json"));
   for (const lang of ["fr", "ar"]) {
     const catalog = JSON.parse(read(`../locales/${lang}.json`));
-    for (const key of [...keys, ...Object.values(TASK_COLUMN_LABELS), ...Object.values(TASK_PRIORITY_LABELS), "Priority", "No priority", "Any priority", "High priority task due soon", "List", "Board", "View", "Column"]) {
+    for (const key of [...keys, ...Object.values(TASK_COLUMN_LABELS), ...Object.values(TASK_PRIORITY_LABELS), "Priority", "No priority", "Any priority", "High priority task due soon", "Subtasks: {done} of {total} done", "Subtasks deleted with it: {p0}", "That subtask was just deleted. The checklist is up to date now.", "Use between 1 and 200 characters for a subtask.", "List", "Board", "View", "Column"]) {
       assert.equal(en[key], key, `en: ${key}`);
       assert.ok(catalog[key] && catalog[key] !== key, `${lang}: ${key}`);
       assert.deepEqual(catalog[key].match(/\{\w+\}/g)?.sort(), key.match(/\{\w+\}/g)?.sort(), `${lang}: ${key}`);

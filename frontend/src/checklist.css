@@ -1,0 +1,111 @@
+/* The checklist of a task (tasks/Checklist.tsx). Logical properties, so Arabic runs right to left. */
+.checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  color: #023047;
+}
+.checklist h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  font-size: 14px;
+}
+.checklist h3 span,
+.checklist-limit {
+  margin: 0;
+  color: #526b7a;
+  font-size: 12px;
+  font-weight: 500;
+}
+.checklist ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.checklist li {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  border-bottom: 1px solid #eef3f6;
+}
+.task-side-panel .checklist li label {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 9px 0;
+  color: #023047;
+  font-size: 14px;
+  font-weight: 450;
+  line-height: 1.55;
+  cursor: pointer;
+}
+.task-side-panel .checklist li label:has(input:disabled) {
+  cursor: default;
+}
+.checklist li input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: #219ebc;
+}
+.checklist li label span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.checklist li.done label span {
+  color: #526b7a;
+  text-decoration: line-through;
+}
+.checklist .icon-button {
+  width: 36px;
+  height: 40px;
+  color: #526b7a;
+}
+.checklist input:focus-visible,
+.checklist .icon-button:focus-visible {
+  outline: 2px solid #0b7a99;
+  outline-offset: 2px;
+}
+.checklist-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 0;
+}
+.checklist-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+}
+.due-label.subtasks {
+  color: #526b7a;
+}
+@media (max-width: 760px) {
+  .task-side-panel .checklist li label,
+  .checklist .icon-button,
+  .checklist-row input,
+  .checklist-row .button,
+  .checklist-row .text-button {
+    min-height: 44px;
+  }
+  .checklist .icon-button {
+    width: 44px;
+  }
+  .checklist li .checklist-row {
+    flex-wrap: wrap;
+  }
+  .checklist li .checklist-row input {
+    flex-basis: 100%;
+  }
+}

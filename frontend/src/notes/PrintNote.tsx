@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { createPortal } from "react-dom";
+import { subtaskBox } from "./noteExport";
 import type { NoteExport } from "./noteExport";
 import { pageMargin } from "./printPage";
 
@@ -64,6 +65,16 @@ export default function PrintNote({ note }: { note: NoteExport }) {
                                 </Fragment>
                               ))}
                             </div>
+                            {task.subtasks.length > 0 && (
+                              <ul className="print-subtasks">
+                                {task.subtasks.map((subtask, j) => (
+                                  <li key={j} dir={subtask.direction}>
+                                    {/* \uFE0E: the plain sign, not an emoji. */}
+                                    {`${subtaskBox(subtask.done)}\uFE0E ${subtask.text}`}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
                           </li>
                         ))}
                       </ul>

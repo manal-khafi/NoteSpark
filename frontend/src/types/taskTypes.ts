@@ -3,6 +3,8 @@
 
 export const TASK_TITLE_MAX = 200;
 export const TASK_DESCRIPTION_MAX = 5000;
+export const SUBTASK_TITLE_MAX = 200;
+export const SUBTASKS_MAX = 50;
 export const TASK_SEARCH_MIN = 2;
 export const TASK_SEARCH_MAX = 100;
 export const TASK_PAGE_SIZE = 20;
@@ -27,6 +29,10 @@ export type TaskPerson = { id: number; name: string; deactivated: boolean };
 
 export type TaskPermissions = { edit: boolean; changeDueDate: boolean; changeStatus: boolean; assign: boolean; delete: boolean };
 
+// An item of a task's checklist, and how much of it is done.
+export type Subtask = { id: number; title: string; done: boolean };
+export type SubtaskProgress = { done: number; total: number };
+
 export type TaskItem = {
   id: number;
   title: string;
@@ -38,6 +44,7 @@ export type TaskItem = {
   dueDate: string | null;
   isOverdue: boolean;
   isDueToday: boolean;
+  subtasks: SubtaskProgress;
   assignee: TaskPerson | null;
   creator: TaskPerson;
   // null without a note, or when I can't read it (then noteHidden is true).
@@ -50,7 +57,9 @@ export type TaskItem = {
   permissions: TaskPermissions;
 };
 
-export type TaskDetail = TaskItem & { description: string | null; completedBy: TaskPerson | null };
+// A note's tasks come with their checklist.
+export type NoteTask = TaskItem & { checklist: Subtask[] };
+export type TaskDetail = NoteTask & { description: string | null; completedBy: TaskPerson | null };
 
 export type TaskCounts = { open: number; overdue: number; dueToday: number; completed: number };
 
