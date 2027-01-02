@@ -30,10 +30,10 @@ const paragraph = (line: ExportLine, options: Record<string, unknown> = {}, look
 export function wordDocument(note: NoteExport): Document {
   const own = (text: string): ExportLine => ({ text, direction: note.direction });
   const muted = { color: MUTED, size: 19 };
-  // On the title's side of the page. RIGHT is the far side: in a right-to-left paragraph Word reads
-  // it as the left.
+  // On the title's side of the page. LEFT and RIGHT are the page's own sides here: the library
+  // writes them the other way round for a right-to-left paragraph, as Word expects.
   const besideTitle = (title: Direction) =>
-    title === note.direction ? { indent: { start: 360 } } : { alignment: AlignmentType.RIGHT, indent: { end: 360 } };
+    title === note.direction ? { indent: { start: 360 } } : { alignment: title === "rtl" ? AlignmentType.RIGHT : AlignmentType.LEFT, indent: { end: 360 } };
   const children = [
     paragraph(note.title, { heading: HeadingLevel.TITLE }),
     ...note.details.map((text) => paragraph(own(text), { spacing: { after: 20 } }, muted)),

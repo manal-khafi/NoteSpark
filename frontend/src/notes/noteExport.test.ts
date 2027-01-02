@@ -112,6 +112,9 @@ test("Word: Arabic paragraphs, bullets and runs are right to left, also in the E
   const isRtl = (p: string) => /<w:bidi\/>/.test(p);
   for (const text of ["خطة", "القرارات: نطلق Next.js يوم الاثنين.", "2027", "نقطة", "اكتب التقرير"]) assert.ok(isRtl(find(text)), text);
   for (const text of ["Décisions : on lance lundi", "point été", "Bullet points", "To do · Unassigned", "To do · Low priority · Unassigned"]) assert.ok(!isRtl(find(text)), text);
+  // In the Arabic app, the Arabic details of an English task: on the left, which Word calls "right" here.
+  const arabic = (await wordParts(note(), [task({ title: "Ship" })], "ar")).paragraphs.at(-1)!;
+  assert.ok(isRtl(arabic) && /<w:jc w:val="right"\/>/.test(arabic), arabic);
   const mixed = find("القرارات: نطلق Next.js يوم الاثنين.").match(/<w:r>.*?<\/w:r>/gs)!;
   assert.deepEqual(mixed.map((r) => [textOf(r), /<w:rtl\/>/.test(r)]), [["القرارات: نطلق ", true], ["Next.js", false], [" يوم الاثنين.", true]]);
   assert.match(find("نقطة"), /<w:numPr>/);
