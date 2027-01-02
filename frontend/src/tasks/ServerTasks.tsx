@@ -6,10 +6,10 @@ import { Spinner } from "../WorkspacePeople";
 import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
-import { DEFAULT_TASK_FILTERS, TASK_SEARCH_MAX, TASK_SEARCH_MIN } from "../types/taskTypes";
+import { DEFAULT_TASK_FILTERS, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_SEARCH_MAX, TASK_SEARCH_MIN } from "../types/taskTypes";
 import type { TaskCounts, TaskDetail, TaskFilters, TaskItem, TaskSort } from "../types/taskTypes";
 import TaskBoard from "./TaskBoard";
-import { DoingBadge, DueBadge, PersonBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
+import { DoingBadge, DueBadge, PersonBadge, PriorityBadge, TaskCreateDialog, TaskPanel, useAssignees } from "./taskUi";
 
 // The Tasks page for real accounts: one list of the tasks I can see, with filters as removable
 // chips, header counts, a side panel and a create dialog. The demo keeps its tasks in App.tsx.
@@ -18,6 +18,7 @@ import { DoingBadge, DueBadge, PersonBadge, TaskCreateDialog, TaskPanel, useAssi
 const SEARCH_DELAY_MS = 300;
 const SORT_LABELS: Record<TaskSort, string> = {
   dueDate: "Due date",
+  priority: "Priority",
   createdAt: "Newest first",
   title: "Title (A to Z)",
   completedAt: "Recently completed",
@@ -55,7 +56,7 @@ export default function ServerTasks({
   const hub = useWorkspace();
   const workspaceId = hub.space.serverId!;
   const personal = hub.space.personal;
-  const ids = { search: useId(), status: useId(), assignee: useId(), creator: useId(), note: useId(), due: useId(), from: useId(), to: useId(), sort: useId() };
+  const ids = { search: useId(), status: useId(), assignee: useId(), creator: useId(), priority: useId(), note: useId(), due: useId(), from: useId(), to: useId(), sort: useId() };
   const [filters, setFilters] = useState<TaskFilters>(DEFAULT_TASK_FILTERS);
   const [view, setView] = useState<View>(readView);
   const board = view === "board";
@@ -207,6 +208,15 @@ export default function ServerTasks({
           },
         ]
       : []),
+    ...(filters.priority
+      ? [
+          {
+            key: "priority",
+            label: tr(filters.priority === "none" ? "No priority" : TASK_PRIORITY_LABELS[filters.priority]),
+            remove: () => set({ priority: "" }),
+          },
+        ]
+      : []),
     ...(filters.noteId ? [{ key: "note", label: tr("Note: {p0}", { p0: noteName(filters.noteId) }), remove: () => set({ noteId: null }) }] : []),
     ...(filters.overdue ? [{ key: "overdue", label: tr("Overdue"), remove: () => set({ overdue: false }) }] : []),
     ...(filters.dueToday ? [{ key: "today", label: tr("Due today"), remove: () => set({ dueToday: false }) }] : []),
@@ -354,6 +364,18 @@ export default function ServerTasks({
             <option value="overdue">{tr("Overdue")}</option>
             <option value="today">{tr("Due today")}</option>
           </select>
+          <label htmlFor={ids.priority} className="sr-only">
+            {tr("Priority")}
+          </label>
+          <select id={ids.priority} value={filters.priority} onChange={(e) => set({ priority: e.target.value as TaskFilters["priority"] })}>
+            <option value="">{tr("Any priority")}</option>
+            {TASK_PRIORITIES.map((priority) => (
+              <option key={priority} value={priority}>
+                {tr(TASK_PRIORITY_LABELS[priority])}
+              </option>
+            ))}
+            <option value="none">{tr("No priority")}</option>
+          </select>
           <label htmlFor={ids.note} className="sr-only">
             {tr("Source note")}
           </label>
@@ -478,6 +500,7 @@ export default function ServerTasks({
                     )}
                   </span>
                 </button>
+                <PriorityBadge priority={task.priority} />
                 <DoingBadge task={task} />
                 <DueBadge task={task} />
                 <PersonBadge person={task.assignee} />

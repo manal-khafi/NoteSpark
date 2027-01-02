@@ -64,7 +64,8 @@ Response:
 }
 ```
 
-- **Events** are sorted by date, tasks before notes on the same day, then by id.
+- **Events** are sorted by date, tasks before notes on the same day, tasks by priority (high
+  first, none last), then by id. Task events have their `priority`.
 - **At most 1,000 events**: when more match, the first 1,000 by date are returned and
   `truncated` is true (the app says so and suggests narrowing the filters).
 - **`counts`** counts the returned events per day (so it always matches `events`); the month

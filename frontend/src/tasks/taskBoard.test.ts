@@ -2,10 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { placeTask } from "./boardOrder.ts";
-import { TASK_COLUMN_LABELS } from "../types/taskTypes.ts";
+import { TASK_COLUMN_LABELS, TASK_PRIORITY_LABELS, type TaskPriority } from "../types/taskTypes.ts";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
-const task = (id: number, dueDate: string | null, completedAt: string | null = null) => ({ id, dueDate, completedAt });
+const task = (id: number, dueDate: string | null, completedAt: string | null = null, priority: TaskPriority | null = null) => ({ id, dueDate, completedAt, priority });
 
 test("a card lands where the server would put it", () => {
   for (const column of ["todo", "doing"] as const) {
@@ -20,13 +20,25 @@ test("a card lands where the server would put it", () => {
   assert.deepEqual(placeTask("done", done, done[1]).map((t) => t.id), [3, 8]);
 });
 
+test("the same due date goes by priority; the date comes first, and Done ignores it", () => {
+  const on = (id: number, dueDate: string | null, priority: TaskPriority | null) => task(id, dueDate, null, priority);
+  for (const column of ["todo", "doing"] as const)
+    for (const day of ["2026-03-01", null]) {
+      const tasks = [on(1, day, null), on(2, day, "low"), on(3, day, "high"), on(4, day, "high")];
+      assert.deepEqual(placeTask(column, tasks, on(5, day, "medium")).map((t) => t.id), [3, 4, 5, 2, 1]);
+      assert.equal(placeTask(column, tasks, on(9, "2026-02-01", null))[0].id, 9);
+    }
+  const done = [task(1, null, "2026-05-02T00:00:00.000Z")];
+  assert.deepEqual(placeTask("done", done, task(2, null, "2026-05-01T00:00:00.000Z", "high")).map((t) => t.id), [1, 2]);
+});
+
 test("every board text is in English, French and Arabic", () => {
   const keys = [...read("./TaskBoard.tsx").matchAll(/tr\("((?:[^"\\]|\\.)+)"/g)].map((m) => m[1]);
   assert.ok(keys.length >= 8, String(keys.length));
   const en = JSON.parse(read("../locales/en.json"));
   for (const lang of ["fr", "ar"]) {
     const catalog = JSON.parse(read(`../locales/${lang}.json`));
-    for (const key of [...keys, ...Object.values(TASK_COLUMN_LABELS), "List", "Board", "View", "Column"]) {
+    for (const key of [...keys, ...Object.values(TASK_COLUMN_LABELS), ...Object.values(TASK_PRIORITY_LABELS), "Priority", "No priority", "Any priority", "High priority task due soon", "List", "Board", "View", "Column"]) {
       assert.equal(en[key], key, `en: ${key}`);
       assert.ok(catalog[key] && catalog[key] !== key, `${lang}: ${key}`);
       assert.deepEqual(catalog[key].match(/\{\w+\}/g)?.sort(), key.match(/\{\w+\}/g)?.sort(), `${lang}: ${key}`);

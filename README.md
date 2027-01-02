@@ -25,8 +25,8 @@ keyboard).
   when two people save the same note.
 - **Tags:** personal, colored tags on notes, with optional suggestions you review first.
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
-  open/completed status, a To do / Doing / Done board, and hourly reminders for tasks due today or
-  tomorrow.
+  optional priorities, open/completed status, a To do / Doing / Done board, and hourly reminders for
+  tasks due today or tomorrow.
 - **Export a note:** to PDF (the browser's print window) or Word (`docx`, loaded only when used), with
   its bullets, takeaways and the tasks you can see, never its comments. Files are made in the
   browser; nothing is sent or stored (`frontend/src/notes/noteExport.ts`).

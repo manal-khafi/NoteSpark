@@ -60,7 +60,7 @@ for (const userId of notificationRecipients([assigneeId], access.userId)) {
   nothing about it.
 - `TASK_DUE_SOON` goes to the assignee of an open task due today or tomorrow, from the hourly
   job (`scheduleDueSoonReminders` in `taskService.ts`, started in `src/server.ts`). Payload:
-  `taskId`, `taskTitle`, `workspaceId`, `workspaceName`, `dueDate`. It is sent once per due date
+  `taskId`, `taskTitle`, `workspaceId`, `workspaceName`, `dueDate`, `priority` (or null). It is sent once per due date
   (the task's `dueSoonNotifiedFor` column) and in Personal workspaces too: it is a reminder,
   not news about someone else. See `TASKS.md`.
 - Both are removed when the task is completed or deleted, and the previous assignee's when it

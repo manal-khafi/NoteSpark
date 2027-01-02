@@ -1,5 +1,5 @@
 import type { NoteType, Visibility } from "./noteTypes";
-import type { TaskColumn, TaskPerson, TaskStatus } from "./taskTypes";
+import type { TaskColumn, TaskPerson, TaskPriority, TaskStatus } from "./taskTypes";
 
 // The calendar of one workspace, from GET /api/workspaces/:workspaceId/calendar.
 // See backend/CALENDAR.md.
@@ -13,6 +13,7 @@ export type CalendarTaskEvent = {
   date: string;
   status: TaskStatus;
   column: TaskColumn;
+  priority: TaskPriority | null;
   isOverdue: boolean;
   assignee: TaskPerson | null;
   sourceNote: { id: number; title: string; visibility: Visibility } | null;

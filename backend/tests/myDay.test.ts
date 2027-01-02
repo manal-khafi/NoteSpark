@@ -45,6 +45,12 @@ describe("sections", () => {
     expect(titles(body.doing)).toEqual(["started, dated", "started, no date"]);
     expect([body.overdue.total, body.today.total, body.doing.total]).toEqual([2, 1, 2]);
     expect(body.date).toBe(DAY);
+    // The same due date: by priority, in the whole section and across its pages.
+    await s.make(s.one.id, "low", { ...due(0), priority: "low" });
+    await s.make(s.two.id, "high", { ...due(0), priority: "high" });
+    const sorted = await s.day();
+    expect(titles(sorted.today)).toEqual(["high", "low", "today"]);
+    expect(sorted.today.tasks[0].priority).toBe("high");
     expect(body.overdue.tasks[0]).toMatchObject({
       column: "doing",
       isOverdue: true,

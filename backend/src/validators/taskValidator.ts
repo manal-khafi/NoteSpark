@@ -4,6 +4,7 @@ import {
   TASK_DESCRIPTION_MAX,
   TASK_PAGE_DEFAULT,
   TASK_PAGE_MAX,
+  TASK_PRIORITIES,
   TASK_SORTS,
   TASK_TITLE_MAX,
 } from "../types/taskTypes";
@@ -21,6 +22,7 @@ export const DUE_DATE_ERROR = "Use a due date like 2026-03-18.";
 export const TAKEAWAY_NEEDS_NOTE = "A takeaway can only be linked with its note.";
 export const TASK_UPDATE_EMPTY = "Nothing to change.";
 export const COLUMN_ERROR = "column must be todo, doing or done.";
+export const PRIORITY_ERROR = "priority must be low, medium, high or null.";
 export const COLUMN_OR_STATUS = "Send column or status, not both.";
 
 const chars = (value: string) => Array.from(value).length;
@@ -46,11 +48,15 @@ const description = z
 export { isCalendarDate };
 const dateOnly = (message: string) => z.string({ error: message }).refine(isCalendarDate, message);
 
+// null: no priority.
+const priority = z.enum(TASK_PRIORITIES, { error: PRIORITY_ERROR }).nullable().optional();
+
 export const createTaskSchema = z
   .strictObject(
     {
       title,
       description: description.nullable().optional(),
+      priority,
       dueDate: dateOnly(DUE_DATE_ERROR).nullable().optional(),
       assignedToId: id("Choose a member of this workspace.").nullable().optional(),
       noteId: id("Note not found.").optional(),
@@ -61,7 +67,7 @@ export const createTaskSchema = z
   .refine((body) => !body.takeawayId || body.noteId, TAKEAWAY_NEEDS_NOTE);
 
 // A task suggested by the AI and accepted in the apply step: the same fields and limits as a
-// new task; the note is the one being structured.
+// new task, except a priority (people choose it, the AI doesn't); the note is the one being structured.
 export const suggestedTaskSchema = z.strictObject(
   {
     title,
@@ -77,6 +83,7 @@ export const updateTaskSchema = z
     {
       title: title.optional(),
       description: description.nullable().optional(),
+      priority,
       dueDate: dateOnly(DUE_DATE_ERROR).nullable().optional(),
       // null: unassigned.
       assignedToId: id("Choose a member of this workspace.").nullable().optional(),
@@ -105,6 +112,7 @@ export const listTasksQuery = z
       creator: z.union([z.literal("me"), numericId("Invalid creator.")]).optional(),
       noteId: numericId("Invalid noteId.").optional(),
       takeawayId: numericId("Invalid takeawayId.").optional(),
+      priority: z.enum([...TASK_PRIORITIES, "none"], { error: "priority must be low, medium, high or none." }).optional(),
       dueFrom: dateOnly("Invalid dueFrom date.").optional(),
       dueTo: dateOnly("Invalid dueTo date.").optional(),
       overdue: bool("overdue").optional(),
@@ -118,7 +126,7 @@ export const listTasksQuery = z
         .transform((value) => value.normalize("NFC").replace(/\s+/g, " ").trim())
         .refine((value) => chars(value) >= NOTE_SEARCH_MIN && chars(value) <= NOTE_SEARCH_MAX && noNul(value), SEARCH_LENGTH_ERROR)
         .optional(),
-      sort: z.enum(TASK_SORTS, { error: "sort must be dueDate, createdAt, title or completedAt." }).default("dueDate"),
+      sort: z.enum(TASK_SORTS, { error: "sort must be dueDate, priority, createdAt, title or completedAt." }).default("dueDate"),
       order: z.enum(["asc", "desc"], { error: "order must be asc or desc." }).optional(),
       limit: z.coerce
         .number({ error: `limit must be 1 to ${TASK_PAGE_MAX}.` })
@@ -140,7 +148,7 @@ export const listTasksQuery = z
       ctx.addIssue({ code: "custom", message: SEARCH_WORDS_ERROR });
       return z.NEVER;
     }
-    // Default: soonest due first, newest first, A to Z, most recently completed first.
+    // Default: soonest due first, highest priority first, newest first, A to Z, most recently completed first.
     const order = rest.order ?? (rest.sort === "dueDate" || rest.sort === "title" ? "asc" : "desc");
     return { ...rest, order, words };
   });

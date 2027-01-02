@@ -7,7 +7,7 @@ import { TASK_COLUMNS, TASK_COLUMN_LABELS } from "../types/taskTypes";
 import type { TaskColumn, TaskCounts, TaskFilters, TaskItem } from "../types/taskTypes";
 import { Spinner } from "../WorkspacePeople";
 import { placeTask } from "./boardOrder";
-import { DueBadge, PersonBadge } from "./taskUi";
+import { DueBadge, PersonBadge, PriorityBadge } from "./taskUi";
 import "../board.css";
 
 // The Tasks page as a board: To do, Doing and Done. Every move works with the "Move to…" button of
@@ -311,6 +311,7 @@ export default function TaskBoard({
                       )}
                     </button>
                     <div className="board-card-meta">
+                      <PriorityBadge priority={task.priority} />
                       <DueBadge task={task} />
                       <PersonBadge person={task.assignee} />
                     </div>

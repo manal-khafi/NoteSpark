@@ -4,7 +4,7 @@ import { localDate, localNumber, t as tr, useI18n } from "../i18n";
 import { relativeTime } from "../notificationText";
 import * as myDayService from "../services/myDayService";
 import * as taskService from "../services/taskService";
-import { DoingBadge, DueBadge } from "../tasks/taskUi";
+import { DoingBadge, DueBadge, PriorityBadge } from "../tasks/taskUi";
 import { MY_DAY_SECTIONS } from "../types/myDayTypes";
 import type { MyDay, MyDaySection, MyDayTask } from "../types/myDayTypes";
 import { useWorkspace, workspaceLabel } from "../WorkspaceHub";
@@ -197,6 +197,7 @@ export default function MyDayPage({
                     <button type="button" className="my-day-open" onClick={() => open(task)}>
                       <strong dir="auto">{task.title}</strong>
                       <span className="my-day-meta">
+                        <PriorityBadge priority={task.priority} />
                         {section !== "doing" && <DoingBadge task={task} />}
                         <DueBadge task={task} />
                         {where(task)}
@@ -241,6 +242,7 @@ export default function MyDayPage({
                   <strong dir="auto">{reminder.task.title}</strong>
                   <span className="my-day-meta">
                     {!reminder.isRead && <span className="my-day-unread">{tr("Unread")}</span>}
+                    <PriorityBadge priority={reminder.task.priority} />
                     <DueBadge task={reminder.task} />
                     {where(reminder.task)}
                     <span>{relativeTime(reminder.createdAt)}</span>

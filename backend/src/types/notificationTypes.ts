@@ -52,7 +52,8 @@ export type NotificationPayloads = {
   TEAM_DELETED: WorkspaceRef & { teamName: string; notesMadePrivate: number; actorName: string };
   // Title snapshots, never the note: an assignee may not be allowed to read it.
   TASK_ASSIGNED: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; assignerName: string };
-  TASK_DUE_SOON: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; dueDate: string };
+  // priority: the one the task had when the reminder was sent, or null.
+  TASK_DUE_SOON: { taskId: number; taskTitle: string; workspaceId: number; workspaceName: string; dueDate: string; priority: string | null };
   // Never the comment's text. Only shown while the person can still read the note or task.
   COMMENT_MENTION: WorkspaceRef & { commentId: number; itemTitle: string; actorName: string };
 };

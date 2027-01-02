@@ -122,6 +122,7 @@ async function sections(userId: number): Promise<Record<string, unknown>> {
       description: task.description,
       status: task.status,
       column: columnOf(task),
+      priority: task.priority,
       startedAt: task.startedAt,
       dueDate: day(task.dueDate),
       workspace: task.workspace.name,

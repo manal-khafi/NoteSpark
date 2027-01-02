@@ -65,6 +65,13 @@ enum TaskStatus {
   completed
 }
 
+// Lowest first: PostgreSQL sorts enum values in this order.
+enum TaskPriority {
+  low
+  medium
+  high
+}
+
 model User {
   id                Int            @id @default(autoincrement())
   firstName         String         @map("first_name")
@@ -329,25 +336,27 @@ model Takeaway {
 }
 
 model Task {
-  id                 Int        @id @default(autoincrement())
-  workspaceId        Int        @map("workspace_id")
-  noteId             Int?       @map("note_id")
-  takeawayId         Int?       @map("takeaway_id")
-  createdById        Int        @map("created_by")
-  assignedToId       Int?       @map("assigned_to")
-  completedById      Int?       @map("completed_by")
+  id                 Int           @id @default(autoincrement())
+  workspaceId        Int           @map("workspace_id")
+  noteId             Int?          @map("note_id")
+  takeawayId         Int?          @map("takeaway_id")
+  createdById        Int           @map("created_by")
+  assignedToId       Int?          @map("assigned_to")
+  completedById      Int?          @map("completed_by")
   title              String
   description        String?
-  status             TaskStatus @default(open)
-  dueDate            DateTime?  @map("due_date") @db.Date
+  status             TaskStatus    @default(open)
+  // Optional: null means no priority was chosen.
+  priority           TaskPriority?
+  dueDate            DateTime?     @map("due_date") @db.Date
   // The due date a TASK_DUE_SOON reminder was sent for; cleared when the due date changes.
-  dueSoonNotifiedFor DateTime?  @map("due_soon_notified_for") @db.Date
+  dueSoonNotifiedFor DateTime?     @map("due_soon_notified_for") @db.Date
   // Board: an open task with a date here is in Doing, without one in To do. Completing or moving
   // back to To do clears it (taskService.ts).
-  startedAt          DateTime?  @map("started_at")
-  completedAt        DateTime?  @map("completed_at")
-  createdAt          DateTime   @default(now()) @map("created_at")
-  updatedAt          DateTime   @updatedAt @map("updated_at")
+  startedAt          DateTime?     @map("started_at")
+  completedAt        DateTime?     @map("completed_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
 
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   note          Note?          @relation(fields: [noteId], references: [id], onDelete: SetNull)

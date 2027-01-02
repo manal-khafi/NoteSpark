@@ -25,7 +25,8 @@ left is gone at once.
 | `today` | due today |
 | `doing` | in Doing, and in neither section above |
 
-Each is `{ tasks, total, nextCursor }`, 20 at a time, by due date (none last), then oldest first.
+Each is `{ tasks, total, nextCursor }`, 20 at a time, by due date (none last), then by priority,
+then oldest first.
 `GET /api/my-day/:section?cursor=` gives the next ones. Each task also has its `workspace`
 (`id`, `name`, `personal`).
 

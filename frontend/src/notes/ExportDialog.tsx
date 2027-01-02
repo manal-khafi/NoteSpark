@@ -5,7 +5,7 @@ import { personName } from "../personName";
 import { isAppleMobile, isInstalledApp } from "../pwa/installPrompt";
 import { NOTE_TYPE_LABELS } from "../types/noteTypes";
 import type { NoteDetail } from "../types/noteTypes";
-import { TASK_COLUMN_LABELS } from "../types/taskTypes";
+import { TASK_COLUMN_LABELS, TASK_PRIORITY_LABELS } from "../types/taskTypes";
 import type { TaskItem } from "../types/taskTypes";
 import { Dialog, ErrorText, Spinner } from "../WorkspacePeople";
 import PrintNote from "./PrintNote";
@@ -37,6 +37,7 @@ export default function ExportDialog({ source, onClose }: { source: { note: Note
         noteType: NOTE_TYPE_LABELS[source.note.noteType],
         person: (name) => personName(name, tr),
         columns: TASK_COLUMN_LABELS,
+        priorities: TASK_PRIORITY_LABELS,
       }),
     [source, language],
   );

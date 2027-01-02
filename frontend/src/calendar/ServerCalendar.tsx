@@ -13,7 +13,7 @@ import type { CalendarData, CalendarEvent, CalendarFilters, CalendarTaskEvent } 
 import { NOTE_TYPE_LABELS, NOTE_TYPES } from "../types/noteTypes";
 import type { NoteType } from "../types/noteTypes";
 import type { Tag } from "../types/tagTypes";
-import { TaskCreateDialog, TaskPanel, useAssignees } from "../tasks/taskUi";
+import { PriorityBadge, TaskCreateDialog, TaskPanel, useAssignees } from "../tasks/taskUi";
 import {
   addDays,
   eachDay,
@@ -149,6 +149,19 @@ function EventChip({ event, full, dragging, onOpen, onMove, onPointerDown }: Chi
             <span className={full ? "" : "sr-only"}>{tr("Doing")}</span>
           </span>
         )}
+        {task?.priority &&
+          (full ? (
+            <PriorityBadge priority={task.priority} />
+          ) : (
+            // Little room here: only what matters most, an open task of high priority.
+            task.priority === "high" &&
+            !done && (
+              <span className="cal-flag cal-high" title={tr("High priority")}>
+                <Icon name="priorityHigh" size={12} />
+                <span className="sr-only">{tr("High priority")}</span>
+              </span>
+            )
+          ))}
         {note?.isPinned && (
           <span className="cal-flag">
             <Icon name="pin" size={11} />

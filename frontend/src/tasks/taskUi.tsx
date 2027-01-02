@@ -1,7 +1,7 @@
 import { personName } from "../personName";
 import { useEffect, useId, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Icon } from "../App";
+import { Icon, type IconName } from "../App";
 import { localDate, t as tr, useI18n } from "../i18n";
 import Comments from "../Comments";
 import { useWorkspace } from "../WorkspaceHub";
@@ -10,8 +10,8 @@ import * as memberService from "../services/memberService";
 import * as noteService from "../services/noteService";
 import * as taskService from "../services/taskService";
 import { DEFAULT_NOTE_FILTERS } from "../types/noteTypes";
-import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from "../types/taskTypes";
-import type { TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson } from "../types/taskTypes";
+import { TASK_COLUMNS, TASK_COLUMN_LABELS, TASK_DESCRIPTION_MAX, TASK_PRIORITIES, TASK_PRIORITY_LABELS, TASK_TITLE_MAX } from "../types/taskTypes";
+import type { TaskChanges, TaskColumn, TaskDetail, TaskItem, TaskPerson, TaskPriority } from "../types/taskTypes";
 
 // Pieces shared by the Tasks page and the note editor's Tasks section (real accounts).
 
@@ -36,6 +36,41 @@ export function DoingBadge({ task }: { task: Pick<TaskItem, "status" | "column">
       {tr("Doing")}
     </span>
   ) : null;
+}
+
+export const PRIORITY_ICONS: Record<TaskPriority, IconName> = { high: "priorityHigh", medium: "priorityMedium", low: "priorityLow" };
+
+// The priority, with its own icon and words; nothing for a task without one.
+export function PriorityBadge({ priority }: { priority: TaskPriority | null }) {
+  return priority ? (
+    <span className={`due-label priority ${priority}`}>
+      <Icon name={PRIORITY_ICONS[priority]} size={13} />
+      {tr(TASK_PRIORITY_LABELS[priority])}
+    </span>
+  ) : null;
+}
+
+function PrioritySelect({
+  id,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: TaskPriority | null;
+  disabled?: boolean;
+  onChange: (priority: TaskPriority | null) => void;
+}) {
+  return (
+    <select id={id} value={value ?? ""} disabled={disabled} onChange={(e) => onChange((e.target.value || null) as TaskPriority | null)}>
+      <option value="">{tr("No priority")}</option>
+      {TASK_PRIORITIES.map((priority) => (
+        <option key={priority} value={priority}>
+          {tr(TASK_PRIORITY_LABELS[priority])}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 // "Overdue · 3 Mar", "Today", "Tomorrow" or the date: with an icon and words, never color alone.
@@ -147,7 +182,7 @@ export function PrivateNoteWarning({ note, assigneeId }: { note: { visibility: s
   );
 }
 
-// Create a task: title, due date, assignee, optional note (fixed when created from a note).
+// Create a task: title, due date, assignee, priority, optional note (fixed when created from a note).
 export function TaskCreateDialog({
   workspaceId,
   note,
@@ -167,13 +202,14 @@ export function TaskCreateDialog({
   onClose: () => void;
 }) {
   useI18n();
-  const ids = { title: useId(), due: useId(), assignee: useId(), note: useId(), description: useId() };
+  const ids = { title: useId(), due: useId(), assignee: useId(), priority: useId(), note: useId(), description: useId() };
   const { options } = useAssignees(workspaceId);
   const noteChoices = useNoteChoices(!note, workspaceId);
   const [title, setTitle] = useState(initialTitle.replace(/\s+/g, " ").trim().slice(0, TASK_TITLE_MAX));
   const [description, setDescription] = useState("");
   const [dueDate, setDueDate] = useState(initialDueDate);
   const [assigneeId, setAssigneeId] = useState<number | null>(null);
+  const [priority, setPriority] = useState<TaskPriority | null>(null);
   const [noteId, setNoteId] = useState<number | null>(note?.id ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -192,6 +228,7 @@ export function TaskCreateDialog({
         title,
         ...(description.trim() ? { description } : {}),
         ...(dueDate ? { dueDate } : {}),
+        ...(priority ? { priority } : {}),
         ...(assigneeId !== null ? { assignedToId: assigneeId } : {}),
         ...(noteId !== null ? { noteId } : {}),
         ...(noteId !== null && takeawayId ? { takeawayId } : {}),
@@ -261,6 +298,10 @@ export function TaskCreateDialog({
             ))}
           </select>
         </div>
+        <div>
+          <label htmlFor={ids.priority}>{tr("Priority")}</label>
+          <PrioritySelect id={ids.priority} value={priority} onChange={setPriority} />
+        </div>
       </div>
       {note ? (
         <p className="task-source subtle">
@@ -309,11 +350,17 @@ export function TaskPanel({
 }) {
   useI18n();
   const hub = useWorkspace();
-  const ids = { heading: useId(), title: useId(), description: useId(), due: useId(), assignee: useId() };
+  const ids = { heading: useId(), title: useId(), description: useId(), due: useId(), assignee: useId(), priority: useId() };
   const { all, options } = useAssignees(workspaceId);
   const [task, setTask] = useState<TaskDetail | null>(null);
   const [loadError, setLoadError] = useState("");
-  const [form, setForm] = useState({ title: "", description: "", dueDate: "", assigneeId: null as number | null });
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    dueDate: "",
+    assigneeId: null as number | null,
+    priority: null as TaskPriority | null,
+  });
   const [state, setState] = useState<"saved" | "unsaved" | "saving">("saved");
   const [error, setError] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -336,6 +383,7 @@ export function TaskPanel({
       description: detail.description ?? "",
       dueDate: detail.dueDate ?? "",
       assigneeId: detail.assignee?.id ?? null,
+      priority: detail.priority,
     });
     setState("saved");
   };
@@ -380,6 +428,7 @@ export function TaskPanel({
       }
       if (title !== task.title) changes.title = title;
       if ((form.description.trim() || null) !== (task.description ?? null)) changes.description = form.description.trim() || null;
+      if (form.priority !== task.priority) changes.priority = form.priority;
     }
     if (task.permissions.changeDueDate && (form.dueDate || null) !== task.dueDate) changes.dueDate = form.dueDate || null;
     if (task.permissions.assign && form.assigneeId !== (task.assignee?.id ?? null)) changes.assignedToId = form.assigneeId;
@@ -489,6 +538,7 @@ export function TaskPanel({
               ) : (
                 <span>{tr(TASK_COLUMN_LABELS[task.column])}</span>
               )}
+              <PriorityBadge priority={task.priority} />
               <DueBadge task={task} />
               <span className={`task-save-state ${state}`} role="status" aria-live="polite">
                 {state === "saving" ? tr("Saving...") : state === "unsaved" ? tr("Unsaved changes") : tr("Saved")}
@@ -554,6 +604,15 @@ export function TaskPanel({
                     <PersonBadge person={task.assignee} />
                   </p>
                 )}
+              </div>
+              <div>
+                <label htmlFor={ids.priority}>{tr("Priority")}</label>
+                <PrioritySelect
+                  id={ids.priority}
+                  value={form.priority}
+                  disabled={!task.permissions.edit}
+                  onChange={(priority) => change({ priority })}
+                />
               </div>
             </div>
             {task.permissions.assign && form.assigneeId !== (task.assignee?.id ?? null) && (

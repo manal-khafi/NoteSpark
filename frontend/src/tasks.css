@@ -243,3 +243,50 @@
   align-self: flex-start;
   color: #219ebc;
 }
+
+/* Priorities (PriorityBadge): each has its own icon and words, the color is extra. */
+.due-label.priority {
+  color: #526b7a;
+}
+.due-label.priority.high {
+  color: #9a3412;
+  font-weight: 650;
+}
+.due-label.priority.medium {
+  color: #0b5a73;
+}
+.cal-flag.cal-high {
+  color: #9a3412;
+}
+.cal-chip .due-label,
+.dash-task-meta .due-label {
+  font-size: 11px;
+}
+
+/* A narrow list (a phone, or a note's tasks): the title has its own line, the badges go under it. */
+.task-list ul,
+.note-task-list {
+  container-type: inline-size;
+}
+@container (max-width: 560px) {
+  .server-tasks .task-row,
+  .note-tasks .task-row {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding-inline-start: 34px;
+  }
+  .server-tasks .task-row > .checkbox,
+  .note-tasks .task-row > .checkbox {
+    margin-inline: -34px 2px;
+  }
+  .server-tasks .task-row > .task-main,
+  .note-tasks .task-row > .task-main {
+    flex: 1 0 calc(100% - 2px);
+    max-width: 100%;
+  }
+  .server-tasks .task-row .task-main strong,
+  .note-tasks .task-row .task-main strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,4 +1,4 @@
-import type { TaskStatus, Visibility } from "@prisma/client";
+import type { TaskPriority, TaskStatus, Visibility } from "@prisma/client";
 
 // Tasks: see backend/TASKS.md and ACCESS_RULES.md (Tasks).
 
@@ -9,9 +9,12 @@ export const OPEN_TASK_LIMIT = 500;
 export const TASK_PAGE_MAX = 50;
 export const TASK_PAGE_DEFAULT = 20;
 
-export const TASK_SORTS = ["dueDate", "createdAt", "title", "completedAt"] as const;
+export const TASK_SORTS = ["dueDate", "priority", "createdAt", "title", "completedAt"] as const;
 export type TaskSort = (typeof TASK_SORTS)[number];
 export type SortOrder = "asc" | "desc";
+
+// Highest first. A task without one has null.
+export const TASK_PRIORITIES = ["high", "medium", "low"] as const satisfies readonly TaskPriority[];
 
 // The board's columns. Doing is an open task with a startedAt, so everything about open tasks
 // (reminders, counts, limits, filters) includes it. A completed task is always in Done.
@@ -32,6 +35,7 @@ export type TaskListItem = {
   title: string;
   status: TaskStatus;
   column: TaskColumn;
+  priority: TaskPriority | null;
   // A calendar date, YYYY-MM-DD, or null.
   dueDate: string | null;
   isOverdue: boolean;

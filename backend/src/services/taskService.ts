@@ -1,5 +1,5 @@
 import { Prisma } from "@prisma/client";
-import type { TaskStatus } from "@prisma/client";
+import type { TaskPriority, TaskStatus } from "@prisma/client";
 import { prisma } from "../lib/prismaClient";
 import {
   canAssignTask,
@@ -16,6 +16,7 @@ import type { NoteResource, TaskResource, WorkspaceAccess } from "../types/acces
 import type { AuditAction, AuditMetadata } from "../types/auditTypes";
 import {
   OPEN_TASK_LIMIT,
+  TASK_PRIORITIES,
   type MyTaskSummary,
   type SortOrder,
   type TaskColumn,
@@ -100,6 +101,7 @@ const taskSelect = {
   assignedToId: true,
   title: true,
   status: true,
+  priority: true,
   dueDate: true,
   startedAt: true,
   completedAt: true,
@@ -156,6 +158,7 @@ function toItem(access: WorkspaceAccess, row: TaskRow, today: string): TaskListI
     title: row.title,
     status: row.status,
     column: columnOf(row),
+    priority: row.priority,
     dueDate: due,
     isOverdue: open && due !== null && due < today,
     isDueToday: open && due === today,
@@ -300,6 +303,7 @@ export async function createTaskIn(tx: Db, access: WorkspaceAccess, input: Creat
       assignedToId: input.assignedToId ?? null,
       title: input.title,
       description: input.description ?? null,
+      priority: input.priority ?? null,
       dueDate: input.dueDate ? dayDate(input.dueDate) : null,
     },
     select: detailSelect,
@@ -314,7 +318,7 @@ export async function getTask(access: WorkspaceAccess, taskId: number, today?: s
   return toDetail(access, row, resolveToday(today));
 }
 
-// Each field is checked against its own rule: the text fields and the takeaway (canEditTask),
+// Each field is checked against its own rule: the text fields, the priority and the takeaway (canEditTask),
 // the status (canChangeTaskStatus) and the assignee (canAssignTask). A field sent with its
 // current value changes nothing and needs no permission.
 export async function updateTask(access: WorkspaceAccess, taskId: number, input: UpdateTaskInput): Promise<TaskDetail> {
@@ -324,8 +328,8 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     const task = resourceOf(row);
     const currentDue = row.dueDate ? dayString(row.dueDate) : null;
 
-    const editsText = input.title !== undefined || input.description !== undefined || input.takeawayId !== undefined;
-    if (editsText && !canEditTask(fresh, task)) throw new HttpError(403, TASK_EDIT_FORBIDDEN, "TASK_EDIT_FORBIDDEN");
+    const edits = [input.title, input.description, input.priority, input.takeawayId].some((value) => value !== undefined);
+    if (edits && !canEditTask(fresh, task)) throw new HttpError(403, TASK_EDIT_FORBIDDEN, "TASK_EDIT_FORBIDDEN");
     // The due date (the calendar's drag sends only this): its own code, so the app can say why.
     if (input.dueDate !== undefined && !canChangeTaskDueDate(fresh, task)) {
       throw new HttpError(403, TASK_DUE_DATE_FORBIDDEN, "TASK_DUE_DATE_FORBIDDEN");
@@ -355,6 +359,7 @@ export async function updateTask(access: WorkspaceAccess, taskId: number, input:
     const data: Prisma.TaskUncheckedUpdateInput = {
       ...(input.title !== undefined ? { title: input.title } : {}),
       ...(input.description !== undefined ? { description: input.description } : {}),
+      ...(input.priority !== undefined ? { priority: input.priority } : {}),
       ...(input.takeawayId !== undefined ? { takeawayId: input.takeawayId } : {}),
       ...(dueChanged ? { dueDate: input.dueDate ? dayDate(input.dueDate) : null } : {}),
       ...(assigneeChanged ? { assignedToId: input.assignedToId ?? null } : {}),
@@ -412,51 +417,94 @@ export async function unassignMemberTasks(tx: Db, workspaceId: number, userId: n
 // ---------------------------------------------------------------------------
 // Lists
 
-const NULLABLE_SORTS: TaskSort[] = ["dueDate", "completedAt"];
+// Every sort is a list of fields, then the id. Tasks with the same due date go by priority, and
+// tasks with the same priority by due date. Empty values are always last.
+type SortKey = [field: TaskSort, order: SortOrder];
+const sortKeys = (sort: TaskSort, order: SortOrder): SortKey[] =>
+  sort === "dueDate"
+    ? [["dueDate", order], ["priority", "desc"]]
+    : sort === "priority"
+      ? [["priority", order], ["dueDate", "asc"]]
+      : [[sort, order]];
+// By priority the oldest task comes first, whichever way the priorities go.
+const idOrder = (sort: TaskSort, order: SortOrder): SortOrder => (sort === "priority" ? "asc" : order);
+const NULLABLE_SORTS: TaskSort[] = ["dueDate", "priority", "completedAt"];
+
+const priorityRank = (priority: TaskPriority | null) => (priority ? TASK_PRIORITIES.indexOf(priority) : TASK_PRIORITIES.length);
+// High, medium, low, none.
+export const comparePriority = (a: TaskPriority | null, b: TaskPriority | null) => priorityRank(a) - priorityRank(b);
+
 // The largest id the database can hold (a larger one in a cursor would be a database error).
 const MAX_ID = 2_147_483_647;
 
-type Cursor = { s: TaskSort; o: SortOrder; v: string | null; id: number };
+// v: the last task's value of each sort key.
+type Cursor = { s: TaskSort; o: SortOrder; v: (string | null)[]; id: number };
 
-function sortValue(sort: TaskSort, row: TaskRow): string | null {
-  if (sort === "title") return row.title;
-  if (sort === "dueDate") return row.dueDate ? dayString(row.dueDate) : null;
-  const value = row[sort];
-  return value ? value.toISOString() : null;
+function sortValue(field: TaskSort, row: TaskRow): string | null {
+  if (field === "title" || field === "priority") return row[field];
+  if (field === "dueDate") return row.dueDate ? dayString(row.dueDate) : null;
+  return row[field]?.toISOString() ?? null;
 }
 
 const encodeCursor = (sort: TaskSort, order: SortOrder, row: TaskRow) =>
-  Buffer.from(JSON.stringify({ s: sort, o: order, v: sortValue(sort, row), id: row.id } satisfies Cursor)).toString("base64url");
+  Buffer.from(
+    JSON.stringify({ s: sort, o: order, v: sortKeys(sort, order).map(([field]) => sortValue(field, row)), id: row.id } satisfies Cursor),
+  ).toString("base64url");
+
+function validCursorValue(field: TaskSort, value: unknown): boolean {
+  if (value === null) return NULLABLE_SORTS.includes(field);
+  if (typeof value !== "string") return false;
+  if (field === "title") return true;
+  if (field === "priority") return (TASK_PRIORITIES as readonly string[]).includes(value);
+  return field === "dueDate" ? isCalendarDate(value) : !Number.isNaN(new Date(value).getTime());
+}
 
 function decodeCursor(raw: string, sort: TaskSort, order: SortOrder): Cursor {
   try {
     const c = JSON.parse(Buffer.from(raw, "base64url").toString("utf8")) as Cursor;
-    const valueOk =
-      c.v === null
-        ? NULLABLE_SORTS.includes(sort)
-        : typeof c.v === "string" &&
-          (sort === "title" || (sort === "dueDate" ? isCalendarDate(c.v) : !Number.isNaN(new Date(c.v).getTime())));
-    if (c.s === sort && c.o === order && valueOk && Number.isInteger(c.id) && c.id > 0 && c.id <= MAX_ID) return c;
+    const keys = sortKeys(sort, order);
+    const valuesOk = Array.isArray(c.v) && c.v.length === keys.length && keys.every(([field], i) => validCursorValue(field, c.v[i]));
+    if (c.s === sort && c.o === order && valuesOk && Number.isInteger(c.id) && c.id > 0 && c.id <= MAX_ID) return c;
   } catch {
     // Falls through to the same 400.
   }
   throw new HttpError(400, INVALID_CURSOR);
 }
 
-// The tasks after the cursor in the order: the sort field (empty values last), then id.
+const cursorValue = (field: TaskSort, value: string | null) =>
+  value === null || field === "title" || field === "priority" ? value : field === "dueDate" ? dayDate(value) : new Date(value);
+
+// The tasks whose field comes after this value: nothing comes after an empty one.
+function afterValue(field: TaskSort, order: SortOrder, value: string | null): Prisma.TaskWhereInput[] {
+  if (value === null) return [];
+  const empty: Prisma.TaskWhereInput[] = NULLABLE_SORTS.includes(field) ? [{ [field]: null }] : [];
+  if (field === "priority") {
+    // An enum has no "less than" in Prisma: the priorities that come after, by name.
+    const at = TASK_PRIORITIES.indexOf(value as TaskPriority);
+    return [{ priority: { in: order === "desc" ? TASK_PRIORITIES.slice(at + 1) : TASK_PRIORITIES.slice(0, at) } }, ...empty];
+  }
+  return [{ [field]: { [order === "desc" ? "lt" : "gt"]: cursorValue(field, value) } }, ...empty];
+}
+
+// The tasks after the cursor in the order: the same first keys and a later next one, or every key
+// the same and a later id.
 function afterCursor(c: Cursor, sort: TaskSort, order: SortOrder): Prisma.TaskWhereInput {
-  const cmp = order === "desc" ? "lt" : "gt";
-  if (c.v === null) return { [sort]: null, id: { [cmp]: c.id } };
-  const value = sort === "title" ? c.v : sort === "dueDate" ? dayDate(c.v) : new Date(c.v);
-  const after: Prisma.TaskWhereInput[] = [{ [sort]: { [cmp]: value } }, { [sort]: value, id: { [cmp]: c.id } }];
-  if (NULLABLE_SORTS.includes(sort)) after.push({ [sort]: null });
+  const after: Prisma.TaskWhereInput[] = [];
+  const same: Prisma.TaskWhereInput[] = [];
+  sortKeys(sort, order).forEach(([field, direction], i) => {
+    for (const later of afterValue(field, direction, c.v[i])) after.push({ AND: [...same, later] });
+    same.push({ [field]: cursorValue(field, c.v[i]) });
+  });
+  after.push({ AND: [...same, { id: { [idOrder(sort, order) === "desc" ? "lt" : "gt"]: c.id } }] });
   return { OR: after };
 }
 
 function orderBy(sort: TaskSort, order: SortOrder): Prisma.TaskOrderByWithRelationInput[] {
   return [
-    NULLABLE_SORTS.includes(sort) ? { [sort]: { sort: order, nulls: "last" } } : { [sort]: order },
-    { id: order },
+    ...sortKeys(sort, order).map(([field, direction]) =>
+      NULLABLE_SORTS.includes(field) ? { [field]: { sort: direction, nulls: "last" } } : { [field]: direction },
+    ),
+    { id: idOrder(sort, order) },
   ];
 }
 
@@ -496,6 +544,7 @@ export async function listTasks(access: WorkspaceAccess, query: ListTasksQuery):
   // hidden note's id can't be probed through the filter.
   if (query.noteId) where.push({ noteId: query.noteId, note: { is: readableNotesWhere(access) } });
   if (query.takeawayId) where.push({ takeawayId: query.takeawayId, note: { is: readableNotesWhere(access) } });
+  if (query.priority) where.push({ priority: query.priority === "none" ? null : query.priority });
   if (query.dueFrom) where.push({ dueDate: { gte: dayDate(query.dueFrom) } });
   if (query.dueTo) where.push({ dueDate: { lte: dayDate(query.dueTo) } });
   if (query.hasDueDate !== undefined) where.push({ dueDate: query.hasDueDate ? { not: null } : null });
@@ -535,13 +584,13 @@ export async function listTasks(access: WorkspaceAccess, query: ListTasksQuery):
 }
 
 // The tasks of a note the caller can read (else 404), and only the ones they can read: open
-// first, soonest due first.
+// first, soonest due first, then by priority.
 export async function listNoteTasks(access: WorkspaceAccess, noteId: number, today?: string): Promise<{ tasks: TaskListItem[] }> {
   await assertCanReadNote(access, noteId);
   const day = resolveToday(today);
   const rows = await prisma.task.findMany({
     where: { AND: [readableTasksWhere(access), { noteId }] },
-    orderBy: [{ status: "asc" }, { dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+    orderBy: [{ status: "asc" }, ...orderBy("dueDate", "asc")],
     take: NOTE_TASKS_MAX,
     select: taskSelect,
   });
@@ -566,7 +615,7 @@ export type TaskRangeFilters = {
   limit?: number;
 };
 
-// Tasks with a due date from `from` to `to` (YYYY-MM-DD, both included), soonest first.
+// Tasks with a due date from `from` to `to` (YYYY-MM-DD, both included), soonest first, then by priority.
 // Always inside readableTasksWhere: the filters only narrow it.
 export async function listTasksForRange(
   access: WorkspaceAccess,
@@ -584,7 +633,7 @@ export async function listTasksForRange(
   if (filters.words?.length) where.push({ id: { in: await taskIdsMatching(access.workspaceId, filters.words) } });
   const rows = await prisma.task.findMany({
     where: { AND: where },
-    orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+    orderBy: orderBy("dueDate", "asc"),
     take: Math.min(Math.max(filters.limit ?? 1000, 1), 5000),
     select: taskSelect,
   });
@@ -608,7 +657,7 @@ export function myTasksWhere(access: WorkspaceAccess): Prisma.TaskWhereInput {
   };
 }
 
-// Counts and the next open tasks (soonest due first, overdue first, no due date last).
+// Counts and the next open tasks (soonest due first, overdue first, no due date last; the same date by priority).
 export async function getMyTaskSummary(access: WorkspaceAccess, today: string, next = 5): Promise<MyTaskSummary> {
   const mine = myTasksWhere(access);
   const count = (extra: Prisma.TaskWhereInput) => prisma.task.count({ where: { AND: [mine, extra] } });
@@ -625,7 +674,7 @@ export async function getMyTaskSummary(access: WorkspaceAccess, today: string, n
     }),
     prisma.task.findMany({
       where: { AND: [mine, { status: "open" }] },
-      orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
+      orderBy: orderBy("dueDate", "asc"),
       take: next,
       select: taskSelect,
     }),
@@ -646,7 +695,7 @@ function toMyDayTask(accesses: NamedAccess[], row: TaskRow, today: string): MyDa
   return { ...toItem(access, row, today), workspace };
 }
 
-// A page of them by due date (none last), then oldest first; total counts every page.
+// A page of them by due date (none last), then priority, then oldest first; total counts every page.
 export async function listMyTasksAcross(
   accesses: NamedAccess[],
   extra: Prisma.TaskWhereInput,
@@ -688,7 +737,7 @@ export async function sendDueSoonReminders(now = new Date(), userIds?: number[])
   const today = utcToday(now);
   const tomorrow = addDays(today, 1);
   const only = userIds ? Prisma.sql`AND t.assigned_to = ANY(${userIds}::int[])` : Prisma.empty;
-  const claimed = await prisma.$queryRaw<{ id: number; assignedToId: number; title: string; workspaceId: number; dueDate: Date }[]>`
+  const claimed = await prisma.$queryRaw<{ id: number; assignedToId: number; title: string; workspaceId: number; dueDate: Date; priority: TaskPriority | null }[]>`
     UPDATE tasks t SET due_soon_notified_for = t.due_date
     FROM users u
     WHERE u.id = t.assigned_to AND u.is_active
@@ -696,7 +745,7 @@ export async function sendDueSoonReminders(now = new Date(), userIds?: number[])
       AND t.due_date BETWEEN ${today}::date AND ${tomorrow}::date
       AND (t.due_soon_notified_for IS NULL OR t.due_soon_notified_for <> t.due_date)
       ${only}
-    RETURNING t.id, t.assigned_to AS "assignedToId", t.title, t.workspace_id AS "workspaceId", t.due_date AS "dueDate"`;
+    RETURNING t.id, t.assigned_to AS "assignedToId", t.title, t.workspace_id AS "workspaceId", t.due_date AS "dueDate", t.priority`;
   if (!claimed.length) return 0;
   const workspaces = await prisma.workspace.findMany({
     where: { id: { in: [...new Set(claimed.map((row) => row.workspaceId))] } },
@@ -714,6 +763,7 @@ export async function sendDueSoonReminders(now = new Date(), userIds?: number[])
         workspaceId: row.workspaceId,
         workspaceName: safeName(nameOf.get(row.workspaceId) ?? ""),
         dueDate: dayString(row.dueDate),
+        priority: row.priority,
       },
     })),
   );

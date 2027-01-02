@@ -161,7 +161,7 @@ export function notificationText(notification: AppNotification): NotificationTex
             target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,
           }
         : {
-            title: t("Task due soon"),
+            title: t(str(p, "priority") === "high" ? "High priority task due soon" : "Task due soon"),
             body: t("“{task}” is due {date} in {workspace}.", { task, date: dueLabel(due), workspace }),
             icon: "task",
             target: workspaceId && taskId ? { kind: "task", workspaceId, taskId } : toWorkspace,

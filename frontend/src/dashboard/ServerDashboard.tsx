@@ -11,7 +11,7 @@ import type { ApiError } from "../services/api";
 import * as dashboardService from "../services/dashboardService";
 import * as notificationService from "../services/notificationService";
 import * as taskService from "../services/taskService";
-import { DoingBadge, DueBadge, TaskCreateDialog, TaskPanel } from "../tasks/taskUi";
+import { DoingBadge, DueBadge, PriorityBadge, TaskCreateDialog, TaskPanel } from "../tasks/taskUi";
 import type { Dashboard, DashboardNote, DayCount, Section } from "../types/dashboardTypes";
 import { NOTE_TYPE_LABELS, NOTE_TYPES, type NoteType } from "../types/noteTypes";
 import type { TaskItem } from "../types/taskTypes";
@@ -522,6 +522,7 @@ function NextTasks({
               <button type="button" className="dash-task-title" onClick={() => onOpen(task.id)}>
                 <span dir="auto">{task.title}</span>
                 <span className="dash-task-meta">
+                  <PriorityBadge priority={task.priority} />
                   {!checked && <DoingBadge task={task} />}
                   <DueBadge task={task} />
                   {task.sourceNote ? (

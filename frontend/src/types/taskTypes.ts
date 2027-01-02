@@ -13,7 +13,14 @@ export type TaskStatus = "open" | "completed";
 export const TASK_COLUMNS = ["todo", "doing", "done"] as const;
 export type TaskColumn = (typeof TASK_COLUMNS)[number];
 export const TASK_COLUMN_LABELS: Record<TaskColumn, string> = { todo: "To do", doing: "Doing", done: "Done" };
-export type TaskSort = "dueDate" | "createdAt" | "title" | "completedAt";
+export const TASK_PRIORITIES = ["high", "medium", "low"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+export const TASK_PRIORITY_LABELS: Record<TaskPriority, string> = {
+  high: "High priority",
+  medium: "Medium priority",
+  low: "Low priority",
+};
+export type TaskSort = "dueDate" | "priority" | "createdAt" | "title" | "completedAt";
 
 // A deactivated account keeps its tasks; shown with a badge.
 export type TaskPerson = { id: number; name: string; deactivated: boolean };
@@ -25,6 +32,8 @@ export type TaskItem = {
   title: string;
   status: TaskStatus;
   column: TaskColumn;
+  // null: none was chosen.
+  priority: TaskPriority | null;
   // A calendar date (YYYY-MM-DD), the same everywhere.
   dueDate: string | null;
   isOverdue: boolean;
@@ -51,6 +60,7 @@ export type TaskFilters = {
   status: "open" | "completed" | "all";
   assignee: "" | "me" | "unassigned" | number;
   creator: "" | "me" | number;
+  priority: "" | TaskPriority | "none";
   noteId: number | null;
   dueFrom: string;
   dueTo: string;
@@ -64,6 +74,7 @@ export const DEFAULT_TASK_FILTERS: TaskFilters = {
   status: "open",
   assignee: "",
   creator: "",
+  priority: "",
   noteId: null,
   dueFrom: "",
   dueTo: "",
@@ -76,6 +87,7 @@ export const DEFAULT_TASK_FILTERS: TaskFilters = {
 export type TaskInput = {
   title: string;
   description?: string | null;
+  priority?: TaskPriority | null;
   dueDate?: string | null;
   assignedToId?: number | null;
   noteId?: number;
@@ -85,6 +97,7 @@ export type TaskInput = {
 export type TaskChanges = Partial<{
   title: string;
   description: string | null;
+  priority: TaskPriority | null;
   dueDate: string | null;
   assignedToId: number | null;
   takeawayId: number | null;

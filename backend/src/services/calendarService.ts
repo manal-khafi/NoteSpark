@@ -3,7 +3,7 @@ import { prisma } from "../lib/prismaClient";
 import { canEditNote } from "../policies/accessPolicies";
 import { readableNotesWhere } from "./accessService";
 import { findNoteIdsByTags, getTagsForNotes } from "./tagService";
-import { addDays, dayDate, listTasksForRange, resolveToday } from "./taskService";
+import { addDays, comparePriority, dayDate, listTasksForRange, resolveToday } from "./taskService";
 import type { WorkspaceAccess } from "../types/accessTypes";
 import type { CalendarDayCount, CalendarEvent, CalendarNoteEvent, CalendarResponse, CalendarTaskEvent } from "../types/calendarTypes";
 import { CALENDAR_MAX_EVENTS } from "../types/calendarTypes";
@@ -50,6 +50,7 @@ async function calendarTasks(access: WorkspaceAccess, query: CalendarQuery, toda
     date: task.dueDate!,
     status: task.status,
     column: task.column,
+    priority: task.priority,
     isOverdue: task.isOverdue,
     assignee: task.assignee,
     sourceNote: task.sourceNote,
@@ -103,7 +104,7 @@ async function calendarNotes(access: WorkspaceAccess, query: CalendarQuery): Pro
   }));
 }
 
-// Events sorted by date (tasks before notes on a day, then by id); at most CALENDAR_MAX_EVENTS.
+// Events sorted by date (on a day, tasks before notes, tasks by priority, then by id); at most CALENDAR_MAX_EVENTS.
 export async function getCalendar(access: WorkspaceAccess, query: CalendarQuery): Promise<CalendarResponse> {
   const today = resolveToday(query.today);
   const [tasks, notes] = await Promise.all([
@@ -111,7 +112,11 @@ export async function getCalendar(access: WorkspaceAccess, query: CalendarQuery)
     query.include.has("notes") ? calendarNotes(access, query) : Promise.resolve([]),
   ]);
   const all: CalendarEvent[] = [...tasks, ...notes].sort(
-    (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.type !== b.type ? (a.type === "task" ? -1 : 1) : a.id - b.id),
+    (a, b) =>
+      (a.date < b.date ? -1 : a.date > b.date ? 1 : 0) ||
+      (a.type !== b.type ? (a.type === "task" ? -1 : 1) : 0) ||
+      (a.type === "task" && b.type === "task" ? comparePriority(a.priority, b.priority) : 0) ||
+      a.id - b.id,
   );
   const truncated = all.length > CALENDAR_MAX_EVENTS;
   const events = all.slice(0, CALENDAR_MAX_EVENTS);

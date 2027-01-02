@@ -14,6 +14,7 @@ dates, the reminders and the helpers for later features.
 | `src/policies/accessPolicies.ts` (Tasks) | `canReadTask`, `canEditTask`, `canAssignTask`, ... |
 | `src/services/accessService.ts` | `readableTasksWhere`, `assertTaskAssignee` |
 | `tests/taskRoutes.test.ts` | the routes, rules, lifecycle, notifications, audit and helpers |
+| `tests/taskPriority.test.ts` | priorities: who sets them, filter, order, reminders, account data |
 | `tests/taskBoard.test.ts` | every move between the board's columns, their order and pages |
 
 ## Data
@@ -27,6 +28,9 @@ dates, the reminders and the helpers for later features.
   as text, never as HTML).
 - `dueDate` is a **date without time** (Postgres `DATE`, sent as `YYYY-MM-DD`). A task due on
   March 18 is due on March 18 wherever the person is: nothing is converted between time zones.
+- `priority`: `low`, `medium`, `high`, or null (none chosen; the default, also for tasks suggested by
+  the AI and tasks made before priorities existed). Changed like the title (`canEditTask`). It
+  notifies nobody and isn't in the audit log.
 - `dueSoonNotifiedFor` (`DATE`): the due date the last reminder was sent for (see below).
 - 500 open tasks per person per workspace (counted on the tasks they created; 409
   `TASK_LIMIT_REACHED`). Completed tasks don't count.
@@ -53,8 +57,16 @@ So **Doing is an open task**: reminders, overdue, counts, the calendar, the dash
 - Moves between To do and Doing are not in the audit log and notify nobody.
 - **Reading a column:** `GET /tasks?column=doing` with the usual filters (`status` is then
   ignored), and `total`, how many match. The app asks for `sort=dueDate` in To do and Doing (no
-  due date last, then oldest first) and `sort=completedAt` in Done (latest first). The order is
+  due date last, then by priority, then oldest first) and `sort=completedAt` in Done (latest first). The order is
   automatic: there is no manual position.
+
+## Order and priority
+
+Everywhere tasks are listed by due date (the list, To do and Doing, My day, the dashboard, a note's
+tasks, the calendar), tasks with the same due date go high, medium, low, none, then oldest first.
+`sort=priority` is high first (none last), then by due date, then oldest first. `priority=` filters
+by `high`, `medium`, `low` or `none`. The app repeats the board's order in
+`frontend/src/tasks/boardOrder.ts`, to place a card before the server answers: change both together.
 
 ## "Today", overdue and due today
 
@@ -78,7 +90,9 @@ and then every hour (`setInterval(...).unref()`).
   the due date (or the assignee) clears the mark, so the new date gets its own reminder.
 - Never to a deactivated account; never for a completed task (completing removes the reminder),
   never when there is no assignee. Personal workspaces get them too.
-- The payload has the task id, a title snapshot, the workspace and the due date: never the note.
+- The payload has the task id, a title snapshot, the workspace, the due date and the priority
+  (the app says when it is high): never the note. The priority changes neither when a reminder is
+  sent nor how many; changing it sends no new one.
 
 ## Notifications and audit
 

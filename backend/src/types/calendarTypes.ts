@@ -1,4 +1,4 @@
-import type { NoteType, TaskStatus, Visibility } from "@prisma/client";
+import type { NoteType, TaskPriority, TaskStatus, Visibility } from "@prisma/client";
 import type { NoteTagSummary } from "./tagTypes";
 import type { TaskColumn, TaskPerson } from "./taskTypes";
 
@@ -18,6 +18,7 @@ export type CalendarTaskEvent = {
   date: string;
   status: TaskStatus;
   column: TaskColumn;
+  priority: TaskPriority | null;
   isOverdue: boolean;
   assignee: TaskPerson | null;
   // Only when the caller can read the note; otherwise null with noteHidden true.
