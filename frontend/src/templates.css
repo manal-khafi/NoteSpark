@@ -1,0 +1,67 @@
+/* Note templates (notes/TemplateDialog.tsx). Logical properties, so Arabic runs right to left. */
+.template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 23px 0;
+}
+.template-bar span {
+  color: #526b7a;
+  font-size: 13px;
+}
+.template-language {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.template-language select {
+  width: auto;
+  min-height: 44px;
+}
+.template-list {
+  display: grid;
+  gap: 10px;
+}
+.template-option {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  border: 1px solid #c9d5dc;
+  border-radius: 9px;
+  background: white;
+  color: #023047;
+  text-align: start;
+  cursor: pointer;
+}
+.template-option:hover {
+  border-color: #219ebc;
+  background: #f3fafd;
+}
+.template-option:focus-visible {
+  outline: 2px solid #0b7a99;
+  outline-offset: 2px;
+}
+.template-option strong {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.template-option span {
+  color: #526b7a;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .template-bar .button,
+  .template-bar .text-button,
+  .modal:has(.template-list) .modal-actions .button {
+    min-height: 44px;
+  }
+}

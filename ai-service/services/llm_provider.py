@@ -59,7 +59,9 @@ def _build_system_prompt(language: Language, note_type: NoteType) -> str:
         "(1) bullets: clear, organized, non-duplicate bullet points capturing the raw notes accurately. "
         "(2) takeaways: 1 to 5 concise high-level key takeaways—do NOT repeat all bullets and do NOT add unsupported claims. "
         "(3) tasks: extract ONLY clearly actionable tasks explicitly stated in the note; do NOT invent tasks. "
-        "(4) dueDate: set to null UNLESS an explicit YYYY-MM-DD calendar date is literally written in the note for that task; NEVER infer or guess dates."
+        "(4) dueDate: set to null UNLESS an explicit YYYY-MM-DD calendar date is literally written in the note for that task; NEVER infer or guess dates. "
+        "(5) a short line ending with a colon is a heading: use it as context for the lines under it, never return a heading "
+        "by itself, and never turn a question under a Questions heading into a task."
     )
 
 

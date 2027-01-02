@@ -26,6 +26,8 @@ import { AI_LEVEL_DESCRIPTIONS, AI_LEVEL_LABELS, aiLevelReason } from "../aiLeve
 import type { AiLevelInfo } from "../types/aiTypes";
 import AiPreviewDialog from "./AiPreviewDialog";
 import ItemList, { type DraftItem } from "./ItemList";
+import TemplateDialog from "./TemplateDialog";
+import { applyTemplate, baseOf, canUndo, onlyHeadings, type Applied, type TemplateLanguage } from "./noteTemplates";
 
 // The editor for real accounts. Changes are saved about 2 seconds after the last keystroke,
 // with expectedUpdatedAt; a 409 NOTE_CONFLICT opens a dialog (reload theirs or keep mine).
@@ -128,6 +130,10 @@ export default function NoteEditor({
   const [preview, setPreview] = useState<StructurePreview | null>(null);
   const [tasksReloadKey, setTasksReloadKey] = useState(0);
   // A takeaway whose "Create a task" button was pressed.
+  // Templates: the picker, and what the last one did (for Undo, until the next change).
+  const [choosing, setChoosing] = useState(false);
+  const [template, setTemplate] = useState<Applied | null>(null);
+  const rawText = useRef<HTMLTextAreaElement>(null);
   const [taskFrom, setTaskFrom] = useState<{ id: number; content: string } | null>(null);
   const clearTaskFrom = useCallback(() => setTaskFrom(null), []);
 
@@ -358,7 +364,7 @@ export default function NoteEditor({
   const startStructure = async () => {
     const current = latest.current;
     if (!current.canEdit || aiState === "loading") return;
-    if (!current.draft.rawContent.trim()) {
+    if (onlyHeadings(current.draft.rawContent)) {
       onNotify("Add a few rough notes first.");
       return;
     }
@@ -429,6 +435,30 @@ export default function NoteEditor({
     setDraft((d) => ({ ...d, bullets: toItems(result.note.bullets), takeaways: toItems(result.note.takeaways) }));
     if (result.createdTasks.length) setTasksReloadKey((k) => k + 1);
     onNotify("A little more clarity. Your structured notes are ready.");
+  };
+
+  const focusText = (caret: number) =>
+    window.setTimeout(() => {
+      rawText.current?.focus();
+      rawText.current?.setSelectionRange(caret, caret);
+    }, 0);
+  const addTemplate = (type: NoteType, language: TemplateLanguage) => {
+    setChoosing(false);
+    const base = baseOf(template, draft);
+    const { caret, ...after } = applyTemplate(base, type, language);
+    if (after.rawContent.length > NOTE_CONTENT_MAX) {
+      onNotify("This note is too long to add a template.");
+      return;
+    }
+    setTemplate({ before: { rawContent: base.rawContent, noteType: base.noteType }, after });
+    setDraft((d) => ({ ...d, ...after }));
+    focusText(caret);
+  };
+  const undoTemplate = () => {
+    if (!canUndo(template, draft)) return;
+    setDraft((d) => ({ ...d, ...template.before }));
+    setTemplate(null);
+    focusText(template.before.rawContent.length);
   };
 
   if (loading || loadError) {
@@ -713,8 +743,25 @@ export default function NoteEditor({
               <p>{tr("No perfect sentences needed. Just get it down.")}</p>
             </div>
           </div>
+          {canEdit && (
+            <div className="template-bar">
+              <button type="button" className="button" disabled={gone || status === "conflict"} onClick={() => setChoosing(true)}>
+                <Icon name="list" size={16} />
+                {tr("Use a template")}
+              </button>
+              {canUndo(template, draft) && (
+                <>
+                  <span role="status">{tr("Template added")}</span>
+                  <button type="button" className="text-button" onClick={undoTemplate}>
+                    {tr("Undo")}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           <textarea
             id={ids.raw}
+            ref={rawText}
             dir="auto"
             className="raw-textarea"
             aria-label={tr("Raw notes")}
@@ -838,6 +885,7 @@ export default function NoteEditor({
         />
       )}
 
+      {choosing && <TemplateDialog hasText={baseOf(template, draft).rawContent.trim() !== ""} onChoose={addTemplate} onClose={() => setChoosing(false)} />}
       {shareWarning && (
         <Dialog
           alert

@@ -132,3 +132,26 @@ def test_auth_check_needs_the_token_and_reveals_nothing():
     assert ok.get_json() == {"status": "ok"}
     # Without a token configured (development), the check passes like every route.
     assert create_app({"TESTING": True, "AI_SERVICE_TOKEN": ""}).test_client().get("/api/v1/auth-check").status_code == 200
+
+
+def test_text_on_the_heading_line_is_kept_in_every_language():
+    for note, content in (
+        ("Decisions: we launch Monday", "we launch Monday"),
+        ("Décisions : on lance lundi", "on lance lundi"),
+        ("القرارات: نطلق يوم الاثنين", "نطلق يوم الاثنين"),
+    ):
+        body = structure(note)
+        assert body["bullets"] == [content]
+        assert body["takeaways"] == [content]
+        assert body["tasks"] == []
+
+
+def test_questions_are_bullets_never_tasks():
+    for note, question in (
+        ("Questions:\nShould we create a proof?", "Should we create a proof?"),
+        ("Questions : Il faut réviser la preuve ?", "Il faut réviser la preuve ?"),
+        ("الأسئلة:\nهل يجب إعداد البرهان؟", "هل يجب إعداد البرهان؟"),
+    ):
+        body = structure(note)
+        assert body["bullets"] == [question]
+        assert body["tasks"] == []

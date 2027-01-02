@@ -85,6 +85,8 @@ _SECTION_WORDS: dict[str, set[str]] = {
                 "المهام", "مهام", "مهمة", "الإجراءات", "الخطوات التالية", "المطلوب"},
     "summary": {"summary", "key takeaway", "key takeaways", "takeaway", "takeaways", "conclusion", "conclusions",
                 "en résumé", "résumé", "à retenir", "الخلاصة", "ملخص", "الملخص", "الاستنتاج"},
+    # Something to ask or look up: a bullet, never a task.
+    "questions": {"questions", "question", "الأسئلة", "أسئلة", "سؤال"},
     "discussion": {"discussion", "notes", "agenda", "ordre du jour", "points", "النقاش", "المناقشة",
                    "جدول الأعمال", "ملاحظات"},
 }
@@ -269,9 +271,9 @@ class HeuristicProvider:
                     score += 2
                 scored.append((score, idx, bullet_text))
 
-            # Decisions and attendees are never tasks ("We will use PostgreSQL" is a decision).
+            # Decisions, questions and attendees are never tasks ("We will use PostgreSQL" is a decision).
             is_task = section == "actions" or (
-                section not in ("decisions", "attendees", "summary") and _is_actionable(text, explicit_marker, lang)
+                section not in ("decisions", "attendees", "summary", "questions") and _is_actionable(text, explicit_marker, lang)
             )
             if is_task and len(tasks) < MAX_TASKS:
                 base, owner = _task_parts(_clean_task_title(text), lang, section == "actions")

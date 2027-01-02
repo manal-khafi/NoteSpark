@@ -65,6 +65,21 @@ never changed.
 A failed or timed-out AI call never changes the note: the preview never writes, and Apply only
 writes what the person confirmed.
 
+## Headings
+
+A heading is a line of at most four words that ends with a colon and has nothing after it
+("Decisions:", "Décisions :", "القرارات:"), from a template or typed. `src/utils/noteHeadings.ts`:
+
+- Headings with nothing under them are left out of the copy that is analysed, whoever analyses it.
+  **The note never changes**, and a line with text after the colon ("Decisions: we launch Monday")
+  is content and always kept.
+- A note with only headings is a 400 `NOTE_EMPTY`: nothing is sent.
+- A suggestion that is only a heading of the note is dropped, whoever made it.
+- What is under "Questions" is never a task.
+
+The templates are in the app only (`frontend/src/notes/noteTemplates.ts`): nothing is stored about
+them. A new heading needs at most four words, without digits or "/".
+
 ## Privacy controls: the AI level
 
 Each user (Settings, "AI & privacy") and each team workspace (Workspace settings, admins only) has

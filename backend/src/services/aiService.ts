@@ -17,6 +17,7 @@ import {
 import { MAX_BULLETS, MAX_TAKEAWAYS, NOTE_ITEM_MAX } from "../types/noteTypes";
 import { TASK_TITLE_MAX, type TaskDetail } from "../types/taskTypes";
 import { HttpError } from "../utils/errorUtils";
+import { headingLabel, withoutEmptyHeadings, withoutHeadingSuggestions } from "../utils/noteHeadings";
 import {
   aiServiceResponseSchema,
   type ApplyStructureInput,
@@ -102,7 +103,11 @@ function detectLanguage(text: string, hint?: AiLanguage): AiLanguage {
 
 export function buildFallbackStructure(rawContent: string, languageHint?: AiLanguage): ValidatedAiResponse {
   const language = detectLanguage(rawContent, languageHint);
-  const chunks = rawContent.split(/(?:\r?\n)+|(?<=[.!?؟؛])\s+/);
+  // A heading line is never an item, also when there is text under it.
+  const chunks = rawContent
+    .split(/\r?\n/)
+    .filter((line) => headingLabel(line) === null)
+    .flatMap((line) => line.split(/(?<=[.!?؟؛])\s+/));
 
   const clauses: { text: string; explicitTask: boolean }[] = [];
   for (const chunk of chunks) {
@@ -348,9 +353,12 @@ async function existingTaskKeys(db: Pick<typeof prisma, "task">, workspaceId: nu
 export async function previewStructure(access: WorkspaceAccess, noteId: number, input: StructureNoteInput): Promise<StructurePreview> {
   await assertCanEditNote(access, noteId);
   const note = await getNote(access, noteId);
-  if (!note.rawContent.trim()) throw new HttpError(400, NOTE_EMPTY_ERROR, NOTE_EMPTY_ERROR_CODE);
+  // Empty headings (a template not filled in yet) are left out of the copy that is analysed. With
+  // nothing else in the note, nothing is sent.
+  const written = withoutEmptyHeadings(note.rawContent);
+  if (!written.trim()) throw new HttpError(400, NOTE_EMPTY_ERROR, NOTE_EMPTY_ERROR_CODE);
 
-  const { text, truncated } = capContent(note.rawContent);
+  const { text, truncated } = capContent(written);
   // Read right before sending, and enforced here whatever the browser asked for.
   const { level, limitedBy } = await effectiveAiLevel(access, noteId);
   if (level === "off") throw new HttpError(403, AI_OFF_MESSAGE, "AI_OFF", { limitedBy });
@@ -358,7 +366,8 @@ export async function previewStructure(access: WorkspaceAccess, noteId: number, 
   const ai = await fetchStructuredFromFlask(text, note.title, note.noteType, input.language, allowExternal);
 
   const keys = await existingTaskKeys(prisma, access.workspaceId, noteId);
-  const candidates = dedupeTasks(ai.payload.tasks, note.rawContent);
+  const found = withoutHeadingSuggestions(note.rawContent, ai.payload);
+  const candidates = dedupeTasks(found.tasks, note.rawContent);
   const tasks = candidates.filter((task) => !keys.has(normalizeKey(task.title)));
 
   const takeawayIds = note.takeaways.map((t) => t.id);
@@ -370,8 +379,8 @@ export async function previewStructure(access: WorkspaceAccess, noteId: number, 
 
   return {
     suggestions: {
-      bullets: dedupeStrings(ai.payload.bullets, MAX_BULLETS),
-      takeaways: dedupeStrings(ai.payload.takeaways, MAX_TAKEAWAYS),
+      bullets: dedupeStrings(found.bullets, MAX_BULLETS),
+      takeaways: dedupeStrings(found.takeaways, MAX_TAKEAWAYS),
       tasks,
     },
     source: ai.source,
