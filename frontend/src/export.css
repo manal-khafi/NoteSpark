@@ -1,0 +1,152 @@
+/* Export a note (notes/ExportDialog.tsx, notes/PrintNote.tsx). Logical properties, so Arabic runs
+   right to left. */
+.export-choices {
+  display: grid;
+  gap: 10px;
+}
+.export-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  width: 100%;
+  min-height: 60px;
+  padding: 12px 14px;
+  border: 1px solid #c9d5dc;
+  border-radius: 9px;
+  background: white;
+  color: #023047;
+  text-align: start;
+  cursor: pointer;
+}
+.export-choice:hover:not(:disabled) {
+  border-color: #219ebc;
+  background: #f3fafd;
+}
+.export-choice:focus-visible {
+  outline: 2px solid #0b7a99;
+  outline-offset: 2px;
+}
+.export-choice:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.export-choice strong {
+  font-size: 14px;
+}
+.export-choice span {
+  color: #526b7a;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.modal .export-help {
+  padding: 11px 13px;
+  border-radius: 9px;
+  background: #fff6dc;
+  color: #4a3a00;
+  font-size: 13px;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .modal:has(.export-choices) .modal-actions .button,
+  .editor-actions .icon-button {
+    min-width: 40px;
+    min-height: 44px;
+  }
+}
+
+.print-note {
+  display: none;
+}
+@media print {
+  html:has(.print-note),
+  body:has(> .print-note) {
+    height: auto !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+  body:has(> .print-note) > :not(.print-note) {
+    display: none !important;
+  }
+  .print-note {
+    display: block;
+    color: #111;
+    font-family: var(--font-inter), var(--font-noto-sans-arabic), "Noto Sans Arabic", Arial, sans-serif;
+    font-size: 11pt;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+  }
+  .print-note table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+  }
+  .print-note td {
+    padding: 0;
+    text-align: start;
+  }
+  .print-own-margin td {
+    padding-inline: 18mm;
+  }
+  .print-own-margin thead td,
+  .print-own-margin tfoot td {
+    height: 16mm;
+  }
+  .print-note h1 {
+    margin: 0 0 8pt;
+    color: #023047;
+    font-size: 20pt;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .print-note h2 {
+    margin: 16pt 0 6pt;
+    color: #023047;
+    font-size: 13.5pt;
+    font-weight: 700;
+    break-after: avoid;
+  }
+  .print-note p {
+    margin: 0 0 3pt;
+    white-space: pre-wrap;
+    orphans: 2;
+    widows: 2;
+  }
+  .print-note ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .print-note li {
+    position: relative;
+    margin: 0 0 4pt;
+    padding-inline-start: 14pt;
+    white-space: pre-line;
+  }
+  .print-note li::before {
+    position: absolute;
+    inset-inline-start: 2pt;
+    content: "•";
+  }
+  .print-note .print-details li {
+    margin: 0;
+    padding: 0;
+  }
+  .print-note .print-details li::before {
+    content: none;
+  }
+  /* On the title's side, also when the two are in languages with different directions. */
+  .print-note li[dir="ltr"] > .print-muted {
+    text-align: left;
+  }
+  .print-note li[dir="rtl"] > .print-muted {
+    text-align: right;
+  }
+  .print-note .print-details,
+  .print-note .print-muted {
+    color: #526b7a;
+    font-size: 9.5pt;
+  }
+}

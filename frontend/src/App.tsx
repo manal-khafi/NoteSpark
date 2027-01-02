@@ -53,6 +53,7 @@ export type IconName =
   | "archive"
   | "lock"
   | "bolt"
+  | "export"
   | "settings";
 export function Icon({
   name,
@@ -76,6 +77,11 @@ export function Icon({
         <rect x="14" y="3" width="7" height="7" rx="1.5" />
         <rect x="3" y="14" width="7" height="7" rx="1.5" />
         <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </>
+    ),
+    export: (
+      <>
+        <path d="M12 3v12m-4-4 4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
       </>
     ),
     note: (

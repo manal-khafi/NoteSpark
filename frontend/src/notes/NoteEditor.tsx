@@ -10,6 +10,7 @@ import TagPicker from "../components/TagPicker";
 import * as memberService from "../services/memberService";
 import * as noteService from "../services/noteService";
 import * as tagService from "../services/tagService";
+import * as taskService from "../services/taskService";
 import {
   MAX_BULLETS,
   MAX_TAKEAWAYS,
@@ -20,11 +21,13 @@ import {
 } from "../types/noteTypes";
 import type { NoteChanges, NoteDetail, NoteItem, NoteType, StructurePreview, Visibility } from "../types/noteTypes";
 import type { TagRef } from "../types/tagTypes";
+import type { TaskItem } from "../types/taskTypes";
 import Comments from "../Comments";
 import NoteTasks from "../tasks/NoteTasks";
 import { AI_LEVEL_DESCRIPTIONS, AI_LEVEL_LABELS, aiLevelReason } from "../aiLevel";
 import type { AiLevelInfo } from "../types/aiTypes";
 import AiPreviewDialog from "./AiPreviewDialog";
+import ExportDialog from "./ExportDialog";
 import ItemList, { type DraftItem } from "./ItemList";
 import TemplateDialog from "./TemplateDialog";
 import { applyTemplate, baseOf, canUndo, onlyHeadings, type Applied, type TemplateLanguage } from "./noteTemplates";
@@ -133,6 +136,9 @@ export default function NoteEditor({
   // Templates: the picker, and what the last one did (for Undo, until the next change).
   const [choosing, setChoosing] = useState(false);
   const [template, setTemplate] = useState<Applied | null>(null);
+  // Export: "loading" while the note is saved and read again, then what goes in the file.
+  const [exporting, setExporting] = useState<"loading" | { note: NoteDetail; tasks: TaskItem[] } | null>(null);
+  const exportRun = useRef(0);
   const rawText = useRef<HTMLTextAreaElement>(null);
   const [taskFrom, setTaskFrom] = useState<{ id: number; content: string } | null>(null);
   const clearTaskFrom = useCallback(() => setTaskFrom(null), []);
@@ -437,6 +443,31 @@ export default function NoteEditor({
     onNotify("A little more clarity. Your structured notes are ready.");
   };
 
+  // Export: save pending edits, then read the note and its tasks again, so the file holds what is
+  // stored now and only what the person can still see.
+  const startExport = async () => {
+    const run = ++exportRun.current;
+    setError("");
+    setExporting("loading");
+    try {
+      if (latest.current.canEdit && latest.current.dirty && !(await save())) {
+        if (run === exportRun.current) setExporting(null);
+        return;
+      }
+      const id = latest.current.saved!.id;
+      const [note, tasks] = await Promise.all([noteService.getNote(workspaceId, id), taskService.listNoteTasks(workspaceId, id)]);
+      if (run === exportRun.current) setExporting({ note, tasks });
+    } catch (e) {
+      if (run !== exportRun.current) return;
+      setExporting(null);
+      setError(handleError(e));
+    }
+  };
+  const closeExport = () => {
+    exportRun.current++;
+    setExporting(null);
+  };
+
   const focusText = (caret: number) =>
     window.setTimeout(() => {
       rawText.current?.focus();
@@ -538,6 +569,16 @@ export default function NoteEditor({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={tr("Export this note")}
+              title={tr("Export this note")}
+              disabled={busyAction || status === "saving" || status === "conflict" || gone}
+              onClick={() => void startExport()}
+            >
+              <Icon name="export" size={18} />
+            </button>
             <button
               type="button"
               className="icon-button"
@@ -885,6 +926,7 @@ export default function NoteEditor({
         />
       )}
 
+      {exporting && <ExportDialog source={exporting === "loading" ? null : exporting} onClose={closeExport} />}
       {choosing && <TemplateDialog hasText={baseOf(template, draft).rawContent.trim() !== ""} onChoose={addTemplate} onClose={() => setChoosing(false)} />}
       {shareWarning && (
         <Dialog

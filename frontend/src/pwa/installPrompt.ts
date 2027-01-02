@@ -5,10 +5,18 @@ export type InstallState = "installed" | "prompt" | "ios" | "other";
 
 // "prompt": the browser gave us an install offer (Chrome, Edge, Android). iPhone and iPad have no
 // such offer, only the Share menu; an iPad says it is a Mac, but a Mac has no touch screen.
+export const isAppleMobile = (userAgent: string, touchPoints: number) =>
+  /iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && touchPoints > 1);
+
+// Opened from the Home Screen or as an installed app, not in a browser tab.
+export const isInstalledApp = () =>
+  window.matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
+
 export function installState(env: { standalone: boolean; hasPrompt: boolean; userAgent: string; touchPoints: number }): InstallState {
   if (env.standalone) return "installed";
   if (env.hasPrompt) return "prompt";
-  if (/iPhone|iPad|iPod/.test(env.userAgent) || (/Macintosh/.test(env.userAgent) && env.touchPoints > 1)) return "ios";
+  if (isAppleMobile(env.userAgent, env.touchPoints)) return "ios";
   return "other";
 }
 

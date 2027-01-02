@@ -1,12 +1,10 @@
 import { useEffect, useState } from "react";
 import { t } from "../i18n";
-import { INSTALL_CHANGE, installState } from "./installPrompt";
+import { INSTALL_CHANGE, installState, isInstalledApp } from "./installPrompt";
 
 const readState = () =>
   installState({
-    standalone:
-      window.matchMedia("(display-mode: standalone)").matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone === true,
+    standalone: isInstalledApp(),
     hasPrompt: !!window.__notesparkInstall,
     userAgent: navigator.userAgent,
     touchPoints: navigator.maxTouchPoints,

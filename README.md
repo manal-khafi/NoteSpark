@@ -27,6 +27,9 @@ keyboard).
 - **Tasks:** tasks that can link to a note and one of its takeaways, with assignees, due dates,
   open/completed status, a To do / Doing / Done board, and hourly reminders for tasks due today or
   tomorrow.
+- **Export a note:** to PDF (the browser's print window) or Word (`docx`, loaded only when used), with
+  its bullets, takeaways and the tasks you can see, never its comments. Files are made in the
+  browser; nothing is sent or stored (`frontend/src/notes/noteExport.ts`).
 - **Note templates:** optional headings for a lecture, a team meeting, a study session or a general
   note, in English, French and Arabic.
 - **My day:** overdue tasks, tasks due today, tasks in progress and recent reminders from all your
